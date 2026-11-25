@@ -1,0 +1,35 @@
+@import 'tailwindcss';
+
+/*
+ * Identidade visual. Tudo que é cor está aqui: para trocar a marca (TAPP ou TOCCA) basta mexer neste bloco.
+ * A paleta segue a da proposta comercial (creme, marrom, terracota, sálvia).
+ */
+@theme {
+  --color-page: #f7f2ea;
+  --color-card: #fffdf9;
+  --color-ink: #2a1b14;
+  --color-muted: #7a6a5f;
+  --color-line: #e6d9c8;
+  --color-soft: #f1e8da;
+  --color-brand: #b95b3b;
+  --color-brand-dark: #9c4a2e;
+  --color-brand-soft: #f6e3da;
+  --color-ok: #4f6b43;
+  --color-ok-soft: #e1ead9;
+  --color-warn: #9a6a12;
+  --color-warn-soft: #f6e9c8;
+  --color-bad: #b4402f;
+  --color-bad-soft: #f6dcd6;
+  --font-sans: 'DM Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Fraunces', ui-serif, Georgia, 'Times New Roman', serif;
+}
+
+html { background: var(--color-page); }
+body { margin: 0; font-family: var(--font-sans); color: var(--color-ink); -webkit-font-smoothing: antialiased; }
+:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+button, a, input, select, textarea { font: inherit; }
+/* tamanho 16px nos campos evita o zoom automático do iPhone ao tocar */
+input, select, textarea { font-size: 16px; }
+@media (min-width: 768px) { input, select, textarea { font-size: 14px; } }
+
+.safe-bottom { padding-bottom: max(env(safe-area-inset-bottom), 0px); }

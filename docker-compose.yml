@@ -1,0 +1,78 @@
+# Produção (VPS): tudo num lugar só, cada peça no seu container.
+#   db       PostgreSQL 16 (UM banco para a plataforma inteira: painel da UPVO + todas as empresas)
+#   migrate  aplica as migrations do banco e termina
+#   api      Node/Express (painel + cardápios das empresas, multi-tenant)
+#   web      Nginx: entrega o front e repassa /api para a API. Única peça exposta na internet (porta 80).
+#
+# Atenção: NÃO existe um container por empresa. Uma empresa nova é uma linha no banco + um subdomínio; nada de subir container.
+# Como rodar: veja docs/04-como-rodar.md.
+name: upvo
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-upvo}
+      POSTGRES_DB: ${POSTGRES_DB:-upvo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}
+      UPVO_APP_PASSWORD: ${UPVO_APP_PASSWORD:?Defina UPVO_APP_PASSWORD no .env}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./infra/db/10-papel-da-api.sh:/docker-entrypoint-initdb.d/10-papel-da-api.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    logging: *logging
+    # Sem "ports": o banco NÃO fica acessível de fora da VPS.
+
+  migrate:
+    build: { context: ./apps/api, target: migrate }
+    restart: "no"
+    environment:
+      # Migrations rodam com o usuário dono do banco (a API usa o papel limitado upvo_app).
+      DATABASE_URL: postgresql://${POSTGRES_USER:-upvo}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-upvo}
+    depends_on:
+      db: { condition: service_healthy }
+    logging: *logging
+
+  api:
+    build: { context: ./apps/api, target: runtime }
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "3333"
+      DATABASE_URL: postgresql://upvo_app:${UPVO_APP_PASSWORD}@db:5432/${POSTGRES_DB:-upvo}
+      JWT_SECRET: ${JWT_SECRET:?Defina JWT_SECRET no .env}
+      BASE_DOMAIN: ${BASE_DOMAIN:?Defina BASE_DOMAIN no .env}
+      PANEL_SUBDOMAIN: ${PANEL_SUBDOMAIN:-painel}
+      PLATFORM_BRAND: ${PLATFORM_BRAND:-UPVO}
+      TRUST_PROXY: "1"
+    depends_on:
+      db: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3333/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 4s
+      retries: 6
+      start_period: 10s
+    logging: *logging
+
+  web:
+    build: { context: ., dockerfile: apps/web/Dockerfile }
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-80}:80"
+    depends_on:
+      api: { condition: service_healthy }
+    logging: *logging
+
+volumes:
+  db-data:

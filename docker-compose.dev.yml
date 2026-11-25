@@ -1,0 +1,17 @@
+# Desenvolvimento: só o banco em container (aberto em localhost:5432). A API e o front rodam direto na sua máquina,
+# com recarga automática (npm run dev em apps/api e apps/web). Dados no volume "db-dev-data" (docker compose -f docker-compose.dev.yml down -v apaga).
+name: upvo-dev
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: upvo
+      POSTGRES_PASSWORD: upvo_dev_senha
+      POSTGRES_DB: upvo
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - db-dev-data:/var/lib/postgresql/data
+volumes:
+  db-dev-data:

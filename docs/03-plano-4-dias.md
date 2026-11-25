@@ -1,0 +1,19 @@
+# Plano dos 4 dias (proposta)
+
+Prazo: quarta 25/11 → sábado 28/11. A ideia é cortar em partes pequenas que **funcionam sozinhas**, para sempre haver algo entregável.
+
+| Dia | Entrega | Pronto quando |
+|---|---|---|
+| **1 — qua 25/11** ✔ | **Fundação:** pasta nova, Docker, banco único, API, painel da UPVO, log, contas com permissões, casca da empresa, documentação | Você entra no painel, cadastra uma empresa, liga um recurso, suspende e vê tudo no log. |
+| **2 — qui 26/11** | **Cardápio da empresa (porte da V1):** categorias, produtos, mesas/QR, página do cliente por subdomínio; tudo com `companyId` e protegido por empresa ativa | `terrasse.localhost` mostra o cardápio **da** Terrasse e não o de outra empresa; empresa suspensa sai do ar. |
+| **3 — sex 27/11** | **Pedidos e equipe (porte da V1):** pedido, comanda, painel do funcionário, tempo real; recursos "incluídos" (sino, Wi-Fi, avaliações) ligados por flag; webhook de pagamento (fora do bloqueio de suspensão) | Pedido de ponta a ponta numa empresa de teste, com a flag desligando/ligando o recurso. |
+| **4 — sáb 28/11** | **Subir na VPS + folga:** servidor, domínio e Cloudflare, backup com cópia fora da VPS **e restauração testada**, ajustes finais | Painel e uma empresa de verdade no ar com HTTPS; backup restaurado com sucesso. |
+
+Depois (fora dos 4 dias): fidelidade, estoque (e definir o preço dele), delivery, IA, filiais, domínio próprio por empresa, upload de mídia com a cota de 5 GB aplicada, cobrança automática.
+
+## Riscos para o prazo
+
+1. **O porte da V1 (dias 2 e 3) é o maior risco.** Depende do quanto o código da V1 está acoplado a "uma empresa só". Se apertar, o corte é: dia 3 entrega só pedidos, e o painel do funcionário e os recursos incluídos passam para depois do dia 4.
+2. **Pagamento (Mercado Pago)** em ambiente multi-empresa exige decidir de quem é a conta (de cada restaurante ou da UPVO). É uma decisão sua, de negócio, antes do dia 3.
+3. **Deploy no dia 4** é onde aparecem os imprevistos (DNS, certificado). Por isso o dia 4 é só subida e folga, sem funcionalidade nova.
+4. Docker e Nginx foram escritos mas **não rodaram ainda** (ver `04-como-rodar.md`): o primeiro `docker compose up` pode pedir um ajuste pequeno. Vale testar no dia 2, não no dia 4.

@@ -1,0 +1,19 @@
+{
+  "name": "upvo-plataforma",
+  "private": true,
+  "description": "Atalhos para o dia a dia. Cada app tem o seu próprio package.json (apps/api e apps/web).",
+  "scripts": {
+    "install:all": "npm --prefix apps/api install && npm --prefix apps/web install",
+    "dev:db": "docker compose -f docker-compose.dev.yml up -d",
+    "dev:api": "npm --prefix apps/api run dev",
+    "dev:web": "npm --prefix apps/web run dev",
+    "db:generate": "npm --prefix apps/api run db:generate",
+    "db:deploy": "npm --prefix apps/api run db:deploy",
+    "test": "npm --prefix apps/api test",
+    "typecheck": "npm --prefix apps/api run typecheck && npm --prefix apps/web exec tsc -- --noEmit",
+    "up": "docker compose up -d --build",
+    "down": "docker compose down",
+    "logs": "docker compose logs -f --tail=100",
+    "backup": "./infra/backup/backup.sh"
+  }
+}

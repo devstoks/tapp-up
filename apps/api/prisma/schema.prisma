@@ -1,0 +1,154 @@
+// Banco ÚNICO (PostgreSQL) da plataforma. Aqui vive o "plano de controle" da UPVO:
+// quem somos nós (usuários da UPVO), quais empresas atendemos, o que cada uma contratou,
+// se pagou e o registro de tudo que foi mexido (auditoria).
+//
+// Quando portarmos o cardápio/pedidos da V1, as tabelas do restaurante entram neste mesmo banco,
+// todas com `companyId` (é isso que separa uma empresa da outra: multi-tenant).
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+  // Sem isto o código gerado importa "./internal/class" (sem extensão) e o Node, depois do build, não acha o arquivo.
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/// Papel é só um "modelo" de permissões. O que vale de verdade é a lista `permissions` de cada usuário
+/// (exceto OWNER, que sempre pode tudo).
+enum PlatformRole {
+  OWNER
+  MANAGER
+  DEVELOPER
+  SUPPORT
+  FINANCE
+}
+
+enum CompanyStatus {
+  ONBOARDING // em implantação: ainda não foi ao ar
+  ACTIVE
+  SUSPENDED // desligada (ex.: falta de pagamento). Dados preservados.
+  CANCELED
+}
+
+enum ChargeKind {
+  MONTHLY // mensalidade (base + recursos ligados)
+  SETUP // implantação
+  OTHER
+}
+
+enum ChargeStatus {
+  PENDING
+  PAID
+  CANCELED
+}
+
+enum AuditKind {
+  ACTION // gerado automaticamente quando alguém mexe em algo
+  NOTE // escrito à mão (ex.: "@matt subiu um update corrigindo um bug visual")
+}
+
+/// Pessoas da UPVO que acessam o painel (nós, o sócio, quem entrar depois).
+model PlatformUser {
+  id                 String       @id @default(uuid()) @db.Uuid
+  handle             String       @unique // sem "@", minúsculo: "matt", "fit"
+  name               String
+  email              String       @unique
+  passwordHash       String
+  role               PlatformRole
+  permissions        String[] // ver src/shared/catalog.ts (PERMISSIONS)
+  active             Boolean      @default(true)
+  mustChangePassword Boolean      @default(true)
+  lastLoginAt        DateTime?
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  @@map("platform_users")
+}
+
+/// Cada restaurante/cafeteria cliente. O `slug` vira o endereço: <slug>.seudominio.com.br
+model Company {
+  id             String        @id @default(uuid()) @db.Uuid
+  slug           String        @unique
+  name           String
+  status         CompanyStatus @default(ONBOARDING)
+  statusReason   String?
+  contactName    String?
+  contactPhone   String?
+  contactEmail   String?
+  tablesCount    Int           @default(0)
+  contractMonths Int? // 6 ou 12
+  basePriceCents Int           @default(7990) // mensalidade do pacote base
+  billingDay     Int           @default(10) // dia do vencimento (1 a 28)
+  storageQuotaMb Int           @default(5120) // 5 GB de mídia por empresa
+  notes          String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  features CompanyFeature[]
+  charges  Charge[]
+
+  @@map("companies")
+}
+
+/// "Flag": um recurso ligado/desligado para uma empresa. As chaves válidas ficam em src/shared/catalog.ts.
+model CompanyFeature {
+  companyId  String   @db.Uuid
+  featureKey String
+  enabled    Boolean  @default(false)
+  /// Preço combinado com ESTA empresa. Vazio = usa o preço de tabela do catálogo.
+  priceCents Int?
+  updatedAt  DateTime @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@id([companyId, featureKey])
+  @@map("company_features")
+}
+
+/// Cobranças que a UPVO faz à empresa (controle manual de "pagou / não pagou").
+model Charge {
+  id             String       @id @default(uuid()) @db.Uuid
+  companyId      String       @db.Uuid
+  kind           ChargeKind
+  referenceMonth String? // "2026-12" (só para MONTHLY)
+  description    String
+  amountCents    Int
+  dueDate        DateTime     @db.Date
+  status         ChargeStatus @default(PENDING)
+  paidAt         DateTime?
+  paidMethod     String?
+  note           String?
+  /// Foto do que foi cobrado (base + cada recurso), para o valor nunca "mudar sozinho" depois.
+  lines          Json?
+  createdAt      DateTime     @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  // Impede gerar duas mensalidades do mesmo mês (nulls não colidem, então SETUP/OTHER ficam livres).
+  @@unique([companyId, kind, referenceMonth])
+  @@index([status, dueDate])
+  @@map("charges")
+}
+
+/// Registro de tudo que foi mexido. SOMENTE INSERÇÃO: o banco bloqueia UPDATE/DELETE (ver migration).
+/// Sem chave estrangeira de propósito: o registro precisa sobreviver a qualquer mudança nas outras tabelas.
+model AuditLog {
+  id          BigInt    @id @default(autoincrement())
+  createdAt   DateTime  @default(now())
+  kind        AuditKind @default(ACTION)
+  action      String // ex.: "feature.enabled"
+  actorId     String?   @db.Uuid
+  actorHandle String // foto do @ na hora (ou "sistema")
+  companyId   String?   @db.Uuid
+  companySlug String?
+  summary     String // frase pronta: "@fit ligou o recurso Estoque na empresa Café Central"
+  details     Json? // antes/depois
+  ip          String?
+
+  @@index([createdAt])
+  @@index([companyId, createdAt])
+  @@map("audit_logs")
+}
