@@ -2,6 +2,8 @@
  * Lê e confere as variáveis de ambiente ANTES de o servidor subir.
  * Só mostra os NOMES das variáveis com problema, nunca os valores (segredos não vão para o terminal).
  */
+import { resolve } from 'node:path'
+
 export type Config = {
   port: number
   isProd: boolean
@@ -16,6 +18,17 @@ export type Config = {
   /** Quantos proxies existem na frente da API (nginx = 1). Define de onde sai o IP de quem acessa. */
   trustProxy: number
   sessionHours: number
+  /**
+   * "main" = servidor principal: tem o painel da UPVO e guarda o cadastro de todas as empresas (padrão).
+   * "node" = servidor secundário: só atende as empresas que moram nele e pergunta ao principal se cada uma está ativa.
+   */
+  role: 'main' | 'node'
+  /** Só no modo servidor: endereço do painel do servidor principal (ex.: https://painel.tapp.com.br). */
+  controlUrl: string | null
+  /** Só no modo servidor: a chave que o painel gerou para este servidor. */
+  nodeToken: string | null
+  /** Pasta (caminho absoluto) onde ficam as fotos das empresas deste servidor: <uploadDir>/<id da empresa>/<arquivo>. */
+  uploadDir: string
 }
 
 const WEAK = new Set(['secret', 'changeme', 'change-me', 'senha', 'password', '123456', 'jwt_secret', 'your-secret', 'segredo'])
@@ -34,6 +47,24 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (isProd && !has('BASE_DOMAIN')) errors.push('BASE_DOMAIN não está definido (ex.: tapp.com.br)')
   if (isProd && env.BASE_DOMAIN === 'localhost') errors.push('BASE_DOMAIN não pode ser "localhost" em produção')
 
+  const role = (env.NODE_ROLE ?? 'main').trim().toLowerCase()
+  if (role !== 'main' && role !== 'node') errors.push('NODE_ROLE deve ser "main" ou "node"')
+  let controlUrl: string | null = null
+  if (role === 'node') {
+    if (!has('CONTROL_URL')) errors.push('CONTROL_URL não está definido (endereço do painel do servidor principal)')
+    else {
+      try {
+        const u = new URL(env.CONTROL_URL!.trim())
+        if (isProd && u.protocol !== 'https:') errors.push('CONTROL_URL deve começar com https:// em produção')
+        controlUrl = u.origin
+      } catch {
+        errors.push('CONTROL_URL não é um endereço válido')
+      }
+    }
+    if (!has('NODE_TOKEN')) errors.push('NODE_TOKEN não está definido (a chave gerada no painel, em Servidores)')
+    else if (env.NODE_TOKEN!.trim().length < 32) errors.push('NODE_TOKEN parece incompleto (copie a chave inteira do painel)')
+  }
+
   if (errors.length) {
     throw new Error(`Configuração inválida. Corrija o .env:\n  - ${errors.join('\n  - ')}`)
   }
@@ -48,5 +79,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     brand: (env.PLATFORM_BRAND ?? 'UPVO').trim(),
     trustProxy: Number(env.TRUST_PROXY ?? (isProd ? 1 : 0)),
     sessionHours: Number(env.SESSION_HOURS ?? 8),
+    role: role === 'node' ? 'node' : 'main',
+    controlUrl,
+    nodeToken: role === 'node' ? env.NODE_TOKEN!.trim() : null,
+    uploadDir: resolve(has('UPLOAD_DIR') ? env.UPLOAD_DIR!.trim() : './uploads'),
   }
 }

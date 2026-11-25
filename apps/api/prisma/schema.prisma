@@ -83,14 +83,49 @@ model Company {
   basePriceCents Int           @default(7990) // mensalidade do pacote base
   billingDay     Int           @default(10) // dia do vencimento (1 a 28)
   storageQuotaMb Int           @default(5120) // 5 GB de mídia por empresa
+  /// Espaço usado, REPORTADO pelo servidor onde a empresa mora (a cada ~1 min). O número exato e ao vivo está no admin da empresa.
+  storageUsedBytes   BigInt    @default(0)
+  storageFiles       Int       @default(0)
+  storageReportedAt  DateTime?
+  /// Link de ativação do dono (só o hash; vale por tempo limitado e uma única vez). Ver lib/setup.ts.
+  setupCodeHash      String?
+  setupCodeExpiresAt DateTime?
   notes          String?
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
 
+  /// Em qual servidor (VPS) a empresa mora. É por aqui que o painel único gerencia empresas espalhadas.
+  serverId String @db.Uuid
+
+  server   Server           @relation(fields: [serverId], references: [id], onDelete: Restrict)
   features CompanyFeature[]
   charges  Charge[]
 
+  @@index([serverId])
   @@map("companies")
+}
+
+/// Um servidor (VPS) que roda o sistema. O "principal" é onde fica o painel; os demais rodam em "modo servidor"
+/// e consultam o principal (com a chave abaixo) para saber se cada empresa está ativa e quais recursos tem.
+/// A chave em si NUNCA é guardada: só o hash (SHA-256). Ela aparece uma única vez, ao ser criada ou trocada.
+model Server {
+  id              String    @id @default(uuid()) @db.Uuid
+  slug            String    @unique
+  name            String
+  isPrimary       Boolean   @default(false) // índice parcial no banco garante no máximo um
+  active          Boolean   @default(true)
+  publicHost      String? // IP ou nome do servidor: para onde apontar o DNS das empresas dele
+  tokenHash       String?   @unique
+  tokenCreatedAt  DateTime?
+  lastSeenAt      DateTime? // último sinal de vida (heartbeat)
+  lastSeenVersion String?
+  notes           String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  companies Company[]
+
+  @@map("servers")
 }
 
 /// "Flag": um recurso ligado/desligado para uma empresa. As chaves válidas ficam em src/shared/catalog.ts.
@@ -151,4 +186,107 @@ model AuditLog {
   @@index([createdAt])
   @@index([companyId, createdAt])
   @@map("audit_logs")
+}
+
+
+// ══════════════════════════════════════════════════════════════════════════════════════════════════
+// LADO DO RESTAURANTE (Dia 2). Estas tabelas moram no servidor onde a empresa é atendida.
+// REGRA: `companyId` é um UUID simples, SEM relação com Company (no servidor secundário `companies` está vazia).
+// O isolamento entre empresas é garantido por chaves estrangeiras COMPOSTAS (id + companyId) entre as próprias tabelas.
+// ══════════════════════════════════════════════════════════════════════════════════════════════════
+
+enum CompanyRole {
+  OWNER // dono: tudo, inclusive equipe e espaço
+  STAFF // funcionário: cardápio e mesas
+}
+
+enum StoredFileKind {
+  PRODUCT_IMAGE
+}
+
+/// Quem entra no admin do restaurante (empresa.dominio/admin). Separado das contas da UPVO.
+model CompanyUser {
+  id                 String      @id @default(uuid()) @db.Uuid
+  companyId          String      @db.Uuid
+  email              String // sempre minúsculo
+  name               String
+  passwordHash       String
+  role               CompanyRole
+  active             Boolean     @default(true)
+  mustChangePassword Boolean     @default(false)
+  lastLoginAt        DateTime?
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+
+  @@unique([companyId, email])
+  @@map("company_users")
+}
+
+model Category {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @db.Uuid
+  name      String
+  createdAt DateTime @default(now())
+
+  products Product[]
+
+  @@unique([id, companyId])
+  @@index([companyId])
+  @@map("categories")
+}
+
+model Product {
+  id             String   @id @default(uuid()) @db.Uuid
+  companyId      String   @db.Uuid
+  categoryId     String   @db.Uuid
+  name           String
+  description    String?
+  priceCents     Int
+  active         Boolean  @default(true)
+  prepMinMinutes Int?
+  prepMaxMinutes Int?
+  servesMin      Int?
+  servesMax      Int?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  category Category     @relation(fields: [categoryId, companyId], references: [id, companyId], onDelete: Restrict)
+  files    StoredFile[]
+
+  @@unique([id, companyId])
+  @@index([companyId, active])
+  @@map("products")
+}
+
+/// Um arquivo no disco do servidor da empresa. A soma de `bytes` por empresa é o espaço usado (cota).
+model StoredFile {
+  id        String         @id @default(uuid()) @db.Uuid
+  companyId String         @db.Uuid
+  kind      StoredFileKind
+  fileName  String         @unique // nome aleatório gerado pelo servidor (nunca o nome que veio do cliente)
+  mime      String
+  bytes     Int
+  productId String         @db.Uuid
+  position  Int            @default(0)
+  createdAt DateTime       @default(now())
+
+  product Product @relation(fields: [productId, companyId], references: [id, companyId], onDelete: Cascade)
+
+  @@index([companyId])
+  @@index([productId])
+  @@map("stored_files")
+}
+
+model CafeTable {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @db.Uuid
+  number    String
+  qrCode    String // aleatório: vai no QR impresso
+  nfcCode   String // aleatório: vai na tag NFC
+  createdAt DateTime @default(now())
+
+  @@unique([companyId, number])
+  @@unique([companyId, qrCode])
+  @@unique([companyId, nfcCode])
+  @@map("cafe_tables")
 }

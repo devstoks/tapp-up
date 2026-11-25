@@ -24,4 +24,13 @@ else
   echo "[backup] AVISO: BACKUP_RCLONE_REMOTE não definido — o backup está só nesta VPS. Se a VPS for perdida, ele se perde junto."
 fi
 
+# Fotos do cardápio (pasta data/uploads). Cada foto tem nome aleatório e nunca é alterada, então basta COPIAR o que ainda não está lá:
+# o rclone só envia os arquivos novos. Usamos "copy" (e não "sync") de propósito: uma pasta apagada por engano não apaga a cópia.
+# Efeito colateral: foto removida pelo restaurante continua na cópia de segurança. Limpe de vez em quando, se o espaço apertar.
+if [ -n "${BACKUP_RCLONE_REMOTE:-}" ] && [ -d data/uploads ]; then
+  rclone copy data/uploads "$BACKUP_RCLONE_REMOTE/uploads" && echo "[backup] fotos copiadas para $BACKUP_RCLONE_REMOTE/uploads"
+elif [ -d data/uploads ]; then
+  echo "[backup] AVISO: as fotos (data/uploads) também só existem nesta VPS."
+fi
+
 find backups -name 'upvo-*.dump' -mtime +"$KEEP_DAYS" -delete

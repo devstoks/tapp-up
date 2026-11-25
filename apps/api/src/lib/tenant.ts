@@ -8,6 +8,7 @@
  * do cabeçalho x-tenant-slug para testar sem DNS).
  */
 import type { NextFunction, Request, Response } from 'express'
+import { z } from 'zod'
 import type { Db } from '../db.js'
 import type { Config } from '../env.js'
 import { resolveHost } from '../shared/catalog.js'
@@ -31,13 +32,66 @@ declare global {
   }
 }
 
+/** Como descobrir os dados de uma empresa pelo slug. Muda conforme o papel do servidor (principal ou secundário). */
+export type TenantLoader = (slug: string) => Promise<TenantContext | null>
+
 /**
- * Cache curto (15 s): todo acesso de cliente consulta isto. Se o banco falhar, serve o valor antigo em vez de
- * derrubar o cardápio (regra: quanto mais perto do atendimento, mais tolerante a falhas).
+ * Servidor principal: lê direto do banco. Empresa que mora em OUTRO servidor não é atendida aqui
+ * (devolve "não encontrada"), para que um DNS ainda apontando para cá nunca mostre dados desatualizados.
+ */
+export function localTenantLoader(db: Db): TenantLoader {
+  return async (slug) => {
+    const c = await db.company.findUnique({
+      where: { slug },
+      include: { features: { where: { enabled: true }, select: { featureKey: true } }, server: { select: { isPrimary: true } } },
+    })
+    if (!c || !c.server.isPrimary) return null
+    return { id: c.id, slug: c.slug, name: c.name, status: c.status, storageQuotaMb: c.storageQuotaMb, features: c.features.map((f) => f.featureKey) }
+  }
+}
+
+const remoteSchema = z.object({
+  id: z.string(), slug: z.string(), name: z.string(),
+  status: z.enum(['ONBOARDING', 'ACTIVE', 'SUSPENDED', 'CANCELED']),
+  storageQuotaMb: z.number(), features: z.array(z.string()),
+})
+
+/**
+ * Servidor secundário: pergunta ao painel central (com a chave do servidor). Respostas:
+ *  - 200 → dados da empresa; 404 → a empresa não mora neste servidor (ou não existe)
+ *  - 401/403 → chave revogada ou errada: o servidor é tratado como desligado (nenhuma empresa é atendida) e isso aparece no log
+ *  - qualquer outra falha (rede, central fora do ar) → erro; o cache então segue servindo o último valor conhecido.
+ */
+export function remoteTenantLoader(cfg: Config, fetchImpl: typeof fetch = fetch): TenantLoader {
+  return async (slug) => {
+    let res: Awaited<ReturnType<typeof fetch>>
+    try {
+      res = await fetchImpl(`${cfg.controlUrl}/api/node/tenants/${encodeURIComponent(slug)}`, {
+        headers: { authorization: `Bearer ${cfg.nodeToken}` },
+        signal: AbortSignal.timeout(4000),
+      })
+    } catch {
+      throw new HttpError(503, 'Serviço temporariamente indisponível. Tente em instantes.', 'CONTROL_UNAVAILABLE')
+    }
+    if (res.status === 404) return null
+    if (res.status === 401 || res.status === 403) {
+      console.error('[servidor] o painel central recusou a chave deste servidor (revogada, trocada ou servidor desativado). Nenhuma empresa será atendida até corrigir o NODE_TOKEN.')
+      return null
+    }
+    if (!res.ok) throw new HttpError(503, 'Serviço temporariamente indisponível. Tente em instantes.', 'CONTROL_UNAVAILABLE')
+    const parsed = remoteSchema.safeParse(await res.json().catch(() => null))
+    if (!parsed.success) throw new HttpError(503, 'Serviço temporariamente indisponível. Tente em instantes.', 'CONTROL_UNAVAILABLE')
+    return parsed.data
+  }
+}
+
+/**
+ * Cache curto (15 s): todo acesso de cliente consulta isto. Se a fonte (banco ou painel central) falhar, serve o valor
+ * antigo em vez de derrubar o cardápio (regra: quanto mais perto do atendimento, mais tolerante a falhas).
  */
 export class TenantCache {
   private map = new Map<string, { at: number; value: TenantContext | null }>()
-  constructor(private db: Db, private ttlMs = 15_000) {}
+  constructor(private load: TenantLoader, private ttlMs = 15_000) {}
 
   invalidate(slug?: string) {
     if (slug) this.map.delete(slug)
@@ -48,18 +102,12 @@ export class TenantCache {
     const hit = this.map.get(slug)
     if (hit && now - hit.at < this.ttlMs) return hit.value
     try {
-      const c = await this.db.company.findUnique({
-        where: { slug },
-        include: { features: { where: { enabled: true }, select: { featureKey: true } } },
-      })
-      const value: TenantContext | null = c
-        ? { id: c.id, slug: c.slug, name: c.name, status: c.status, storageQuotaMb: c.storageQuotaMb, features: c.features.map((f) => f.featureKey) }
-        : null
+      const value = await this.load(slug)
       this.map.set(slug, { at: now, value })
       return value
     } catch (err) {
       if (hit) {
-        console.warn('[tenant] banco indisponível; servindo cache antigo de', slug)
+        console.warn('[tenant] fonte indisponível; servindo cache antigo de', slug)
         return hit.value
       }
       throw err

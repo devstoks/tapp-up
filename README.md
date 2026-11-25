@@ -4,7 +4,7 @@ Plataforma única que atende **várias empresas** (cardápio digital por mesa e,
 
 > Nome da marca ainda em aberto (TAPP ou TOCCA): hoje aparece como "UPVO" e muda em uma variável (`PLATFORM_BRAND`).
 
-## O que já funciona (Dia 1 — fundação)
+## O que já funciona (Dias 1 e 2)
 
 | Peça | Estado |
 |---|---|
@@ -15,8 +15,11 @@ Plataforma única que atende **várias empresas** (cardápio digital por mesa e,
 | **Log de tudo** no banco: "@fit ligou o recurso Estoque na empresa X", "@matt subiu um update…" | pronto |
 | Contas com permissões (dono, gerente, dev, suporte, financeiro + permissões soltas) | pronto |
 | Reconhecimento da empresa pelo endereço (`empresa.seudominio`) + casca da página da empresa | pronto |
+| Vários servidores: empresas em outra VPS gerenciadas pelo mesmo painel (cadastro de servidor, chave, mover empresa, online/sem sinal) | pronto (scripts de migração: Dia 4) |
+| Exportar todos os dados de uma empresa (botão no painel) | pronto (inclui equipe, cardápio e mesas; pedidos entram com o módulo) |
 | Docker (db, migrate, api, web) com papel limitado no banco | escrito, **não testado aqui** (ver `docs/04`) |
-| Cardápio, pedidos, comanda, pagamentos da V1 | **próxima etapa** (`docs/03`) |
+| **Dia 2 — Cardápio da empresa:** login do restaurante (link de primeiro acesso gerado no painel), categorias, produtos com até 3 fotos, mesas com QR/NFC, página do cliente estilo Instagram, cota de 5 GB visível nos dois painéis | pronto (`docs/06`) |
+| Pedidos, comanda, painel do funcionário, grupos de opções e pagamentos da V1 | **próxima etapa** — Dia 3 (`docs/03`) |
 | Fidelidade, estoque, delivery, IA, filiais | catálogo pronto, recurso ainda "em construção" |
 
 ## Estrutura
@@ -27,7 +30,7 @@ apps/web/        Front (React 19, Vite, Tailwind 4): painel da UPVO + lado da em
 infra/nginx/     Nginx (porta de entrada, wildcard de subdomínios)
 infra/db/        Script que cria o papel limitado da API no banco
 infra/backup/    backup.sh e restore.sh
-docs/            Leia na ordem: 00 → 04
+docs/            Leia na ordem: 00 → 06
 docker-compose.yml       produção (VPS)
 docker-compose.dev.yml   só o banco, para desenvolver
 ```
@@ -37,3 +40,5 @@ docker-compose.dev.yml   só o banco, para desenvolver
 1. `docs/00-leia-primeiro.md` — em uma página: o que é, como pensamos, o que decidimos.
 2. `docs/04-como-rodar.md` — colocar para rodar (desenvolvimento e VPS).
 3. `docs/02-infraestrutura-e-custos.md` — a resposta sobre VPS × Supabase, nuvem, custo e "ficar no ar".
+4. `docs/05-varios-servidores.md` — empresas em outra VPS, gerenciadas pelo mesmo painel.
+5. `docs/06-dia-2-cardapio.md` — o cardápio da empresa: login do restaurante, fotos e cota, mesas/QR, e **por que** cada decisão.

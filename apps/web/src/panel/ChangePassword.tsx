@@ -1,11 +1,9 @@
 import { useState, type FormEvent } from 'react'
 import { api, errMsg } from '../lib/api'
 import { Button, Field, Input, useToast } from './ui'
-import { useAuth } from './auth'
 
 /** Formulário de troca de senha. Usado no primeiro acesso (tela cheia) e em "Minha conta". */
-export default function ChangePassword({ onDone }: { onDone?: () => void }) {
-  const { refresh } = useAuth()
+export default function ChangePassword({ endpoint, refresh, onDone }: { endpoint: string; refresh: () => Promise<void>; onDone?: () => void }) {
   const toast = useToast()
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
@@ -19,7 +17,7 @@ export default function ChangePassword({ onDone }: { onDone?: () => void }) {
     setBusy(true)
     setError(null)
     try {
-      await api('/platform/auth/password', { method: 'POST', body: { currentPassword: current, newPassword: next } })
+      await api(endpoint, { method: 'POST', body: { currentPassword: current, newPassword: next } })
       toast('Senha alterada.')
       setCurrent(''); setNext(''); setAgain('')
       await refresh()

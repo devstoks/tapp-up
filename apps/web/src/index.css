@@ -20,16 +20,21 @@
   --color-warn-soft: #f6e9c8;
   --color-bad: #b4402f;
   --color-bad-soft: #f6dcd6;
-  --font-sans: 'DM Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --font-display: 'Fraunces', ui-serif, Georgia, 'Times New Roman', serif;
+  --font-sans: 'DM Sans Variable', 'DM Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Fraunces Variable', 'Fraunces', ui-serif, Georgia, 'Times New Roman', serif;
 }
 
 html { background: var(--color-page); }
 body { margin: 0; font-family: var(--font-sans); color: var(--color-ink); -webkit-font-smoothing: antialiased; }
 :focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
-button, a, input, select, textarea { font: inherit; }
+/* (o reset de fonte de botões/campos já vem no preflight do Tailwind; uma regra solta aqui anulava os text-sm/text-xs dos botões e links) */
 /* tamanho 16px nos campos evita o zoom automático do iPhone ao tocar */
 input, select, textarea { font-size: 16px; }
 @media (min-width: 768px) { input, select, textarea { font-size: 14px; } }
 
 .safe-bottom { padding-bottom: max(env(safe-area-inset-bottom), 0px); }
+
+/* Faixa de "stories" do cardápio: rola de lado sem mostrar barra, e cada item encaixa ao soltar. */
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }

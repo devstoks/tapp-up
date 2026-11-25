@@ -12,7 +12,7 @@ Uma **plataforma única** onde cada restaurante é uma "empresa" (um endereço p
 ## O que cada pessoa vê
 
 - **Você e o Fit (painel):** `painel.seudominio.com.br`. Entram com conta própria. O que cada um pode fazer é restrito por permissões.
-- **O restaurante e os clientes dele:** `empresa.seudominio.com.br`. Hoje é só a casca; o cardápio da V1 entra na próxima etapa.
+- **O restaurante e os clientes dele:** `empresa.seudominio.com.br`. O dono entra em `/admin` com login próprio (a primeira senha ele mesmo cria, por um link que você gera no painel) e cuida do cardápio, das fotos e das mesas; o cliente vê o cardápio lendo o QR da mesa.
 - **Empresa suspensa (parou de pagar):** o cardápio sai do ar **na hora** (mensagem educada para o cliente final). Os dados ficam guardados. Reativar também é imediato.
 
 ## Decisões já tomadas (e por quê)
@@ -23,11 +23,12 @@ Uma **plataforma única** onde cada restaurante é uma "empresa" (um endereço p
 | VPS + Docker Compose + PostgreSQL próprio | É o que a V1 já usa (Express, Prisma, Socket.IO, webhooks do Mercado Pago). Migrar para Supabase exigiria reescrever partes do back-end. Detalhes em `02-infraestrutura-e-custos.md`. |
 | Um banco só (nosso e das empresas) | Pedido seu. Separa-se por `companyId`; o painel da UPVO e as empresas dividem o mesmo PostgreSQL. |
 | Mesma stack da V1 | Nada novo para aprender: Node 22, Express, Prisma, React, Vite, Tailwind. |
+| Várias VPS, um painel só (empresa mora em um servidor; os dados ficam nele) | Você pediu continuar gerenciando por um sistema só mesmo com empresas em outra VPS. O painel principal guarda o controle; o servidor secundário pergunta a ele se a empresa está ativa. Ver `05-varios-servidores.md`. |
 | Dinheiro sempre em centavos inteiros | Evita erro de arredondamento. |
 
 ## O que ainda NÃO existe
 
-Cardápio, pedidos, comanda e pagamentos da V1 nesta pasta; fidelidade e estoque; upload de fotos/vídeos (já há o limite de 5 GB por empresa registrado, mas nada aplica ainda); cobrança automática (hoje você gera e dá baixa no painel); domínio próprio por empresa (plano avançado, depois).
+Pedidos, comanda e pagamentos da V1 nesta pasta (Dia 3); grupos de opções dos produtos (Dia 3); fidelidade e estoque; vídeos (as fotos e a cota de 5 GB por empresa já funcionam); cobrança automática (hoje você gera e dá baixa no painel); domínio próprio por empresa (plano avançado, depois).
 
 ## Glossário rápido
 

@@ -1,4 +1,4 @@
-import { Building2, CircleUser, History, LayoutDashboard, Users } from 'lucide-react'
+import { Building2, CircleUser, History, LayoutDashboard, Server, Users } from 'lucide-react'
 import { useEffect } from 'react'
 import { BrowserRouter, NavLink, Navigate, Route, Routes } from 'react-router-dom'
 import Account from './Account'
@@ -8,6 +8,7 @@ import CompanyDetail from './CompanyDetail'
 import Companies from './Companies'
 import Login from './Login'
 import Overview from './Overview'
+import Servers from './Servers'
 import Team from './Team'
 import { AuthProvider, useAuth } from './auth'
 import { Card, Spinner, ToastProvider, cx } from './ui'
@@ -17,7 +18,8 @@ function Shell({ brand }: { brand: string }) {
   const items = [
     { to: '/', label: 'Visão geral', short: 'Início', icon: LayoutDashboard, show: can('companies.read'), end: true },
     { to: '/empresas', label: 'Empresas', icon: Building2, show: can('companies.read') },
-    { to: '/atividade', label: 'Atividade', icon: History, show: can('audit.read') },
+    { to: '/servidores', label: 'Servidores', short: 'Servidor', icon: Server, show: can('companies.read') },
+    { to: '/atividade', label: 'Atividade', short: 'Log', icon: History, show: can('audit.read') },
     { to: '/equipe', label: 'Equipe', icon: Users, show: can('team.manage') },
     { to: '/conta', label: 'Conta', icon: CircleUser, show: true },
   ].filter((i) => i.show)
@@ -46,6 +48,7 @@ function Shell({ brand }: { brand: string }) {
             <Route path="/" element={can('companies.read') ? <Overview /> : <Navigate to="/conta" replace />} />
             <Route path="/empresas" element={<Companies />} />
             <Route path="/empresas/:id" element={<CompanyDetail />} />
+            <Route path="/servidores" element={<Servers />} />
             <Route path="/atividade" element={<Activity />} />
             <Route path="/equipe" element={<Team />} />
             <Route path="/conta" element={<Account />} />
@@ -67,7 +70,7 @@ function Shell({ brand }: { brand: string }) {
 }
 
 function Gate({ brand }: { brand: string }) {
-  const { user, loading } = useAuth()
+  const { user, loading, refresh } = useAuth()
   useEffect(() => { document.title = `${brand} · Painel da UPVO` }, [brand])
   if (loading) return <Spinner />
   if (!user) return <Login brand={brand} />
@@ -76,7 +79,7 @@ function Gate({ brand }: { brand: string }) {
       <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-5 py-10">
         <h1 className="font-display text-2xl font-semibold">Crie a sua senha</h1>
         <p className="mb-5 mt-1 text-sm text-muted">Este é o seu primeiro acesso. A senha temporária só serve para entrar agora: defina uma só sua.</p>
-        <Card><ChangePassword /></Card>
+        <Card><ChangePassword endpoint="/platform/auth/password" refresh={refresh} /></Card>
       </main>
     )
   }

@@ -54,6 +54,16 @@ services:
       PANEL_SUBDOMAIN: ${PANEL_SUBDOMAIN:-painel}
       PLATFORM_BRAND: ${PLATFORM_BRAND:-UPVO}
       TRUST_PROXY: "1"
+      # Só para servidor SECUNDÁRIO (empresas em outra VPS). No principal, deixe em branco. Veja docs/05-varios-servidores.md.
+      NODE_ROLE: ${NODE_ROLE:-main}
+      CONTROL_URL: ${CONTROL_URL:-}
+      NODE_TOKEN: ${NODE_TOKEN:-}
+      APP_VERSION: ${APP_VERSION:-}
+      UPLOAD_DIR: /data/uploads
+    volumes:
+      # Fotos do cardápio. Fica numa pasta normal da VPS (não num volume escondido do Docker) para o backup conseguir copiar.
+      # Crie antes do primeiro uso:  mkdir -p data/uploads && chown 1000:1000 data/uploads   (1000 = usuário "node" do container)
+      - ./data/uploads:/data/uploads
     depends_on:
       db: { condition: service_healthy }
       migrate: { condition: service_completed_successfully }

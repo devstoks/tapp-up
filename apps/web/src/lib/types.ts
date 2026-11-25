@@ -12,9 +12,17 @@ export type Meta = {
 
 export type PaymentState = { state: 'OK' | 'PENDING' | 'OVERDUE'; pendingCents: number; overdueCents: number; nextDue: string | null }
 
+export type ServerRef = { id: string; name: string; isPrimary: boolean }
+
+export type ServerRow = {
+  id: string; slug: string; name: string; isPrimary: boolean; active: boolean; publicHost: string | null; notes: string | null
+  companiesCount: number; online: boolean; lastSeenAt: string | null; lastSeenVersion: string | null; hasToken: boolean; tokenCreatedAt: string | null
+}
+
 export type CompanyRow = {
   id: string; slug: string; name: string; status: CompanyStatus; tablesCount: number; contractMonths: number | null
-  features: string[]; payment: PaymentState | null; createdAt: string
+  features: string[]; payment: PaymentState | null; createdAt: string; server: ServerRef
+  storage: { usedBytes: number; quotaBytes: number }
 }
 
 export type Charge = {
@@ -23,10 +31,15 @@ export type Charge = {
 }
 
 export type CompanyDetail = {
+  /** Espaço de fotos. `live` = número ao vivo (empresa no servidor principal); senão é o último resumo enviado pelo servidor dela. */
+  storage: { quotaBytes: number; usedBytes: number; files: number; reportedAt: string | null; live: boolean }
+  /** `pending` = existe um link de primeiro acesso gerado e ainda válido. */
+  access: { pending: boolean; expiresAt: string | null }
   company: {
     id: string; slug: string; name: string; status: CompanyStatus; statusReason: string | null; contactName: string | null; contactPhone: string | null
     contactEmail: string | null; tablesCount: number; contractMonths: number | null; basePriceCents: number | null; billingDay: number
     storageQuotaMb: number; notes: string | null; createdAt: string
+    server: ServerRef & { slug: string; publicHost: string | null }
   }
   features: { key: string; label: string; description: string; ready: boolean; enabled: boolean; listPriceCents: number | null; priceCents: number | null }[]
   billing: (PaymentState & { monthly: { lines: { key: string; label: string; amountCents: number }[]; totalCents: number; unpriced: string[] }; charges: Charge[] }) | null

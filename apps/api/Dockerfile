@@ -25,6 +25,10 @@ ENV NODE_ENV=production
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build /app/dist ./dist
+# Fotos das empresas ficam aqui (o docker-compose liga esta pasta a uma pasta da VPS). Precisa pertencer ao usuário "node",
+# que é quem roda a API: sem isto o upload falharia com "permissão negada".
+RUN mkdir -p /data/uploads && chown -R node:node /data
+ENV UPLOAD_DIR=/data/uploads
 USER node
 EXPOSE 3333
 CMD ["node", "dist/server.js"]

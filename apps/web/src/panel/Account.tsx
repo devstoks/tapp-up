@@ -3,7 +3,7 @@ import ChangePassword from './ChangePassword'
 import { useAuth } from './auth'
 
 export default function Account() {
-  const { user, meta, logout } = useAuth()
+  const { user, meta, logout, refresh } = useAuth()
   if (!user) return null
   const role = meta?.roles[user.role]
   return (
@@ -23,7 +23,7 @@ export default function Account() {
         </Card>
         <Card>
           <h2 className="mb-4 font-display text-lg font-semibold">Trocar senha</h2>
-          <ChangePassword />
+          <ChangePassword endpoint="/platform/auth/password" refresh={refresh} />
         </Card>
       </div>
     </>

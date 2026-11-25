@@ -10,7 +10,7 @@
     "db:generate": "npm --prefix apps/api run db:generate",
     "db:deploy": "npm --prefix apps/api run db:deploy",
     "test": "npm --prefix apps/api test",
-    "typecheck": "npm --prefix apps/api run typecheck && npm --prefix apps/web exec tsc -- --noEmit",
+    "typecheck": "npm --prefix apps/api run typecheck && npm --prefix apps/web run typecheck",
     "up": "docker compose up -d --build",
     "down": "docker compose down",
     "logs": "docker compose logs -f --tail=100",

@@ -10,14 +10,17 @@ export function useLoad<T>(loader: () => Promise<T>, deps: unknown[] = []) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const run = useCallback(loader, deps)
 
-  const reload = useCallback(async () => {
+  /** Recarrega e devolve os dados novos (ou undefined se falhou). */
+  const reload = useCallback(async (): Promise<T | undefined> => {
     const mine = ++seq.current
     setLoading(true)
     try {
       const d = await run()
       if (mine === seq.current) { setData(d); setError(null) }
+      return d
     } catch (e) {
       if (mine === seq.current) setError(errMsg(e))
+      return undefined
     } finally {
       if (mine === seq.current) setLoading(false)
     }

@@ -27,4 +27,48 @@ export async function api<T = unknown>(path: string, opts: { method?: string; bo
   return data as T
 }
 
+/** Envia um arquivo (a imagem crua, sem multipart) e devolve a resposta JSON. Mesmo tratamento de erro do `api`. */
+export async function apiUpload<T = unknown>(path: string, file: Blob): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch(`/api${path}`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': file.type }, body: file })
+  } catch {
+    throw new ApiError(0, 'Sem conexão com o servidor. Confira a internet e tente de novo.', 'NETWORK')
+  }
+  const data = await res.json().catch(() => null)
+  if (!res.ok) {
+    if (res.status === 401 && data?.code === 'UNAUTHENTICATED') window.dispatchEvent(new Event(SESSION_EXPIRED))
+    throw new ApiError(res.status, data?.error ?? 'Não foi possível enviar a foto. Tente de novo.', data?.code)
+  }
+  return data as T
+}
+
 export const errMsg = (e: unknown) => (e instanceof Error ? e.message : 'Algo deu errado.')
+
+/**
+ * Baixa um arquivo gerado pela API (ex.: exportação de empresa) e entrega ao navegador como download.
+ * Usa POST porque a ação fica registrada no log. Em caso de erro devolve a mesma mensagem amigável da API.
+ */
+export async function downloadFile(path: string, fallbackName: string): Promise<string> {
+  let res: Response
+  try {
+    res = await fetch(`/api${path}`, { method: 'POST', credentials: 'same-origin' })
+  } catch {
+    throw new ApiError(0, 'Sem conexão com o servidor. Confira a internet e tente de novo.', 'NETWORK')
+  }
+  if (!res.ok) {
+    const data = await res.json().catch(() => null)
+    if (res.status === 401 && data?.code === 'UNAUTHENTICATED') window.dispatchEvent(new Event(SESSION_EXPIRED))
+    throw new ApiError(res.status, data?.error ?? 'Não foi possível gerar o arquivo. Tente de novo.', data?.code)
+  }
+  const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? fallbackName
+  const url = URL.createObjectURL(await res.blob())
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 10_000)
+  return name
+}

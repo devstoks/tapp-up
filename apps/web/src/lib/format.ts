@@ -36,3 +36,11 @@ export const tenantHost = (slug: string) => `${slug}.${location.host.split('.').
 
 export const slugify = (name: string) =>
   name.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/g, '')
+
+/** 1536000 → "1,5 MB". Usa a unidade que cabe melhor. */
+export function bytesLabel(n: number): string {
+  const f = (v: number, u: string) => `${v.toLocaleString('pt-BR', { maximumFractionDigits: v < 10 ? 1 : 0 })} ${u}`
+  if (n < 1024 * 1024) return f(n / 1024, 'KB')
+  if (n < 1024 ** 3) return f(n / 1024 ** 2, 'MB')
+  return f(n / 1024 ** 3, 'GB')
+}

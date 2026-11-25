@@ -10,11 +10,14 @@ export const PERMISSIONS = [
   { key: 'companies.read', label: 'Ver empresas' },
   { key: 'companies.write', label: 'Criar e editar dados das empresas' },
   { key: 'companies.status', label: 'Ativar, suspender e cancelar empresas' },
+  { key: 'companies.access', label: 'Gerar o link de acesso do dono do restaurante (dá controle total do cardápio da empresa)' },
+  { key: 'companies.export', label: 'Exportar todos os dados de uma empresa (arquivo para levar para outro lugar)' },
   { key: 'features.write', label: 'Ligar e desligar recursos (flags)' },
   { key: 'billing.read', label: 'Ver cobranças' },
   { key: 'billing.write', label: 'Gerar cobranças, dar baixa e mexer em preços' },
   { key: 'audit.read', label: 'Ver o log de atividades' },
   { key: 'audit.write', label: 'Registrar atualizações no log' },
+  { key: 'servers.manage', label: 'Gerenciar servidores (cadastrar, trocar chave, mover empresas entre servidores)' },
   { key: 'team.manage', label: 'Gerenciar a equipe da UPVO (contas e acessos)' },
 ] as const
 
@@ -148,6 +151,13 @@ export function monthlyBreakdown(
 export function dueDateFor(month: string, billingDay: number): string {
   const day = Math.min(Math.max(Math.trunc(billingDay), 1), 28)
   return `${month}-${String(day).padStart(2, '0')}`
+}
+
+/** Nome curto de um servidor (aparece em comandos e no log): minúsculas, números e hífen. */
+export function serverSlugProblem(slug: string): string | null {
+  if (!/^[a-z][a-z0-9-]{1,29}$/.test(slug)) return 'Use de 2 a 30 caracteres: letras minúsculas, números e hífen, começando por letra.'
+  if (slug === 'principal') return 'O nome "principal" é reservado ao servidor principal.'
+  return null
 }
 
 export const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/

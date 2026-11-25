@@ -17,3 +17,4 @@ docker compose stop api web
 docker compose exec -T db pg_restore -U "${POSTGRES_USER:-upvo}" -d "${POSTGRES_DB:-upvo}" --clean --if-exists --no-owner < "$FILE"
 docker compose start api web
 echo "[restore] concluído."
+echo "[restore] As FOTOS não estão no dump. Para recuperá-las: rclone copy \"\$BACKUP_RCLONE_REMOTE/uploads\" data/uploads  e  chown -R 1000:1000 data/uploads"

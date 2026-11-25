@@ -12,7 +12,8 @@ import { createApp } from './app.js'
 import { createPrisma, type Db } from './db.js'
 import type { Config } from './env.js'
 import { hashPassword } from './lib/passwords.js'
-import { TenantCache } from './lib/tenant.js'
+import { hashServerToken } from './lib/serverToken.js'
+import { TenantCache, localTenantLoader } from './lib/tenant.js'
 import { ROLE_PRESETS } from './shared/catalog.js'
 import { createTestDatabase } from './testing/testDb.js'
 
@@ -30,14 +31,15 @@ describe('API da plataforma (Postgres real)', { skip }, () => {
   const cfg: Config = {
     port: 0, isProd: false, databaseUrl: '', jwtSecret: 'segredo-de-teste-com-mais-de-32-caracteres!!', baseDomain: 'localhost',
     panelSubdomain: 'painel', brand: 'Teste', trustProxy: 0, sessionHours: 8,
+    role: 'main', controlUrl: null, nodeToken: null, uploadDir: '',
   }
 
   /** Chamada HTTP com Host e cookie à escolha (fetch não deixa trocar o Host, por isso http.request). */
-  const call = (method: string, path: string, o: { body?: unknown; cookie?: string; host?: string; origin?: string } = {}) =>
+  const call = (method: string, path: string, o: { body?: unknown; cookie?: string; host?: string; origin?: string; port?: number; headers?: Record<string, string> } = {}) =>
     new Promise<Res>((resolve, reject) => {
       const payload = o.body === undefined ? undefined : JSON.stringify(o.body)
       const req = http.request(
-        { host: '127.0.0.1', port, method, path, headers: { host: o.host ?? `painel.localhost:${port}`, ...(payload ? { 'content-type': 'application/json' } : {}), ...(o.cookie ? { cookie: o.cookie } : {}), ...(o.origin ? { origin: o.origin } : {}) } },
+        { host: '127.0.0.1', port: o.port ?? port, method, path, headers: { ...o.headers, host: o.host ?? `painel.localhost:${port}`, ...(payload ? { 'content-type': 'application/json' } : {}), ...(o.cookie ? { cookie: o.cookie } : {}), ...(o.origin ? { origin: o.origin } : {}) } },
         (res) => {
           let data = ''
           res.on('data', (c) => (data += c))
@@ -125,6 +127,50 @@ describe('API da plataforma (Postgres real)', { skip }, () => {
       companyId = ok.body.company.id
       const dup = await call('POST', '/api/platform/companies', { cookie, body: { name: 'Outro', slug: 'cafe-teste' } })
       assert.equal(dup.status, 409)
+    })
+
+    it('exportar empresa: só com a permissão certa, gera o pacote, registra no log e respeita as outras permissões', async () => {
+      // Quem não tem a permissão não exporta (nem o gerente, que mexe em empresas mas não leva os dados embora).
+      await mkUser('gerente-x', 'MANAGER')
+      await mkUser('suporte-x', 'SUPPORT')
+      for (const h of ['gerente-x', 'suporte-x']) {
+        const denied = await call('POST', `/api/platform/companies/${companyId}/export`, { cookie: await login(h) })
+        assert.equal(denied.status, 403, h)
+      }
+
+      // Dono: pacote completo.
+      const full = await call('POST', `/api/platform/companies/${companyId}/export`, { cookie })
+      assert.equal(full.status, 200)
+      const b = full.body
+      assert.equal(b.format, 'upvo-company-export')
+      assert.equal(b.formatVersion, 2)
+      assert.equal(b.company.slug, 'cafe-teste')
+      assert.equal(b.company.tablesCount, 30)
+      assert.deepEqual(b.omittedForPermission, [])
+      assert.ok(Array.isArray(b.charges) && Array.isArray(b.audit))
+      assert.ok(b.audit.some((a: any) => a.action === 'company.created'))
+      assert.ok(b.pendingModules.includes('pedidos'))
+
+      // Quem exporta SEM ver cobranças/log recebe um pacote sem essas partes — e o pacote avisa.
+      await mkUser('so-exporta', 'SUPPORT', { permissions: ['companies.read', 'companies.export'] })
+      const partial = await call('POST', `/api/platform/companies/${companyId}/export`, { cookie: await login('so-exporta') })
+      assert.equal(partial.status, 200)
+      assert.equal(partial.body.charges, null)
+      assert.equal(partial.body.audit, null)
+      assert.equal(partial.body.company.basePriceCents, null)
+      assert.deepEqual(partial.body.omittedForPermission, ['charges', 'audit'])
+
+      // Fica no log, com o @ de quem exportou.
+      const log = await call('GET', '/api/platform/audit?limit=10', { cookie })
+      const hit = log.body.items.find((i: any) => i.action === 'company.exported')
+      assert.ok(hit)
+      assert.match(hit.summary, /^@\w.* exportou os dados da empresa Café Teste$/)
+
+      // Endereço malformado ou empresa que não existe = 404; e a barreira de origem vale para este POST também.
+      assert.equal((await call('POST', '/api/platform/companies/nao-e-uuid/export', { cookie })).status, 404)
+      assert.equal((await call('POST', '/api/platform/companies/00000000-0000-4000-8000-000000000000/export', { cookie })).status, 404)
+      const csrf = await call('POST', `/api/platform/companies/${companyId}/export`, { cookie, origin: 'https://site-malicioso.example' })
+      assert.equal(csrf.status, 403)
     })
 
     it('ligar um recurso grava a frase certa no log, com o @ de quem fez', async () => {
@@ -311,6 +357,213 @@ describe('API da plataforma (Postgres real)', { skip }, () => {
       assert.equal(await db.auditLog.count(), before)
     })
   })
+
+  describe('vários servidores (um painel só para todos)', () => {
+    let cookie = ''
+    let nodeServerId = ''
+    let nodeToken = ''
+    let nodeCompanyId = ''
+    let nodePort = 0
+    let nodeServer: http.Server
+    let nodeCtx: ReturnType<typeof createApp>['ctx']
+    const nodeHost = (slug: string) => `${slug}.localhost:${nodePort}`
+    const nodeCall = (path: string, slug: string) => call('GET', path, { port: nodePort, host: nodeHost(slug) })
+
+    /** O servidor secundário de teste fala com o painel pelo mesmo caminho HTTP de verdade (só o "DNS" é fingido). */
+    const controlFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      const u = new URL(String(url))
+      const r = await call(init?.method ?? 'GET', u.pathname, { headers: init?.headers as Record<string, string>, host: `painel.localhost:${port}` })
+      return { status: r.status, ok: r.status >= 200 && r.status < 300, json: async () => r.body }
+    }) as unknown as typeof fetch
+
+    const startNode = (token: string) => {
+      const nodeCfg: Config = { ...cfg, role: 'node', controlUrl: 'http://painel.localhost', nodeToken: token }
+      const made = createApp(db, nodeCfg, { controlFetch })
+      nodeCtx = made.ctx
+      nodeServer?.close()
+      nodeServer = made.app.listen(0)
+      nodePort = (nodeServer.address() as AddressInfo).port
+    }
+
+    before(async () => {
+      cookie = await login('lara')
+    })
+    after(() => nodeServer?.close())
+
+    it('cadastrar servidor: a chave aparece uma vez, só o hash fica guardado, e fica no log', async () => {
+      const ok = await call('POST', '/api/platform/servers', { cookie, body: { name: 'Servidor Rio', slug: 'rio', publicHost: '203.0.113.10' } })
+      assert.equal(ok.status, 201, JSON.stringify(ok.body))
+      nodeServerId = ok.body.server.id
+      nodeToken = ok.body.token
+      assert.match(nodeToken, /^upvo_node_[0-9a-f]{64}$/)
+      const row = await db.server.findUniqueOrThrow({ where: { id: nodeServerId } })
+      assert.equal(row.tokenHash, hashServerToken(nodeToken))
+      assert.notEqual(row.tokenHash, nodeToken)
+      const log = await call('GET', '/api/platform/audit?q=Servidor%20Rio', { cookie })
+      assert.ok(log.body.items.some((i: any) => i.summary === '@lara cadastrou o servidor Servidor Rio (rio)'))
+      assert.ok(!JSON.stringify(log.body).includes(nodeToken)) // a chave nunca vai para o log
+      assert.equal((await call('POST', '/api/platform/servers', { cookie, body: { name: 'Repetido', slug: 'rio' } })).status, 409)
+      assert.equal((await call('POST', '/api/platform/servers', { cookie, body: { name: 'Reservado', slug: 'principal' } })).status, 400)
+    })
+
+    it('a lista mostra o principal sempre no ar, o secundário sem sinal e nunca devolve chaves', async () => {
+      const r = await call('GET', '/api/platform/servers', { cookie })
+      assert.equal(r.status, 200)
+      const principal = r.body.servers.find((s: any) => s.isPrimary)
+      const rio = r.body.servers.find((s: any) => s.slug === 'rio')
+      assert.equal(principal.online, true)
+      assert.equal(rio.online, false)
+      assert.equal(rio.hasToken, true)
+      assert.ok(principal.companiesCount >= 1) // as empresas dos testes anteriores moram no principal
+      assert.ok(!JSON.stringify(r.body).toLowerCase().includes('tokenhash'))
+    })
+
+    it('só quem tem a permissão de servidores cadastra, edita, troca chave ou muda empresa de lugar', async () => {
+      await mkUser('gerente-srv', 'MANAGER') // Gerente: gerencia empresas, mas não servidores
+      const mgr = await login('gerente-srv')
+      assert.equal((await call('GET', '/api/platform/servers', { cookie: mgr })).status, 200)
+      assert.equal((await call('POST', '/api/platform/servers', { cookie: mgr, body: { name: 'Quero um', slug: 'quero-um' } })).status, 403)
+      assert.equal((await call('PATCH', `/api/platform/servers/${nodeServerId}`, { cookie: mgr, body: { name: 'X' } })).status, 403)
+      assert.equal((await call('POST', `/api/platform/servers/${nodeServerId}/token`, { cookie: mgr })).status, 403)
+      const company = await db.company.findFirstOrThrow()
+      assert.equal((await call('POST', `/api/platform/companies/${company.id}/server`, { cookie: mgr, body: { serverId: nodeServerId } })).status, 403)
+      // criar empresa já num servidor escolhido também exige a permissão
+      assert.equal((await call('POST', '/api/platform/companies', { cookie: mgr, body: { name: 'Via Gerente', slug: 'via-gerente', serverId: nodeServerId } })).status, 403)
+      // ... mas criar sem escolher servidor continua valendo (vai para o principal)
+      const plain = await call('POST', '/api/platform/companies', { cookie: mgr, body: { name: 'Sem Escolha', slug: 'sem-escolha' } })
+      assert.equal(plain.status, 201)
+      const row = await db.company.findUniqueOrThrow({ where: { id: plain.body.company.id }, include: { server: true } })
+      assert.equal(row.server.isPrimary, true)
+    })
+
+    it('chave errada, ausente ou de servidor desativado não passa em /api/node', async () => {
+      const get = (token?: string) => call('GET', '/api/node/tenants/cafe-teste', { headers: token ? { authorization: `Bearer ${token}` } : {} })
+      assert.equal((await get()).status, 401)
+      assert.equal((await get('upvo_node_' + '0'.repeat(64))).status, 401)
+      assert.equal((await call('GET', '/api/node/tenants/cafe-teste', { host: `cafe-teste.localhost:${port}`, headers: { authorization: `Bearer ${nodeToken}` } })).status, 404) // só no endereço do painel
+      await call('PATCH', `/api/platform/servers/${nodeServerId}`, { cookie, body: { active: false } })
+      assert.equal((await get(nodeToken)).status, 401)
+      const log = await call('GET', '/api/platform/audit?q=desativou', { cookie })
+      assert.ok(log.body.items.some((i: any) => /^@lara desativou o servidor Servidor Rio: as 0 empresa\(s\)/.test(i.summary)))
+      await call('PATCH', `/api/platform/servers/${nodeServerId}`, { cookie, body: { active: true } })
+      assert.equal((await get(nodeToken)).status, 404) // chave volta a valer; empresa ainda não mora lá
+    })
+
+    it('o servidor principal não pode ser desativado nem ter chave', async () => {
+      const principal = await db.server.findFirstOrThrow({ where: { isPrimary: true } })
+      assert.equal((await call('PATCH', `/api/platform/servers/${principal.id}`, { cookie, body: { active: false } })).status, 409)
+      assert.equal((await call('POST', `/api/platform/servers/${principal.id}/token`, { cookie })).status, 400)
+    })
+
+    it('mover empresa: o principal para de atendê-la e o servidor novo passa a atender (consultando o painel)', async () => {
+      const created = await call('POST', '/api/platform/companies', { cookie, body: { name: 'Café do Rio', slug: 'cafe-rio', serverId: nodeServerId } })
+      assert.equal(created.status, 201, JSON.stringify(created.body))
+      nodeCompanyId = created.body.company.id
+      assert.equal(created.body.company.server?.id ?? nodeServerId, nodeServerId)
+      await call('PUT', `/api/platform/companies/${nodeCompanyId}/features/delivery`, { cookie, body: { enabled: true } })
+
+      startNode(nodeToken)
+      // no principal ela não é atendida (mora em outro servidor); no servidor do Rio, é
+      assert.equal((await call('GET', '/api/tenant/info', { host: `cafe-rio.localhost:${port}` })).status, 404)
+      const onNode = await nodeCall('/api/tenant/info', 'cafe-rio')
+      assert.equal(onNode.status, 200, JSON.stringify(onNode.body))
+      assert.deepEqual(onNode.body.features, ['delivery'])
+      // empresa de outro servidor não existe para este servidor
+      assert.equal((await nodeCall('/api/tenant/info', 'cafe-teste')).status, 404)
+      // o servidor secundário não tem painel nem API de painel
+      const panelOnNode = await call('GET', '/api/platform/auth/me', { port: nodePort, host: `painel.localhost:${nodePort}` })
+      assert.equal(panelOnNode.status, 404)
+      const surface = await call('GET', '/api/public/surface', { port: nodePort, host: `painel.localhost:${nodePort}` })
+      assert.equal(surface.body.surface, 'unknown')
+
+      // mudar de lugar: volta para o principal
+      const back = await call('POST', `/api/platform/companies/${nodeCompanyId}/server`, { cookie, body: { serverId: (await db.server.findFirstOrThrow({ where: { isPrimary: true } })).id } })
+      assert.equal(back.status, 200, JSON.stringify(back.body))
+      assert.equal((await call('GET', '/api/tenant/info', { host: `cafe-rio.localhost:${port}` })).status, 200)
+      nodeCtx.tenants.invalidate() // (no servidor real o cache vence sozinho em até 15 s)
+      assert.equal((await nodeCall('/api/tenant/info', 'cafe-rio')).status, 404)
+      const same = await call('POST', `/api/platform/companies/${nodeCompanyId}/server`, { cookie, body: { serverId: (await db.server.findFirstOrThrow({ where: { isPrimary: true } })).id } })
+      assert.equal(same.status, 409)
+      const log = await call('GET', '/api/platform/audit?q=mudou%20a%20empresa', { cookie })
+      assert.ok(log.body.items.some((i: any) => i.summary === '@lara mudou a empresa Café do Rio do servidor Servidor Rio para o servidor Servidor principal'))
+    })
+
+    it('suspender no painel vale também no servidor secundário (pela consulta ao painel)', async () => {
+      await call('POST', `/api/platform/companies/${nodeCompanyId}/server`, { cookie, body: { serverId: nodeServerId } })
+      nodeCtx.tenants.invalidate()
+      assert.equal((await nodeCall('/api/tenant/info', 'cafe-rio')).status, 200)
+      await call('POST', `/api/platform/companies/${nodeCompanyId}/status`, { cookie, body: { status: 'SUSPENDED', reason: 'teste' } })
+      nodeCtx.tenants.invalidate() // em produção: até 15 s
+      const off = await nodeCall('/api/tenant/info', 'cafe-rio')
+      assert.equal(off.status, 403)
+      assert.equal(off.body.code, 'TENANT_SUSPENDED')
+    })
+
+    it('heartbeat: o painel passa a mostrar o servidor como online, com a versão', async () => {
+      const hb = await call('POST', '/api/node/heartbeat', { headers: { authorization: `Bearer ${nodeToken}` }, body: { version: '1.2.3' } })
+      assert.equal(hb.status, 200)
+      assert.equal(hb.body.companies, 1)
+      const rio = (await call('GET', '/api/platform/servers', { cookie })).body.servers.find((s: any) => s.slug === 'rio')
+      assert.equal(rio.online, true)
+      assert.equal(rio.lastSeenVersion, '1.2.3')
+      assert.equal(rio.companiesCount, 1)
+    })
+
+    it('trocar a chave: a antiga morre na hora e o servidor com ela deixa de atender', async () => {
+      const rot = await call('POST', `/api/platform/servers/${nodeServerId}/token`, { cookie })
+      assert.equal(rot.status, 200)
+      assert.notEqual(rot.body.token, nodeToken)
+      assert.equal((await call('GET', '/api/node/tenants/cafe-rio', { headers: { authorization: `Bearer ${nodeToken}` } })).status, 401)
+      // o servidor ainda com a chave velha: depois do cache vencer, não atende ninguém
+      nodeCtx.tenants.invalidate()
+      assert.equal((await nodeCall('/api/tenant/info', 'cafe-rio')).status, 404)
+      const log = await call('GET', '/api/platform/audit?q=trocou%20a%20chave', { cookie })
+      assert.ok(log.body.items.some((i: any) => i.summary === '@lara trocou a chave do servidor Servidor Rio (a chave antiga deixou de valer)'))
+      assert.ok(!JSON.stringify(log.body).includes(rot.body.token))
+      // com a chave nova volta ao normal
+      startNode(rot.body.token)
+      assert.equal((await nodeCall('/api/tenant/info', 'cafe-rio')).status, 403) // continua suspensa (do teste anterior), mas é atendida/consultada
+    })
+
+    it('se o painel central cair, o servidor secundário segue atendendo com o último dado conhecido', async () => {
+      await call('POST', `/api/platform/companies/${nodeCompanyId}/status`, { cookie, body: { status: 'ACTIVE' } })
+      const key = (await call('POST', `/api/platform/servers/${nodeServerId}/token`, { cookie })).body.token as string
+      let down = false
+      const flaky = (async (...a: Parameters<typeof fetch>) => {
+        if (down) throw new Error('painel fora do ar')
+        return controlFetch(...a)
+      }) as typeof fetch
+      const made = createApp(db, { ...cfg, role: 'node', controlUrl: 'http://painel.localhost', nodeToken: key }, { controlFetch: flaky })
+      const srv = made.app.listen(0)
+      const p = (srv.address() as AddressInfo).port
+      try {
+        const host = `cafe-rio.localhost:${p}`
+        assert.equal((await call('GET', '/api/tenant/info', { port: p, host })).status, 200)
+        down = true
+        // força o cache a vencer: a consulta falha, mas o valor antigo continua valendo
+        ;(made.ctx.tenants as unknown as { ttlMs: number }).ttlMs = 0
+        assert.equal((await call('GET', '/api/tenant/info', { port: p, host })).status, 200)
+        // empresa que o servidor nunca viu não tem valor antigo: aí sim falha (503)
+        assert.equal((await call('GET', '/api/tenant/info', { port: p, host: `nunca-vista.localhost:${p}` })).status, 503)
+      } finally {
+        srv.close()
+      }
+    })
+
+    it('empresas das tabelas do restaurante não podem ter chave estrangeira para "companies" (cada servidor tem o próprio banco)', async () => {
+      // Regra do multi-servidor: no servidor secundário, a tabela "companies" existe vazia. Qualquer tabela de DADOS do restaurante
+      // (cardápio, pedidos...) que apontasse para ela com FK não aceitaria gravar. Estas três são do painel e podem ter FK.
+      const permitidas = new Set(['company_features', 'charges', 'audit_logs'])
+      const r = await db.$queryRaw<{ tabela: string }[]>`
+        SELECT DISTINCT cl.relname AS tabela
+        FROM pg_constraint c
+        JOIN pg_class cl ON cl.oid = c.conrelid
+        JOIN pg_class ref ON ref.oid = c.confrelid
+        WHERE c.contype = 'f' AND ref.relname = 'companies'`
+      const proibidas = r.map((x) => x.tabela).filter((t) => !permitidas.has(t))
+      assert.deepEqual(proibidas, [], `Estas tabelas apontam para companies com FK: ${proibidas.join(', ')}. Use companyId como UUID simples (sem FK).`)
+    })
+  })
 })
 
 describe('cache de empresas', () => {
@@ -320,11 +573,11 @@ describe('cache de empresas', () => {
       company: {
         findUnique: async () => {
           if (fail) throw new Error('banco fora do ar')
-          return { id: 'x', slug: 'cafe', name: 'Café', status: 'ACTIVE', storageQuotaMb: 5120, features: [{ featureKey: 'loyalty' }] }
+          return { id: 'x', slug: 'cafe', name: 'Café', status: 'ACTIVE', storageQuotaMb: 5120, features: [{ featureKey: 'loyalty' }], server: { isPrimary: true } }
         },
       },
     } as unknown as Db
-    const cache = new TenantCache(fakeDb, 1000)
+    const cache = new TenantCache(localTenantLoader(fakeDb), 1000)
     const first = await cache.get('cafe', 0)
     assert.equal(first?.name, 'Café')
     fail = true

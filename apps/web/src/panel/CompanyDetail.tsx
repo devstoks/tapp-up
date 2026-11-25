@@ -1,13 +1,14 @@
-import { ArrowLeft, ExternalLink, Plus } from 'lucide-react'
+import { ArrowLeft, Copy, Download, ExternalLink, KeyRound, Plus, Server as ServerIcon } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { api, errMsg } from '../lib/api'
-import { brl, dateOnly, dateTime, nextMonth, parseBrl, tenantHost, tenantUrl } from '../lib/format'
+import { api, downloadFile, errMsg } from '../lib/api'
+import { brl, dateOnly, dateTime, nextMonth, parseBrl, tenantHost, tenantUrl, timeAgo } from '../lib/format'
 import { useLoad } from '../lib/hooks'
-import type { Charge, CompanyDetail as Detail, CompanyStatus } from '../lib/types'
+import type { Charge, CompanyDetail as Detail, CompanyStatus, ServerRow } from '../lib/types'
 import ActivityList from './ActivityList'
 import { useAuth } from './auth'
 import { PaymentBadge, StatusBadge } from './badges'
+import { StorageBar } from './StorageBar'
 import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Modal, PageHeader, Select, Spinner, Switch, Textarea, cx, useToast } from './ui'
 
 type Tab = 'resumo' | 'recursos' | 'cobrancas' | 'atividade'
@@ -71,6 +72,162 @@ function StatusCard({ d, reload }: { d: Detail; reload: Reload }) {
           </div>
         </Modal>
       )}
+    </Card>
+  )
+}
+
+function ServerCard({ d, reload }: { d: Detail; reload: Reload }) {
+  const { can } = useAuth()
+  const toast = useToast()
+  const c = d.company
+  const [open, setOpen] = useState(false)
+  const [target, setTarget] = useState('')
+  const [busy, setBusy] = useState(false)
+  const servers = useLoad(() => (open ? api<{ servers: ServerRow[] }>('/platform/servers') : Promise.resolve(null)), [open])
+  const options = servers.data?.servers.filter((x) => x.active && x.id !== c.server.id) ?? []
+  const picked = options.find((x) => x.id === target)
+
+  async function move() {
+    setBusy(true)
+    try {
+      await api(`/platform/companies/${c.id}/server`, { method: 'POST', body: { serverId: target } })
+      toast('Empresa mudou de servidor.')
+      setOpen(false); setTarget('')
+      await reload()
+    } catch (e) {
+      toast(errMsg(e), 'bad')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Card>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-xs uppercase tracking-wide text-muted">Servidor</p>
+          <p className="mt-1 flex flex-wrap items-center gap-2 font-medium"><ServerIcon className="size-4 text-muted" aria-hidden /> {c.server.name} {c.server.isPrimary && <Badge tone="brand">Principal</Badge>}</p>
+          {c.server.publicHost && <p className="mt-0.5 text-xs text-muted">Endereço: {c.server.publicHost}</p>}
+        </div>
+        {can('servers.manage') && <Button onClick={() => setOpen(true)}>Mover para outro servidor</Button>}
+      </div>
+      {open && (
+        <Modal title="Mover para outro servidor" onClose={() => setOpen(false)}>
+          {servers.loading && !servers.data ? <Spinner /> : options.length === 0 ? (
+            <p className="text-sm text-muted">Não há outro servidor ativo. Cadastre um na tela <b>Servidores</b> primeiro.</p>
+          ) : (
+            <div className="space-y-4">
+              <Field label="Novo servidor">
+                {(id) => <Select id={id} value={target} onChange={(e) => setTarget(e.target.value)}><option value="">Escolha…</option>{options.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>}
+              </Field>
+              <div className="space-y-2 rounded-xl bg-warn-soft p-3 text-sm text-warn">
+                <p className="font-medium">Antes de confirmar:</p>
+                <ol className="list-decimal space-y-1 pl-5">
+                  <li>Leve os dados da empresa para o servidor novo (exportar e importar).</li>
+                  <li>Aponte o endereço <b>{tenantHost(c.slug)}</b> para o IP do servidor novo{picked?.publicHost ? <> (<b>{picked.publicHost}</b>)</> : ''} no DNS.</li>
+                </ol>
+                <p>Ao confirmar, o servidor atual <b>para de atender</b> esta empresa em até 15 segundos.</p>
+              </div>
+              <div className="flex justify-end gap-2"><Button onClick={() => setOpen(false)}>Cancelar</Button><Button variant="primary" disabled={!target} loading={busy} onClick={() => void move()}>Mover empresa</Button></div>
+            </div>
+          )}
+        </Modal>
+      )}
+    </Card>
+  )
+}
+
+function StorageCard({ d }: { d: Detail }) {
+  const s = d.storage
+  return (
+    <Card>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="font-display text-lg font-semibold">Espaço das fotos</h2>
+        <p className="text-xs text-muted">
+          {s.live ? 'Medido agora' : s.reportedAt ? `Informado pelo servidor ${timeAgo(s.reportedAt)}` : 'O servidor desta empresa ainda não informou'}
+        </p>
+      </div>
+      <div className="mt-3"><StorageBar used={s.usedBytes} quota={s.quotaBytes} /></div>
+      <p className="mt-1 text-sm text-muted">{s.files} {s.files === 1 ? 'foto guardada' : 'fotos guardadas'}. O limite pode ser mudado em Dados da empresa.</p>
+    </Card>
+  )
+}
+
+/** Link de primeiro acesso do dono do restaurante: aparece uma vez, vale 72 h e só pode ser usado uma vez. */
+function AccessCard({ d, reload }: { d: Detail; reload: Reload }) {
+  const { can } = useAuth()
+  const toast = useToast()
+  const [busy, setBusy] = useState(false)
+  const [link, setLink] = useState<{ url: string; hours: number } | null>(null)
+  const c = d.company
+  if (!can('companies.access')) return null
+  const blocked = c.status === 'SUSPENDED' || c.status === 'CANCELED'
+
+  async function generate() {
+    setBusy(true)
+    try {
+      const r = await api<{ code: string; hours: number }>(`/platform/companies/${c.id}/access`, { method: 'POST' })
+      setLink({ url: `${tenantUrl(c.slug)}/admin/ativar#${r.code}`, hours: r.hours })
+      await reload()
+    } catch (e) {
+      toast(errMsg(e), 'bad')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Card>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="font-display text-lg font-semibold">Acesso do dono</h2>
+          <p className="mt-1 text-sm text-muted">
+            {d.access.pending && d.access.expiresAt ? `Há um link esperando o dono, válido até ${dateTime(d.access.expiresAt)}.` : 'O dono usa um link para criar a própria senha. Gere outro se ele perder a senha.'}
+          </p>
+        </div>
+        <Button onClick={() => void generate()} loading={busy} disabled={blocked}><KeyRound className="size-4" aria-hidden /> Gerar link de acesso</Button>
+      </div>
+      {blocked && <p className="mt-2 text-sm text-warn">Reative a empresa antes de gerar o acesso.</p>}
+      {link && (
+        <Modal title="Link de acesso do dono" onClose={() => setLink(null)}>
+          <p className="text-sm text-muted">Envie este link só para o dono. Ele vale {link.hours} horas e funciona uma única vez. Gerar outro cancela este. Ele aparece só agora: depois de fechar, não dá para ver de novo.</p>
+          <div className="my-4 break-all rounded-xl border border-line bg-soft p-3 font-mono text-sm">{link.url}</div>
+          <div className="flex justify-end gap-2">
+            <Button onClick={() => void navigator.clipboard.writeText(link.url).then(() => toast('Link copiado.'))}><Copy className="size-4" aria-hidden /> Copiar link</Button>
+            <Button variant="primary" onClick={() => setLink(null)}>Já enviei</Button>
+          </div>
+        </Modal>
+      )}
+    </Card>
+  )
+}
+
+function ExportCard({ d }: { d: Detail }) {
+  const { can } = useAuth()
+  const toast = useToast()
+  const [busy, setBusy] = useState(false)
+  if (!can('companies.export')) return null
+
+  async function run() {
+    setBusy(true)
+    try {
+      const name = await downloadFile(`/platform/companies/${d.company.id}/export`, `upvo-${d.company.slug}.json`)
+      toast(`Arquivo ${name} baixado. A exportação ficou registrada no log.`)
+    } catch (e) {
+      toast(errMsg(e), 'bad')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Card>
+      <h2 className="font-display text-lg font-semibold">Exportar tudo desta empresa</h2>
+      <p className="mt-1 text-sm text-muted">
+        Baixa um arquivo com todos os dados da empresa (cadastro, recursos, cobranças e histórico) para levar para outra hospedagem ou guardar uma cópia.
+        Cardápio, pedidos e fotos entram aqui quando esses módulos forem criados. O arquivo tem dados de contato e de cobrança: guarde com cuidado.
+      </p>
+      <div className="mt-4"><Button loading={busy} onClick={() => void run()}><Download className="size-4" aria-hidden /> Exportar dados</Button></div>
     </Card>
   )
 }
@@ -333,7 +490,7 @@ export default function CompanyDetail() {
           <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)} className={cx('shrink-0 border-b-2 px-3 py-2.5 md:px-4 text-sm font-medium transition', tab === t.id ? 'border-brand text-brand-dark' : 'border-transparent text-muted hover:text-ink')}>{t.label}</button>
         ))}
       </div>
-      {tab === 'resumo' && <div className="space-y-4"><StatusCard d={data} reload={reloadQuiet} /><DataForm key={data.company.id + data.company.name} d={data} reload={reloadQuiet} /></div>}
+      {tab === 'resumo' && <div className="space-y-4"><StatusCard d={data} reload={reloadQuiet} /><ServerCard d={data} reload={reloadQuiet} /><AccessCard d={data} reload={reloadQuiet} /><StorageCard d={data} /><ExportCard d={data} /><DataForm key={data.company.id + data.company.name} d={data} reload={reloadQuiet} /></div>}
       {tab === 'recursos' && <FeaturesTab d={data} reload={reloadQuiet} />}
       {tab === 'cobrancas' && data.billing && <ChargesTab d={data} reload={reloadQuiet} />}
       {tab === 'atividade' && <ActivityList companyId={data.company.id} />}

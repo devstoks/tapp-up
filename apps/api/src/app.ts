@@ -5,17 +5,25 @@ import type { Db } from './db.js'
 import type { Config } from './env.js'
 import { requireUser } from './lib/auth.js'
 import { HttpError, errorHandler } from './lib/errors.js'
+import { requireCompanyUser } from './lib/companyAuth.js'
+import { localControl, remoteControl, type Control } from './lib/control.js'
 import { LoginGuard } from './lib/limiter.js'
-import { TenantCache, requireActiveTenant, tenantMiddleware } from './lib/tenant.js'
+import { TenantCache, localTenantLoader, remoteTenantLoader, requireActiveTenant, tenantMiddleware } from './lib/tenant.js'
 import { auditRoutes } from './routes/audit.js'
 import { authRoutes } from './routes/auth.js'
 import { chargeRoutes } from './routes/charges.js'
 import { companyRoutes } from './routes/companies.js'
+import { nodeRoutes } from './routes/node.js'
+import { serverRoutes } from './routes/servers.js'
 import { overviewRoutes } from './routes/overview.js'
 import { teamRoutes } from './routes/team.js'
+import { tenantAdminRoutes } from './routes/tenantAdmin.js'
+import { tenantAuthRoutes } from './routes/tenantAuth.js'
+import { tenantMenuRoutes } from './routes/tenantMenu.js'
+import { tenantPublicRoutes } from './routes/tenantPublic.js'
 import { FEATURE_CATALOG, PERMISSIONS, ROLE_PRESETS, resolveHost } from './shared/catalog.js'
 
-export type Ctx = { db: Db; cfg: Config; guard: LoginGuard; tenants: TenantCache }
+export type Ctx = { db: Db; cfg: Config; guard: LoginGuard; tenants: TenantCache; control: Control }
 
 /**
  * Defesa contra CSRF (outro site mandando o navegador do usuário fazer uma ação):
@@ -37,8 +45,13 @@ function sameOriginOnly(req: Request, _res: Response, next: NextFunction) {
   next()
 }
 
-export function createApp(db: Db, cfg: Config) {
-  const ctx: Ctx = { db, cfg, guard: new LoginGuard(), tenants: new TenantCache(db) }
+/** Só para testes: troca o jeito de o servidor secundário falar com o central (nos testes não há DNS). */
+export type Deps = { controlFetch?: typeof fetch }
+
+export function createApp(db: Db, cfg: Config, deps: Deps = {}) {
+  const loader = cfg.role === 'node' ? remoteTenantLoader(cfg, deps.controlFetch) : localTenantLoader(db)
+  const control = cfg.role === 'node' ? remoteControl(cfg, deps.controlFetch) : localControl(db)
+  const ctx: Ctx = { db, cfg, guard: new LoginGuard(), tenants: new TenantCache(loader), control }
   const app = express()
   app.set('trust proxy', cfg.trustProxy)
   app.use(helmet())
@@ -60,7 +73,8 @@ export function createApp(db: Db, cfg: Config) {
   app.get('/api/public/surface', async (req, res) => {
     const target = resolveHost(req.get('host'), cfg)
     const brand = cfg.brand
-    if (target.kind === 'panel') return res.json({ surface: 'panel', brand })
+    // Servidor secundário não tem painel: o painel só existe no principal.
+    if (target.kind === 'panel') return res.json({ surface: cfg.role === 'main' ? 'panel' : 'unknown', brand })
     if (target.kind === 'tenant') {
       const t = await ctx.tenants.get(target.slug)
       if (!t) return res.json({ surface: 'unknown', brand })
@@ -77,27 +91,44 @@ export function createApp(db: Db, cfg: Config) {
     const t = req.tenant!
     res.json({ slug: t.slug, name: t.name, status: t.status, features: t.features })
   })
+  // Público (sem login): cardápio, mesa e fotos.
+  tenantApi.use(tenantPublicRoutes(ctx))
+  // Entrar / ativar o acesso do dono.
+  tenantApi.use('/auth', tenantAuthRoutes(ctx))
+  // Admin do restaurante: precisa de login da EMPRESA (cookie próprio, preso à empresa do endereço).
+  const admin = Router()
+  admin.use(requireCompanyUser(db, cfg))
+  admin.use(tenantMenuRoutes(ctx))
+  admin.use(tenantAdminRoutes(ctx))
+  tenantApi.use('/admin', admin)
   app.use('/api/tenant', tenantApi)
 
-  // ── Painel da UPVO: só responde no endereço do painel (painel.<domínio>) ──
-  const platform = Router()
-  platform.use((req, _res, next) => {
-    if (resolveHost(req.get('host'), cfg).kind !== 'panel') throw new HttpError(404, 'Não encontrado.', 'NOT_FOUND')
-    next()
-  })
-  platform.use('/auth', authRoutes(ctx))
-  const secured = Router()
-  secured.use(requireUser(db, cfg))
-  secured.get('/meta', (_req, res) => {
-    res.json({ brand: cfg.brand, permissions: PERMISSIONS, roles: ROLE_PRESETS, features: FEATURE_CATALOG })
-  })
-  secured.use('/overview', overviewRoutes(ctx))
-  secured.use('/companies', companyRoutes(ctx))
-  secured.use(chargeRoutes(ctx))
-  secured.use('/team', teamRoutes(ctx))
-  secured.use('/audit', auditRoutes(ctx))
-  platform.use(secured)
-  app.use('/api/platform', platform)
+  // ── Painel da UPVO e consultas dos servidores secundários: só no servidor principal, só no endereço do painel ──
+  if (cfg.role === 'main') {
+    const onlyPanelHost = (req: Request, _res: Response, next: NextFunction) => {
+      if (resolveHost(req.get('host'), cfg).kind !== 'panel') throw new HttpError(404, 'Não encontrado.', 'NOT_FOUND')
+      next()
+    }
+
+    const platform = Router()
+    platform.use(onlyPanelHost)
+    platform.use('/auth', authRoutes(ctx))
+    const secured = Router()
+    secured.use(requireUser(db, cfg))
+    secured.get('/meta', (_req, res) => {
+      res.json({ brand: cfg.brand, permissions: PERMISSIONS, roles: ROLE_PRESETS, features: FEATURE_CATALOG })
+    })
+    secured.use('/overview', overviewRoutes(ctx))
+    secured.use('/companies', companyRoutes(ctx))
+    secured.use('/servers', serverRoutes(ctx))
+    secured.use(chargeRoutes(ctx))
+    secured.use('/team', teamRoutes(ctx))
+    secured.use('/audit', auditRoutes(ctx))
+    platform.use(secured)
+    app.use('/api/platform', platform)
+
+    app.use('/api/node', onlyPanelHost, nodeRoutes(ctx))
+  }
 
   app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Não encontrado.', 'NOT_FOUND')))
   app.use(errorHandler)

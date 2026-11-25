@@ -3,8 +3,11 @@ import { z } from 'zod'
 import type { Prisma } from '../generated/prisma/client.js'
 import { at, writeAudit } from '../lib/audit.js'
 import { actorOf, can, requirePermission } from '../lib/auth.js'
-import { HttpError, parse } from '../lib/errors.js'
+import { HttpError, parse, uuidParam } from '../lib/errors.js'
+import { hashSetupCode, newSetupCode, setupExpiry, SETUP_HOURS } from '../lib/setup.js'
+import { MB, companyUsage } from '../lib/storageUsage.js'
 import { FEATURE_CATALOG, featureDef, monthlyBreakdown, slugProblem, todayInSaoPaulo } from '../shared/catalog.js'
+import { buildCompanyExport } from '../lib/exportPackage.js'
 import type { Ctx } from '../app.js'
 
 const STATUSES = ['ONBOARDING', 'ACTIVE', 'SUSPENDED', 'CANCELED'] as const
@@ -21,6 +24,8 @@ const createSchema = z.object({
   contactEmail: optText(120),
   tablesCount: z.number().int().min(0).max(5000).default(0),
   contractMonths: z.union([z.literal(6), z.literal(12)]).nullable().optional(),
+  /** Em qual servidor a empresa vai morar. Vazio = servidor principal. */
+  serverId: z.string().uuid().optional(),
 })
 
 const patchSchema = z.object({
@@ -63,7 +68,7 @@ export function companyRoutes({ db, tenants }: Ctx) {
     const companies = await db.company.findMany({
       where,
       orderBy: { createdAt: 'desc' },
-      include: { features: { where: { enabled: true }, select: { featureKey: true } } },
+      include: { features: { where: { enabled: true }, select: { featureKey: true } }, server: { select: { id: true, name: true, isPrimary: true } } },
     })
     const canBilling = can(req, 'billing.read')
     const pending = canBilling
@@ -73,7 +78,9 @@ export function companyRoutes({ db, tenants }: Ctx) {
     res.json({
       companies: companies.map((c) => ({
         id: c.id, slug: c.slug, name: c.name, status: c.status, tablesCount: c.tablesCount, contractMonths: c.contractMonths,
+        server: c.server,
         features: c.features.map((f) => f.featureKey),
+        storage: { usedBytes: Number(c.storageUsedBytes), quotaBytes: c.storageQuotaMb * MB },
         payment: canBilling ? paymentState(pending.filter((p) => p.companyId === c.id), today) : null,
         createdAt: c.createdAt,
       })),
@@ -85,9 +92,14 @@ export function companyRoutes({ db, tenants }: Ctx) {
     const problem = slugProblem(body.slug)
     if (problem) throw new HttpError(400, problem, 'VALIDATION')
     const actor = actorOf(req)
+    if (body.serverId && !can(req, 'servers.manage')) throw new HttpError(403, 'Escolher o servidor da empresa exige permissão de servidores.', 'FORBIDDEN')
     const company = await db.$transaction(async (tx) => {
+      const server = body.serverId ? await tx.server.findUnique({ where: { id: body.serverId } }) : await tx.server.findFirst({ where: { isPrimary: true } })
+      if (!server) throw new HttpError(400, 'Servidor não encontrado.', 'VALIDATION')
+      if (!server.active) throw new HttpError(409, 'Esse servidor está desativado.', 'CONFLICT')
       const c = await tx.company.create({
         data: {
+          serverId: server.id,
           slug: body.slug, name: body.name, contactName: body.contactName ?? null, contactPhone: body.contactPhone ?? null,
           contactEmail: body.contactEmail ?? null, tablesCount: body.tablesCount, contractMonths: body.contractMonths ?? null,
         },
@@ -102,18 +114,29 @@ export function companyRoutes({ db, tenants }: Ctx) {
   })
 
   r.get('/:id', requirePermission('companies.read'), async (req, res) => {
-    const c = await db.company.findUnique({ where: { id: String(req.params.id) }, include: { features: true } })
+    const c = await db.company.findUnique({ where: { id: String(req.params.id) }, include: { features: true, server: { select: { id: true, name: true, slug: true, isPrimary: true, publicHost: true } } } })
     if (!c) throw new HttpError(404, 'Empresa não encontrada.', 'NOT_FOUND')
     const canBilling = can(req, 'billing.read')
     const charges = canBilling ? await db.charge.findMany({ where: { companyId: c.id }, orderBy: [{ dueDate: 'desc' }, { createdAt: 'desc' }] }) : []
     const today = todayInSaoPaulo()
     const breakdown = monthlyBreakdown(c, c.features)
+    // Empresa no servidor principal: número AO VIVO (a tabela está aqui). Em servidor secundário: o último resumo que ele mandou.
+    const live = c.server.isPrimary ? await companyUsage(db, c.id) : null
+    const now = new Date()
     res.json({
+      storage: {
+        quotaBytes: c.storageQuotaMb * MB,
+        usedBytes: live ? live.usedBytes : Number(c.storageUsedBytes),
+        files: live ? live.files : c.storageFiles,
+        reportedAt: live ? now : c.storageReportedAt,
+        live: !!live,
+      },
+      access: { pending: !!c.setupCodeHash && !!c.setupCodeExpiresAt && c.setupCodeExpiresAt > now, expiresAt: c.setupCodeExpiresAt },
       company: {
         id: c.id, slug: c.slug, name: c.name, status: c.status, statusReason: c.statusReason, contactName: c.contactName,
         contactPhone: c.contactPhone, contactEmail: c.contactEmail, tablesCount: c.tablesCount, contractMonths: c.contractMonths,
         basePriceCents: canBilling ? c.basePriceCents : null, billingDay: c.billingDay, storageQuotaMb: c.storageQuotaMb, notes: c.notes,
-        createdAt: c.createdAt,
+        createdAt: c.createdAt, server: c.server,
       },
       // Todos os recursos do catálogo, ligados ou não, para a tela mostrar tudo que existe.
       features: FEATURE_CATALOG.map((def) => {
@@ -133,6 +156,81 @@ export function companyRoutes({ db, tenants }: Ctx) {
           })) }
         : null,
     })
+  })
+
+  /**
+   * Mudar a empresa de servidor. Só troca a ONDE ela é atendida (e a partir daí o servidor antigo para de atendê-la);
+   * mover os dados em si é outra etapa (exportar/importar). O aviso de DNS está na tela.
+   */
+  r.post('/:id/server', requirePermission('servers.manage'), async (req, res) => {
+    const id = String(req.params.id)
+    if (!z.string().uuid().safeParse(id).success) throw new HttpError(404, 'Empresa não encontrada.', 'NOT_FOUND')
+    const { serverId } = parse(z.object({ serverId: z.string().uuid('Escolha o servidor.') }), req.body)
+    const actor = actorOf(req)
+    const slug = await db.$transaction(async (tx) => {
+      const c = await tx.company.findUnique({ where: { id }, include: { server: true } })
+      if (!c) throw new HttpError(404, 'Empresa não encontrada.', 'NOT_FOUND')
+      const target = await tx.server.findUnique({ where: { id: serverId } })
+      if (!target) throw new HttpError(400, 'Servidor não encontrado.', 'VALIDATION')
+      if (!target.active) throw new HttpError(409, 'Esse servidor está desativado.', 'CONFLICT')
+      if (target.id === c.serverId) throw new HttpError(409, 'A empresa já está nesse servidor.', 'CONFLICT')
+      await tx.company.update({ where: { id }, data: { serverId: target.id } })
+      await writeAudit(tx, {
+        action: 'company.server_changed', actor, company: c, ip: req.ip,
+        summary: `${at(actor)} mudou a empresa ${c.name} do servidor ${c.server.name} para o servidor ${target.name}`,
+        details: { from: c.server.slug, to: target.slug },
+      })
+      return c.slug
+    })
+    tenants.invalidate(slug)
+    res.json({ ok: true })
+  })
+
+  /**
+   * Gera o link de primeiro acesso do DONO do restaurante (ou um novo, se ele perdeu a senha). Vale 72 h e uma só vez;
+   * gerar outro invalida o anterior. O código aparece UMA vez, na resposta: no banco só fica o hash, e o log não o registra.
+   */
+  r.post('/:id/access', requirePermission('companies.access'), async (req, res) => {
+    const id = uuidParam(req.params.id)
+    const actor = actorOf(req)
+    const code = newSetupCode()
+    const expiresAt = setupExpiry()
+    await db.$transaction(async (tx) => {
+      const c = await tx.company.findUnique({ where: { id } })
+      if (!c) throw new HttpError(404, 'Empresa não encontrada.', 'NOT_FOUND')
+      if (c.status === 'SUSPENDED' || c.status === 'CANCELED') throw new HttpError(409, 'Empresa suspensa ou cancelada: reative antes de gerar o acesso.', 'CONFLICT')
+      await tx.company.update({ where: { id }, data: { setupCodeHash: hashSetupCode(code), setupCodeExpiresAt: expiresAt } })
+      await writeAudit(tx, {
+        action: 'company.access_link_created', actor, company: c, ip: req.ip,
+        summary: `${at(actor)} gerou o link de acesso do dono da empresa ${c.name} (vale ${SETUP_HOURS} h e só pode ser usado uma vez)`,
+      })
+    })
+    res.setHeader('Cache-Control', 'no-store')
+    res.status(201).json({ code, expiresAt, hours: SETUP_HOURS })
+  })
+
+  /**
+   * Exportar tudo de uma empresa (arquivo para download). É POST de propósito: grava no log quem exportou, e POST passa
+   * pela barreira de origem (CSRF). As partes de cobrança e de log só entram se quem exporta também tiver essas permissões.
+   */
+  r.post('/:id/export', requirePermission('companies.export'), async (req, res) => {
+    const id = String(req.params.id)
+    if (!z.string().uuid().safeParse(id).success) throw new HttpError(404, 'Empresa não encontrada.', 'NOT_FOUND')
+    const actor = actorOf(req)
+    const pkg = await db.$transaction(async (tx) => {
+      const data = await buildCompanyExport(tx, id, { includeBilling: can(req, 'billing.read'), includeAudit: can(req, 'audit.read'), exportedBy: `@${actor.handle}` })
+      await writeAudit(tx, {
+        action: 'company.exported', actor, company: { id: data.company.id, slug: data.company.slug }, ip: req.ip,
+        summary: `${at(actor)} exportou os dados da empresa ${data.company.name}`,
+        details: { formatVersion: data.formatVersion, omittedForPermission: data.omittedForPermission },
+      })
+      return data
+    })
+    const day = new Date().toISOString().slice(0, 10).replace(/-/g, '')
+    res.setHeader('Content-Type', 'application/json; charset=utf-8')
+    res.setHeader('Content-Disposition', `attachment; filename="upvo-${pkg.company.slug}-${day}.json"`)
+    res.setHeader('Cache-Control', 'no-store')
+    res.send(JSON.stringify(pkg, null, 2))
   })
 
   r.patch('/:id', requirePermission('companies.write'), async (req, res) => {

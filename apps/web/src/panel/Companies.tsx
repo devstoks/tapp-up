@@ -2,17 +2,23 @@ import { Plus, Search } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, errMsg } from '../lib/api'
-import { slugify, tenantHost } from '../lib/format'
+import { bytesLabel, slugify, tenantHost } from '../lib/format'
 import { useLoad } from '../lib/hooks'
-import type { CompanyRow, CompanyStatus } from '../lib/types'
+import type { CompanyRow, CompanyStatus, ServerRow } from '../lib/types'
 import { useAuth } from './auth'
 import { PaymentBadge, STATUS_LABEL, StatusBadge } from './badges'
-import { Button, Empty, ErrorBox, Field, Input, Modal, PageHeader, Select, Spinner, cx } from './ui'
+import { StorageBar } from './StorageBar'
+import { Badge, Button, Empty, ErrorBox, Field, Input, Modal, PageHeader, Select, Spinner, cx } from './ui'
 
 const FILTERS: { value: CompanyStatus | ''; label: string }[] = [{ value: '', label: 'Todas' }, ...(['ACTIVE', 'ONBOARDING', 'SUSPENDED', 'CANCELED'] as const).map((s) => ({ value: s, label: STATUS_LABEL[s] }))]
 
 function NewCompany({ onClose }: { onClose: () => void }) {
   const nav = useNavigate()
+  const { can } = useAuth()
+  const canPick = can('servers.manage')
+  const servers = useLoad(() => (canPick ? api<{ servers: ServerRow[] }>('/platform/servers') : Promise.resolve(null)), [canPick])
+  const choices = servers.data?.servers.filter((x) => x.active) ?? []
+  const [serverId, setServerId] = useState('')
   const [name, setName] = useState('')
   const [slug, setSlug] = useState('')
   const [slugTouched, setSlugTouched] = useState(false)
@@ -30,7 +36,7 @@ function NewCompany({ onClose }: { onClose: () => void }) {
     try {
       const r = await api<{ company: { id: string } }>('/platform/companies', {
         method: 'POST',
-        body: { name, slug, contactName, contactPhone, tablesCount: Number(tables) || 0, contractMonths: months ? Number(months) : null },
+        body: { name, slug, contactName, contactPhone, tablesCount: Number(tables) || 0, contractMonths: months ? Number(months) : null, ...(serverId && { serverId }) },
       })
       nav(`/empresas/${r.company.id}`)
     } catch (err) {
@@ -60,6 +66,16 @@ function NewCompany({ onClose }: { onClose: () => void }) {
             )}
           </Field>
         </div>
+        {choices.length > 1 && (
+          <Field label="Servidor" hint="Onde esta empresa vai ser atendida. Em dúvida, deixe no principal.">
+            {(id) => (
+              <Select id={id} value={serverId} onChange={(e) => setServerId(e.target.value)}>
+                <option value="">Servidor principal</option>
+                {choices.filter((x) => !x.isPrimary).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+              </Select>
+            )}
+          </Field>
+        )}
         {error && <ErrorBox message={error} />}
         <div className="flex justify-end gap-2 pt-1">
           <Button type="button" onClick={onClose}>Cancelar</Button>
@@ -107,15 +123,16 @@ export default function Companies() {
           <div className="hidden overflow-hidden rounded-2xl border border-line bg-card md:block">
             <table className="w-full text-sm">
               <thead className="bg-soft text-left text-xs uppercase tracking-wide text-muted">
-                <tr><th className="px-4 py-3">Empresa</th><th className="px-4 py-3">Situação</th><th className="px-4 py-3">Recursos</th><th className="px-4 py-3">Mesas</th>{data!.companies[0]?.payment && <th className="px-4 py-3">Pagamento</th>}</tr>
+                <tr><th className="px-4 py-3">Empresa</th><th className="px-4 py-3">Situação</th><th className="px-4 py-3">Recursos</th><th className="px-4 py-3">Mesas</th><th className="px-4 py-3">Espaço</th>{data!.companies[0]?.payment && <th className="px-4 py-3">Pagamento</th>}</tr>
               </thead>
               <tbody className="divide-y divide-line">
                 {data!.companies.map((c) => (
                   <tr key={c.id} className="hover:bg-soft/60">
-                    <td className="px-4 py-3"><Link to={`/empresas/${c.id}`} className="font-medium hover:text-brand">{c.name}</Link><p className="text-xs text-muted">{c.slug}</p></td>
+                    <td className="px-4 py-3"><Link to={`/empresas/${c.id}`} className="font-medium hover:text-brand">{c.name}</Link><p className="text-xs text-muted">{c.slug}{!c.server.isPrimary && <> · <Badge tone="brand">{c.server.name}</Badge></>}</p></td>
                     <td className="px-4 py-3"><StatusBadge status={c.status} /></td>
                     <td className="px-4 py-3 text-muted">{c.features.length} ligado(s)</td>
                     <td className="px-4 py-3 text-muted">{c.tablesCount}</td>
+                    <td className="w-36 px-4 py-3"><StorageBar used={c.storage.usedBytes} quota={c.storage.quotaBytes} compact /><p className="mt-1 text-xs text-muted">{bytesLabel(c.storage.usedBytes)}</p></td>
                     {c.payment && <td className="px-4 py-3"><PaymentBadge payment={c.payment} /></td>}
                   </tr>
                 ))}
@@ -128,7 +145,7 @@ export default function Companies() {
               <li key={c.id}>
                 <Link to={`/empresas/${c.id}`} className="block rounded-2xl border border-line bg-card p-4 active:bg-soft">
                   <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0"><p className="truncate font-semibold">{c.name}</p><p className="text-xs text-muted">{c.slug}</p></div>
+                    <div className="min-w-0"><p className="truncate font-semibold">{c.name}</p><p className="text-xs text-muted">{c.slug}{!c.server.isPrimary && <> · {c.server.name}</>}</p></div>
                     <StatusBadge status={c.status} />
                   </div>
                   <div className="mt-3 flex items-center justify-between text-xs text-muted">
