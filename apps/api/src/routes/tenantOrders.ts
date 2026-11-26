@@ -1,0 +1,350 @@
+/**
+ * O que o CLIENTE faz na mesa (sem login): entrar na mesa, ver a comanda, fazer pedido, pedir a conta, voltar a pedir.
+ * Tudo em /api/tenant/table/:code/... — `:code` é o código do QR/NFC (identifica a MESA, não a sessão).
+ *
+ * Como o servidor sabe QUEM é o celular, sem cadastro: um cookie `mc_dev` com um número aleatório (o "token do aparelho").
+ * No banco fica só o hash dele, preso a UMA comanda (tab_devices). O cookie é só um "crachá de aparelho" — não é login de pessoa.
+ *
+ * Fluxo normal:
+ *   1. a página abre → POST /enter: o servidor diz em que pé está a mesa (livre? comanda aberta? em pagamento?) e entrega o cookie;
+ *   2. 1º pedido de uma mesa livre → POST /orders com `partySize` (quantas pessoas): isso ABRE a comanda (glossário: "Aberta ← primeiro pedido");
+ *   3. enquanto a tela está aberta → GET /tab de tempos em tempos (com ETag: se nada mudou, a resposta é 304, quase de graça);
+ *   4. "Encerrar comanda" → POST /bill (novos pedidos ficam bloqueados — D2); "Quero pedir mais" → POST /reopen;
+ *   5. atendente cobra (Em pagamento: só "Aguardando pagamento" — D5) e a comanda vira Paga.
+ */
+import { Router, type Request } from 'express'
+import { z } from 'zod'
+import type { Db } from '../db.js'
+import { HttpError, parse } from '../lib/errors.js'
+import { FailLimiter } from '../lib/limiter.js'
+import { itemsSchema, orderNoteSchema, placeOrder } from '../lib/placeOrder.js'
+import { lockCompany } from '../lib/storageUsage.js'
+import {
+  ACTIVE_TAB_STATUSES, DEVICE_COOKIE, MAX_DEVICES_PER_TAB, THANKS_WINDOW_MS,
+  hashDeviceToken, loadSettings, loadTabView, newDeviceToken, validDeviceToken,
+} from '../lib/tabs.js'
+import { requireFeature } from '../lib/tenant.js'
+import type { Ctx } from '../app.js'
+
+export type Phase = 'FREE' | 'AWAITING_STAFF' | 'JOIN_REQUIRED' | 'OPEN' | 'BILL_REQUESTED' | 'PAYING' | 'PAID' | 'CANCELED'
+
+const orderBody = z.object({
+  idempotencyKey: z.string().uuid('Chave do pedido inválida. Atualize a página.'),
+  tabId: z.string().uuid().nullable().optional(),
+  partySize: z.number().int('Informe quantas pessoas.').min(1, 'Informe quantas pessoas (de 1 a 50).').max(50, 'Informe quantas pessoas (de 1 a 50).').optional(),
+  expectedTotalCents: z.number().int().min(0).optional(),
+  note: orderNoteSchema,
+  items: itemsSchema,
+})
+
+/** Texto livre vindo do cliente: sem o caractere nulo (o Postgres recusa e viraria erro 500) e sem espaços nas pontas. */
+const noNul = (s: string) => !s.includes('\u0000')
+const reviewBody = z.object({
+  rating: z.number().int('A nota precisa ser um número inteiro de 1 a 5.').min(1, 'A nota vai de 1 a 5.').max(5, 'A nota vai de 1 a 5.'),
+  comment: z.string().trim().max(500, 'Comentário: no máximo 500 letras.').refine(noNul, 'Comentário inválido.').optional(),
+})
+/** Nota de 1 ou 2 estrelas: a gerência recebe alerta (evento `review.created` com `low: true`). */
+export const LOW_RATING_MAX = 2
+
+export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
+  const r = Router()
+  // Todos os clientes do café saem pelo MESMO IP (o Wi-Fi do estabelecimento), então este limite é só contra inundação.
+  const enterHits = new FailLimiter(600, 10 * 60e3)
+  const orderHits = new FailLimiter(12, 5 * 60e3) // por aparelho
+  const codeMisses = new FailLimiter(40, 10 * 60e3)
+  const bellRings = new FailLimiter(6, 10 * 60e3) // chamados NOVOS por mesa (apertar de novo com um chamado aberto não conta)
+
+  const cookieOpts = { httpOnly: true, sameSite: 'lax' as const, secure: cfg.isProd, path: '/api/tenant', maxAge: 24 * 3600e3 }
+  const readToken = (req: Request): string | null => {
+    const v = (req.cookies as Record<string, unknown> | undefined)?.[DEVICE_COOKIE]
+    return validDeviceToken(v) ? v : null
+  }
+  const requireToken = (req: Request) => {
+    const t = readToken(req)
+    if (!t) throw new HttpError(409, 'Atualize a página para continuar.', 'NOT_JOINED')
+    return t
+  }
+
+  async function tableByCode(req: Request) {
+    const ip = req.ip ?? '-'
+    if (codeMisses.blockedFor(ip) > 0) throw new HttpError(429, 'Muitas tentativas. Aguarde alguns minutos.', 'RATE_LIMITED')
+    const code = String(req.params.code)
+    const t = /^[A-Za-z0-9_-]{6,32}$/.test(code)
+      ? await db.cafeTable.findFirst({ where: { companyId: req.tenant!.id, OR: [{ qrCode: code }, { nfcCode: code }] } })
+      : null
+    if (!t) {
+      codeMisses.fail(ip)
+      throw new HttpError(404, 'Mesa não encontrada. Peça ajuda a um atendente.', 'TABLE_NOT_FOUND')
+    }
+    return t
+  }
+
+  const activeTab = (q: Pick<Db, 'tab'>, companyId: string, tableId: string) =>
+    q.tab.findFirst({ where: { companyId, tableId, status: { in: [...ACTIVE_TAB_STATUSES] } } })
+  const deviceOn = (q: Pick<Db, 'tabDevice'>, companyId: string, tabId: string, token: string) =>
+    q.tabDevice.findUnique({ where: { companyId_tabId_tokenHash: { companyId, tabId, tokenHash: hashDeviceToken(token) } } })
+
+  /** A resposta padrão: em que pé está a mesa para ESTE aparelho. É a mesma para entrar, consultar, pedir a conta e reabrir. */
+  async function statePayload(req: Request, table: { id: string; number: string }, o: { phase: Phase; tabId?: string | null; deviceId?: string | null }) {
+    const companyId = req.tenant!.id
+    const settings = await loadSettings(db, companyId)
+    const tab = o.tabId ? await loadTabView(db, companyId, o.tabId, o.deviceId ?? null) : null
+    const joined = o.deviceId != null
+    const features = req.tenant!.features
+    // Sino do garçom: o celular mostra "Garçom chamado" enquanto houver um chamado aberto nesta mesa.
+    const call = features.includes('waiter_bell') ? await db.waiterCall.findFirst({ where: { companyId, tableId: table.id, resolvedAt: null }, select: { createdAt: true } }) : undefined
+    // Avaliação: só depois de paga, uma vez por comanda.
+    let review: { canReview: boolean; reviewed: boolean } | null = null
+    if (features.includes('reviews')) {
+      const done = joined && o.tabId && o.phase === 'PAID' ? await db.review.findUnique({ where: { companyId_tabId: { companyId, tabId: o.tabId } }, select: { id: true } }) : null
+      review = { canReview: joined && o.phase === 'PAID' && !done, reviewed: !!done }
+    }
+    return {
+      table: { number: table.number },
+      phase: o.phase,
+      canOrder: o.phase === 'FREE' || o.phase === 'OPEN',
+      askPartySize: o.phase === 'FREE',
+      serviceFeeBps: tab?.serviceFeeBps ?? settings.serviceFeeBps,
+      tab,
+      wifi: joined && features.includes('wifi') && settings.wifiName ? { name: settings.wifiName, password: settings.wifiPassword } : null,
+      bell: call === undefined ? null : { open: !!call, since: call?.createdAt ?? null },
+      review,
+    }
+  }
+  const noStore = (res: { setHeader(k: string, v: string): unknown }) => res.setHeader('Cache-Control', 'private, no-cache')
+
+  // ───────────── Entrar na mesa (o cliente leu o QR/NFC) ─────────────
+  r.post('/table/:code/enter', async (req, res) => {
+    const companyId = req.tenant!.id
+    const ip = req.ip ?? '-'
+    if (enterHits.blockedFor(ip) > 0) throw new HttpError(429, 'Muitas tentativas. Aguarde alguns minutos.', 'RATE_LIMITED')
+    enterHits.fail(ip)
+    const table = await tableByCode(req)
+    const token = readToken(req) ?? newDeviceToken()
+    const hash = hashDeviceToken(token)
+
+    const out = await db.$transaction(async (tx) => {
+      await lockCompany(tx, companyId) // dois celulares entrando juntos não furam o limite de aparelhos nem repetem o "Celular 2"
+      const settings = await loadSettings(tx, companyId)
+      const active = await activeTab(tx, companyId, table.id)
+      if (!active) return { phase: (settings.staffOpensTables ? 'AWAITING_STAFF' : 'FREE') as Phase, tabId: null, deviceId: null }
+
+      let dev = await deviceOn(tx, companyId, active.id, token)
+      // Em pagamento ninguém novo entra (D5). Quem já estava na comanda continua vendo o "Aguardando pagamento".
+      if (!dev && active.status !== 'PAYING') {
+        const n = await tx.tabDevice.count({ where: { companyId, tabId: active.id } })
+        if (n >= MAX_DEVICES_PER_TAB) throw new HttpError(429, 'Esta mesa atingiu o limite de aparelhos. Peça ajuda a um atendente.', 'DEVICE_LIMIT')
+        dev = await tx.tabDevice.create({ data: { companyId, tabId: active.id, tokenHash: hash, label: `Celular ${n + 1}` } })
+      }
+      return { phase: active.status as Phase, tabId: dev ? active.id : null, deviceId: dev?.id ?? null }
+    })
+
+    res.cookie(DEVICE_COOKIE, token, cookieOpts)
+    noStore(res)
+    res.json(await statePayload(req, table, out))
+  })
+
+  // ───────────── Consultar a comanda (a página fica perguntando; ETag evita trafegar o que não mudou) ─────────────
+  r.get('/table/:code/tab', async (req, res) => {
+    const companyId = req.tenant!.id
+    const table = await tableByCode(req)
+    const token = readToken(req)
+    noStore(res)
+    const settings = await loadSettings(db, companyId)
+    const idle = (settings.staffOpensTables ? 'AWAITING_STAFF' : 'FREE') as Phase
+
+    const active = await activeTab(db, companyId, table.id)
+    if (token) {
+      if (active) {
+        const dev = await deviceOn(db, companyId, active.id, token)
+        if (dev) return res.json(await statePayload(req, table, { phase: active.status as Phase, tabId: active.id, deviceId: dev.id }))
+      }
+      // Não está numa comanda ativa. Se acabou de pagar aqui, ainda mostra o "obrigado" (e a avaliação).
+      const since = new Date(Date.now() - THANKS_WINDOW_MS)
+      const last = await db.tabDevice.findFirst({
+        where: {
+          companyId, tokenHash: hashDeviceToken(token),
+          tab: { tableId: table.id, OR: [{ status: 'PAID', paidAt: { gte: since } }, { status: 'CANCELED', canceledAt: { gte: since } }] },
+        },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true, tabId: true, tab: { select: { status: true } } },
+      })
+      if (last) return res.json(await statePayload(req, table, { phase: last.tab.status as Phase, tabId: last.tabId, deviceId: last.id }))
+    }
+    // Há comanda ativa, mas este aparelho não faz parte dela: precisa "entrar" (POST /enter) antes.
+    res.json(await statePayload(req, table, { phase: active ? 'JOIN_REQUIRED' : idle }))
+  })
+
+  // ───────────── Fazer pedido ─────────────
+  r.post('/table/:code/orders', async (req, res) => {
+    const companyId = req.tenant!.id
+    const table = await tableByCode(req)
+    const token = requireToken(req)
+    const hash = hashDeviceToken(token)
+    const body = parse(orderBody, req.body)
+    if (orderHits.blockedFor(hash) > 0) throw new HttpError(429, 'Você enviou muitos pedidos em pouco tempo. Aguarde um instante.', 'RATE_LIMITED')
+    orderHits.fail(hash)
+
+    const done = await db.$transaction(async (tx) => {
+      await lockCompany(tx, companyId) // pedidos da empresa entram um de cada vez: número da senha, comanda nova e limites ficam consistentes
+
+      // 1. Já recebemos este mesmo envio? (duplo toque, celular que perdeu o sinal e tentou de novo) → devolve o pedido que já existe.
+      const prev = await tx.order.findUnique({ where: { companyId_idempotencyKey: { companyId, idempotencyKey: body.idempotencyKey } }, include: { tab: true, device: true } })
+      if (prev) {
+        if (prev.tab.tableId !== table.id || prev.device?.tokenHash !== hash) throw new HttpError(409, 'Chave de pedido já usada. Atualize a página.', 'IDEMPOTENCY_CONFLICT')
+        return { order: prev, tabId: prev.tabId, replay: true as const }
+      }
+
+      // 2. Em que comanda este pedido vai entrar?
+      const settings = await loadSettings(tx, companyId)
+      const active = await activeTab(tx, companyId, table.id)
+      let tabId: string
+      let deviceId: string
+      let newTab = false
+      if (body.tabId) {
+        // O celular achava que estava numa comanda. Se ela mudou (foi paga, outra pessoa abriu uma nova), NÃO jogamos o pedido na comanda dos outros.
+        if (!active || active.id !== body.tabId) throw new HttpError(409, 'Sua comanda mudou. Atualize a página.', 'TAB_CHANGED')
+        const dev = await deviceOn(tx, companyId, active.id, token)
+        if (!dev) throw new HttpError(409, 'Atualize a página para entrar na comanda.', 'NOT_JOINED')
+        if (active.status === 'BILL_REQUESTED') throw new HttpError(409, 'Você já pediu a conta. Toque em "Quero pedir mais" para voltar ao cardápio.', 'BILL_REQUESTED')
+        if (active.status === 'PAYING') throw new HttpError(409, 'A cobrança já foi enviada. Chame um atendente para pedir mais.', 'PAYING')
+        tabId = active.id
+        deviceId = dev.id
+      } else {
+        if (active) throw new HttpError(409, 'Esta mesa já tem uma comanda aberta. Atualize a página para entrar nela.', 'TAB_EXISTS')
+        if (settings.staffOpensTables) throw new HttpError(403, 'Aqui a mesa é aberta por um atendente. Chame alguém para começar.', 'STAFF_ONLY')
+        if (!body.partySize) throw new HttpError(400, 'Informe quantas pessoas estão na mesa.', 'PARTY_SIZE_REQUIRED')
+        newTab = true
+        tabId = '' // preenchido abaixo, depois de conferir os preços
+        deviceId = ''
+      }
+
+      // 3. Comanda nova (se for o caso). Se algo abaixo falhar (preço, opção, produto fora do ar), a transação inteira volta e a comanda nem nasce.
+      if (newTab) {
+        const tab = await tx.tab.create({ data: { companyId, tableId: table.id, serviceFeeBps: settings.serviceFeeBps, partySize: body.partySize! } })
+        const dev = await tx.tabDevice.create({ data: { companyId, tabId: tab.id, tokenHash: hash, label: 'Celular 1' } })
+        tabId = tab.id
+        deviceId = dev.id
+      }
+
+      // 4. Preço no servidor, conferência do total, limite da fila e gravação (lib/placeOrder.ts).
+      const order = await placeOrder(tx, {
+        companyId, tabId, deviceId, idempotencyKey: body.idempotencyKey, note: body.note, expectedTotalCents: body.expectedTotalCents,
+        items: body.items.map((i) => ({ productId: i.productId, quantity: i.quantity, note: i.note ?? null, choices: i.choices })),
+        capPending: !newTab,
+      })
+      return { order, tabId, replay: false as const, newTab }
+    })
+
+    // O aviso para a cozinha sai DEPOIS de gravar de verdade (se saísse antes e a gravação falhasse, a cozinha veria um pedido fantasma).
+    if (!done.replay) events.publish(companyId, { type: 'order.created', orderId: done.order.id, number: done.order.number, tabId: done.tabId, tableNumber: table.number })
+
+    res.status(done.replay ? 200 : 201).json({
+      replay: done.replay,
+      tabId: done.tabId,
+      order: { id: done.order.id, number: done.order.number, status: done.order.status, totalCents: done.order.totalCents, createdAt: done.order.createdAt },
+    })
+  })
+
+  // ───────────── Pedir a conta ("Encerrar comanda") ─────────────
+  r.post('/table/:code/bill', async (req, res) => {
+    const companyId = req.tenant!.id
+    const table = await tableByCode(req)
+    const token = requireToken(req)
+
+    const out = await db.$transaction(async (tx) => {
+      await lockCompany(tx, companyId)
+      const active = await activeTab(tx, companyId, table.id)
+      const dev = active ? await deviceOn(tx, companyId, active.id, token) : null
+      if (!active || !dev) throw new HttpError(409, 'Sua comanda mudou. Atualize a página.', 'TAB_CHANGED')
+      if (active.status === 'PAYING') throw new HttpError(409, 'A cobrança já foi enviada. Aguarde o atendente.', 'PAYING')
+      if (active.status === 'OPEN') {
+        const orders = await tx.order.findMany({ where: { companyId, tabId: active.id }, select: { status: true, totalCents: true } })
+        if (!orders.some((o) => o.status !== 'CANCELED')) throw new HttpError(409, 'Não há nada para pagar nesta comanda.', 'NOTHING_TO_PAY')
+        await tx.tab.update({ where: { id_companyId: { id: active.id, companyId } }, data: { status: 'BILL_REQUESTED', billRequestedAt: new Date() } })
+        return { changed: true, tabId: active.id, deviceId: dev.id }
+      }
+      return { changed: false, tabId: active.id, deviceId: dev.id } // já estava pedida: repetir o toque não faz mal
+    })
+    if (out.changed) events.publish(companyId, { type: 'tab.bill_requested', tabId: out.tabId, tableNumber: table.number })
+    noStore(res)
+    res.json(await statePayload(req, table, { phase: 'BILL_REQUESTED', tabId: out.tabId, deviceId: out.deviceId }))
+  })
+
+  // ───────────── Voltar a pedir ("Quero pedir mais") ─────────────
+  // Só enquanto a cobrança NÃO foi enviada (D2). Em pagamento, só o atendente reabre (D5).
+  r.post('/table/:code/reopen', async (req, res) => {
+    const companyId = req.tenant!.id
+    const table = await tableByCode(req)
+    const token = requireToken(req)
+
+    const out = await db.$transaction(async (tx) => {
+      await lockCompany(tx, companyId)
+      const active = await activeTab(tx, companyId, table.id)
+      const dev = active ? await deviceOn(tx, companyId, active.id, token) : null
+      if (!active || !dev) throw new HttpError(409, 'Sua comanda mudou. Atualize a página.', 'TAB_CHANGED')
+      if (active.status === 'PAYING') throw new HttpError(409, 'A cobrança já foi enviada. Chame um atendente para pedir mais.', 'PAYING')
+      if (active.status === 'BILL_REQUESTED') {
+        await tx.tab.update({ where: { id_companyId: { id: active.id, companyId } }, data: { status: 'OPEN', billRequestedAt: null } })
+        return { changed: true, tabId: active.id, deviceId: dev.id }
+      }
+      return { changed: false, tabId: active.id, deviceId: dev.id }
+    })
+    if (out.changed) events.publish(companyId, { type: 'tab.reopened', tabId: out.tabId, tableNumber: table.number })
+    noStore(res)
+    res.json(await statePayload(req, table, { phase: 'OPEN', tabId: out.tabId, deviceId: out.deviceId }))
+  })
+
+  // ───────────── Sino do garçom (recurso "waiter_bell") ─────────────
+  /**
+   * Chama o garçom. Só pode haver UM chamado aberto por mesa (índice único no banco): apertar de novo devolve o chamado que já existe,
+   * então ninguém consegue inundar a tela da equipe. Novos chamados por mesa também têm limite (a equipe resolve, o cliente aperta de novo...).
+   * Precisa do cookie do aparelho (ou seja, ter entrado na mesa pelo QR/NFC), mas NÃO precisa de comanda: quem ainda não pediu também pode chamar.
+   */
+  r.post('/table/:code/bell', requireFeature('waiter_bell'), async (req, res) => {
+    const companyId = req.tenant!.id
+    const table = await tableByCode(req)
+    requireToken(req)
+    const open = () => db.waiterCall.findFirst({ where: { companyId, tableId: table.id, resolvedAt: null } })
+    let call = await open()
+    let created = false
+    if (!call) {
+      if (bellRings.blockedFor(table.id) > 0) throw new HttpError(429, 'Você já chamou várias vezes. Aguarde um instante: a equipe foi avisada.', 'RATE_LIMITED')
+      // `skipDuplicates` = "se já existe um chamado aberto (índice único), não crie outro e não dê erro": vale também para dois toques simultâneos.
+      created = (await db.waiterCall.createMany({ data: [{ companyId, tableId: table.id }], skipDuplicates: true })).count === 1
+      call = (await open()) ?? (await open())
+      if (!call) throw new HttpError(409, 'O chamado acabou de ser atendido. Se precisar, chame de novo.', 'CALL_JUST_RESOLVED')
+      if (created) bellRings.fail(table.id)
+    }
+    if (created) events.publish(companyId, { type: 'call.created', callId: call.id, tableNumber: table.number })
+    noStore(res)
+    res.status(created ? 201 : 200).json({ called: true, alreadyOpen: !created, since: call.createdAt })
+  })
+
+  // ───────────── Avaliação depois de pagar (recurso "reviews") ─────────────
+  /** Uma por comanda, só de quem estava nela, só depois de paga, e só enquanto o "obrigado" ainda aparece (janela de 2 h). */
+  r.post('/table/:code/review', requireFeature('reviews'), async (req, res) => {
+    const companyId = req.tenant!.id
+    const table = await tableByCode(req)
+    const token = requireToken(req)
+    const body = parse(reviewBody, req.body)
+    const dev = await db.tabDevice.findFirst({
+      where: { companyId, tokenHash: hashDeviceToken(token), tab: { tableId: table.id, status: 'PAID', paidAt: { gte: new Date(Date.now() - THANKS_WINDOW_MS) } } },
+      orderBy: { createdAt: 'desc' },
+      select: { tabId: true },
+    })
+    if (!dev) throw new HttpError(409, 'Você só pode avaliar depois que a comanda for paga.', 'NOT_PAID')
+    let review
+    try {
+      review = await db.review.create({ data: { companyId, tabId: dev.tabId, rating: body.rating, comment: body.comment ? body.comment : null } })
+    } catch (e) {
+      if ((e as { code?: string }).code === 'P2002') throw new HttpError(409, 'Esta comanda já foi avaliada. Obrigado!', 'ALREADY_REVIEWED')
+      throw e
+    }
+    events.publish(companyId, { type: 'review.created', reviewId: review.id, tabId: dev.tabId, tableNumber: table.number, rating: review.rating, low: review.rating <= LOW_RATING_MAX })
+    noStore(res)
+    res.status(201).json({ ok: true })
+  })
+
+  return r
+}

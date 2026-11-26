@@ -28,7 +28,7 @@ Uma **plataforma única** onde cada restaurante é uma "empresa" (um endereço p
 
 ## O que ainda NÃO existe
 
-Pedidos, comanda e pagamentos da V1 nesta pasta (Dia 3); grupos de opções dos produtos (Dia 3); fidelidade e estoque; vídeos (as fotos e a cota de 5 GB por empresa já funcionam); cobrança automática (hoje você gera e dá baixa no painel); domínio próprio por empresa (plano avançado, depois).
+Fidelidade, estoque, delivery, IA e filiais (o catálogo existe, o recurso ainda não); pagamento online pelo celular do cliente (hoje o cliente paga na maquininha ou no caixa); estorno de pagamento da Point dentro do sistema (hoje é no app do Mercado Pago); vídeos (as fotos e a cota de 5 GB por empresa já funcionam); cobrança automática (hoje você gera e dá baixa no painel); domínio próprio por empresa (plano avançado, depois).
 
 ## Glossário rápido
 

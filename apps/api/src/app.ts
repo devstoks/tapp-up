@@ -7,6 +7,7 @@ import { requireUser } from './lib/auth.js'
 import { HttpError, errorHandler } from './lib/errors.js'
 import { requireCompanyUser } from './lib/companyAuth.js'
 import { localControl, remoteControl, type Control } from './lib/control.js'
+import { EventHub } from './lib/events.js'
 import { LoginGuard } from './lib/limiter.js'
 import { TenantCache, localTenantLoader, remoteTenantLoader, requireActiveTenant, tenantMiddleware } from './lib/tenant.js'
 import { auditRoutes } from './routes/audit.js'
@@ -20,10 +21,16 @@ import { teamRoutes } from './routes/team.js'
 import { tenantAdminRoutes } from './routes/tenantAdmin.js'
 import { tenantAuthRoutes } from './routes/tenantAuth.js'
 import { tenantMenuRoutes } from './routes/tenantMenu.js'
+import { tenantOrderRoutes } from './routes/tenantOrders.js'
+import { tenantOptionsRoutes } from './routes/tenantOptions.js'
+import { mercadoPagoWebhookRoutes, tenantPaymentRoutes } from './routes/tenantPayments.js'
 import { tenantPublicRoutes } from './routes/tenantPublic.js'
+import { tenantReviewRoutes } from './routes/tenantReviews.js'
+import { tenantSettingsRoutes } from './routes/tenantSettings.js'
+import { tenantStaffRoutes } from './routes/tenantStaff.js'
 import { FEATURE_CATALOG, PERMISSIONS, ROLE_PRESETS, resolveHost } from './shared/catalog.js'
 
-export type Ctx = { db: Db; cfg: Config; guard: LoginGuard; tenants: TenantCache; control: Control }
+export type Ctx = { db: Db; cfg: Config; guard: LoginGuard; tenants: TenantCache; control: Control; events: EventHub }
 
 /**
  * Defesa contra CSRF (outro site mandando o navegador do usuário fazer uma ação):
@@ -46,17 +53,25 @@ function sameOriginOnly(req: Request, _res: Response, next: NextFunction) {
 }
 
 /** Só para testes: troca o jeito de o servidor secundário falar com o central (nos testes não há DNS). */
-export type Deps = { controlFetch?: typeof fetch }
+export type Deps = { controlFetch?: typeof fetch; /** Só para testes: troca a conversa com o Mercado Pago por um Mercado Pago de mentira. */ mpFetch?: typeof fetch }
 
 export function createApp(db: Db, cfg: Config, deps: Deps = {}) {
   const loader = cfg.role === 'node' ? remoteTenantLoader(cfg, deps.controlFetch) : localTenantLoader(db)
   const control = cfg.role === 'node' ? remoteControl(cfg, deps.controlFetch) : localControl(db)
-  const ctx: Ctx = { db, cfg, guard: new LoginGuard(), tenants: new TenantCache(loader), control }
+  const ctx: Ctx = { db, cfg, guard: new LoginGuard(), tenants: new TenantCache(loader), control, events: new EventHub() }
   const app = express()
   app.set('trust proxy', cfg.trustProxy)
   app.use(helmet())
   app.use(express.json({ limit: '100kb' }))
   app.use(cookieParser())
+  // O Postgres não aceita o caractere nulo (\u0000) em texto: sem esta barreira, qualquer campo livre (observação, nome, comentário...)
+  // com esse caractere virava erro 500 e entrava no log. Aqui vira 400 com mensagem clara, para TODAS as rotas de uma vez.
+  app.use((req, _res, next) => {
+    if (req.body && typeof req.body === 'object' && JSON.stringify(req.body).includes('\\u0000')) {
+      throw new HttpError(400, 'O texto enviado tem um caractere inválido. Apague e digite de novo.', 'VALIDATION')
+    }
+    next()
+  })
   app.use(sameOriginOnly)
 
   // ── Saúde (para o Docker e para o monitoramento externo) ──
@@ -86,19 +101,29 @@ export function createApp(db: Db, cfg: Config, deps: Deps = {}) {
 
   // ── Lado do restaurante (cada rota daqui em diante usa tenantMiddleware) ──
   const tenantApi = Router()
-  tenantApi.use(tenantMiddleware(ctx.tenants, cfg), requireActiveTenant)
+  tenantApi.use(tenantMiddleware(ctx.tenants, cfg))
+  // Aviso de pagamento do Mercado Pago: ANTES do filtro de empresa suspensa (pagamento já feito precisa ser registrado sempre).
+  tenantApi.use('/webhooks', mercadoPagoWebhookRoutes(ctx, deps))
+  tenantApi.use(requireActiveTenant)
   tenantApi.get('/info', (req, res) => {
     const t = req.tenant!
     res.json({ slug: t.slug, name: t.name, status: t.status, features: t.features })
   })
   // Público (sem login): cardápio, mesa e fotos.
   tenantApi.use(tenantPublicRoutes(ctx))
+  // Pedidos do cliente na mesa (entrar, pedir, ver a comanda, pedir a conta): sem login, identificado pelo cookie do aparelho.
+  tenantApi.use(tenantOrderRoutes(ctx))
   // Entrar / ativar o acesso do dono.
   tenantApi.use('/auth', tenantAuthRoutes(ctx))
   // Admin do restaurante: precisa de login da EMPRESA (cookie próprio, preso à empresa do endereço).
   const admin = Router()
   admin.use(requireCompanyUser(db, cfg))
   admin.use(tenantMenuRoutes(ctx))
+  admin.use(tenantOptionsRoutes(ctx))
+  admin.use(tenantSettingsRoutes(ctx))
+  admin.use(tenantStaffRoutes(ctx))
+  admin.use(tenantReviewRoutes(ctx))
+  admin.use(tenantPaymentRoutes(ctx, deps))
   admin.use(tenantAdminRoutes(ctx))
   tenantApi.use('/admin', admin)
   app.use('/api/tenant', tenantApi)

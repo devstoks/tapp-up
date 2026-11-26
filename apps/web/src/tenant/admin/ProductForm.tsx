@@ -5,6 +5,7 @@ import { bytesLabel, brl, parseBrl } from '../../lib/format'
 import { prepareImage } from '../../lib/image'
 import { Button, ErrorBox, Field, Input, Modal, Select, Switch, Textarea, cx, useToast } from '../../panel/ui'
 import type { Category, Product, Storage } from '../types'
+import OptionsEditor from './OptionsEditor'
 
 const toInput = (n: number | null | undefined) => (n == null ? '' : String(n))
 const toNum = (s: string) => (s.trim() === '' ? null : Number(s))
@@ -186,6 +187,9 @@ export default function ProductForm({ initial, categories, storage, onClose, onC
       </form>
       <div className={cx('mt-5 border-t border-line pt-5', !current && 'opacity-60')}>
         {current ? <Photos product={current} storage={storage} onChanged={refreshPhotos} /> : <p className="text-sm text-muted">Salve o produto para adicionar até 3 fotos.</p>}
+      </div>
+      <div className={cx('mt-5 border-t border-line pt-5', !current && 'opacity-60')}>
+        {current ? <OptionsEditor productId={current.id} basePriceCents={current.priceCents} /> : <p className="text-sm text-muted">Salve o produto para configurar opções (tamanho, adicionais…).</p>}
       </div>
     </Modal>
   )

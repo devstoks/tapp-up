@@ -7,7 +7,7 @@ import { allCompaniesUsage, startUsageRefresh } from './lib/storageUsage.js'
 
 const cfg = loadConfig()
 const db = createPrisma(cfg.databaseUrl)
-const { app } = createApp(db, cfg)
+const { app, ctx } = createApp(db, cfg)
 
 const server = app.listen(cfg.port, () => {
   console.log(`[api] ouvindo na porta ${cfg.port} (${cfg.isProd ? 'produção' : 'desenvolvimento'}) · domínio base: ${cfg.baseDomain} · papel: ${cfg.role === 'node' ? `servidor secundário (central: ${cfg.controlUrl})` : 'servidor principal'}`)
@@ -17,6 +17,7 @@ else startUsageRefresh(db)
 
 async function shutdown(signal: string) {
   console.log(`[api] ${signal}: encerrando com calma...`)
+  ctx.events.closeAll() // telas ao vivo (SSE) não terminam sozinhas; sem isto o servidor esperaria até o limite de 10 s
   server.close(async () => {
     await db.$disconnect()
     process.exit(0)

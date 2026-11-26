@@ -1,8 +1,13 @@
 export type TenantInfo = { slug: string; name: string; status: 'ONBOARDING' | 'ACTIVE' | 'SUSPENDED' | 'CANCELED'; features: string[] }
 
+export type OptionChoice = { id: string; name: string; priceDeltaCents: number }
+/** Grupo de opções do produto (ex.: "Tamanho": escolha 1; "Adicionais": até 2). `minSelect` ≥ 1 = obrigatório. */
+export type OptionGroup = { id: string; name: string; minSelect: number; maxSelect: number; choices: OptionChoice[] }
+
 export type MenuProduct = {
   id: string; name: string; description: string | null; priceCents: number
   prep: { min: number; max: number } | null; serves: { min: number; max: number } | null; images: string[]
+  options: OptionGroup[]
 }
 export type MenuCategory = { id: string; name: string; products: MenuProduct[] }
 export type Menu = { company: { name: string }; categories: MenuCategory[] }

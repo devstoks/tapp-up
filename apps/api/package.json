@@ -16,6 +16,7 @@
     "db:deploy": "prisma migrate deploy",
     "db:status": "prisma migrate status",
     "user:create": "tsx src/cli/create-user.ts",
+    "seed:demo": "tsx src/cli/seed-demo.ts",
     "log:update": "tsx src/cli/log-update.ts"
   },
   "license": "UNLICENSED",

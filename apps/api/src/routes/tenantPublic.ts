@@ -17,7 +17,17 @@ export function tenantPublicRoutes({ db, cfg }: Ctx) {
     const cats = await db.category.findMany({
       where: { companyId: t.id, products: { some: { active: true } } },
       orderBy: { name: 'asc' },
-      include: { products: { where: { active: true, companyId: t.id }, orderBy: { name: 'asc' }, include: { files: { orderBy: { position: 'asc' } } } } },
+      include: {
+        products: {
+          where: { active: true, companyId: t.id },
+          orderBy: { name: 'asc' },
+          include: {
+            files: { orderBy: { position: 'asc' } },
+            // só as opções LIGADAS; grupo que ficou sem nenhuma opção ligada nem aparece
+            optionGroups: { orderBy: { position: 'asc' }, include: { choices: { where: { active: true }, orderBy: { position: 'asc' } } } },
+          },
+        },
+      },
     })
     res.setHeader('Cache-Control', 'no-cache')
     res.json({
@@ -29,6 +39,12 @@ export function tenantPublicRoutes({ db, cfg }: Ctx) {
           prep: p.prepMinMinutes != null && p.prepMaxMinutes != null ? { min: p.prepMinMinutes, max: p.prepMaxMinutes } : null,
           serves: p.servesMin != null && p.servesMax != null ? { min: p.servesMin, max: p.servesMax } : null,
           images: p.files.map((f) => mediaUrl(f.fileName)),
+          options: p.optionGroups
+            .filter((g) => g.choices.length > 0)
+            .map((g) => ({
+              id: g.id, name: g.name, minSelect: g.minSelect, maxSelect: g.maxSelect,
+              choices: g.choices.map((c) => ({ id: c.id, name: c.name, priceDeltaCents: c.priceDeltaCents })),
+            })),
         })),
       })),
     })

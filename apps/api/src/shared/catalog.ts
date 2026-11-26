@@ -69,10 +69,10 @@ export type FeatureDef = {
 }
 
 export const FEATURE_CATALOG: FeatureDef[] = [
-  { key: 'waiter_bell', label: 'Sino do garçom', description: 'Botão "chamar garçom" na mesa e alerta nos tablets da equipe.', priceCents: 0, ready: false },
-  { key: 'wifi', label: 'Wi-Fi na tela', description: 'Mostra o nome e a senha do Wi-Fi com botão de copiar.', priceCents: 0, ready: false },
-  { key: 'reviews', label: 'Avaliações', description: 'Nota e comentário do cliente, com alerta para a gerência em nota baixa.', priceCents: 0, ready: false },
-  { key: 'staff_panel', label: 'Painel do funcionário', description: 'Mesas, pedidos prontos e chamados nos tablets e celulares da equipe.', priceCents: 0, ready: false },
+  { key: 'waiter_bell', label: 'Sino do garçom', description: 'Botão "chamar garçom" na mesa e alerta nos tablets da equipe.', priceCents: 0, ready: true },
+  { key: 'wifi', label: 'Wi-Fi na tela', description: 'Mostra o nome e a senha do Wi-Fi com botão de copiar.', priceCents: 0, ready: true },
+  { key: 'reviews', label: 'Avaliações', description: 'Nota e comentário do cliente, com alerta para a gerência em nota baixa.', priceCents: 0, ready: true },
+  { key: 'staff_panel', label: 'Painel do funcionário', description: 'Mesas, pedidos prontos e chamados nos tablets e celulares da equipe.', priceCents: 0, ready: true },
   { key: 'loyalty', label: 'Clube de fidelidade', description: 'Pontos, prêmios, níveis, indicação, ranking e cartão na carteira do celular.', priceCents: 22990, ready: false },
   { key: 'delivery', label: 'Delivery próprio', description: 'Pedidos para entrega com taxa por distância, cozinha e acompanhamento.', priceCents: 16990, ready: false },
   { key: 'ai', label: 'Pacote IA', description: '650 créditos por mês: respostas a avaliações, chat do cardápio, prato em 3D e vídeo.', priceCents: 10000, ready: false },

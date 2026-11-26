@@ -1,0 +1,90 @@
+import { Bell, BellOff, Wifi, WifiOff } from 'lucide-react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { Badge, Button, ErrorBox, Field, Modal, Textarea } from '../../../panel/ui'
+import { useLive } from './live'
+import type { OrderStatus, PaymentMethod, PaymentStatus, StaffChoice, TabStatus } from './types'
+
+export const ORDER_LABEL: Record<OrderStatus, string> = { RECEIVED: 'Recebido', PREPARING: 'Preparando', READY: 'Pronto', DELIVERED: 'Entregue', CANCELED: 'Cancelado' }
+export const ORDER_TONE: Record<OrderStatus, 'brand' | 'warn' | 'ok' | 'neutral' | 'bad'> = { RECEIVED: 'brand', PREPARING: 'warn', READY: 'ok', DELIVERED: 'neutral', CANCELED: 'bad' }
+
+export const TAB_LABEL: Record<TabStatus, string> = { OPEN: 'Aberta', BILL_REQUESTED: 'Pediu a conta', PAYING: 'Em pagamento', PAID: 'Paga', CANCELED: 'Cancelada' }
+export const TAB_TONE: Record<TabStatus, 'brand' | 'warn' | 'ok' | 'neutral' | 'bad'> = { OPEN: 'neutral', BILL_REQUESTED: 'warn', PAYING: 'brand', PAID: 'ok', CANCELED: 'bad' }
+
+export const METHOD_LABEL: Record<PaymentMethod, string> = { CASH: 'Dinheiro', PIX: 'Pix', CARD: 'Cartão (maquininha da casa)', MP_POINT: 'Maquininha Mercado Pago', OTHER: 'Outro' }
+export const PAYMENT_LABEL: Record<PaymentStatus, string> = { PENDING: 'Aguardando', APPROVED: 'Aprovado', REJECTED: 'Recusado', CANCELED: 'Cancelado', REFUNDED: 'Estornado' }
+export const PAYMENT_TONE: Record<PaymentStatus, 'brand' | 'warn' | 'ok' | 'neutral' | 'bad'> = { PENDING: 'warn', APPROVED: 'ok', REJECTED: 'bad', CANCELED: 'neutral', REFUNDED: 'bad' }
+
+export const StatusBadge = ({ status }: { status: OrderStatus }) => <Badge tone={ORDER_TONE[status]}>{ORDER_LABEL[status]}</Badge>
+
+/** "Grande, Chantilly" — as escolhas de um item numa linha só. */
+export const choicesLine = (c: StaffChoice[]) => c.map((x) => x.name).join(', ')
+
+/**
+ * Relógio do SERVIDOR. A API devolve `now`; usar a hora do tablet faria "há 3 min" mentir se o relógio dele estiver errado
+ * (cozinha com tablet velho, fuso trocado...). Guardamos só a diferença e ela vale até a próxima resposta.
+ */
+export function useServerClock(serverNow: number | undefined, everyMs = 30_000) {
+  const offset = useRef(0)
+  const [, tick] = useState(0)
+  if (serverNow !== undefined) offset.current = serverNow - Date.now()
+  useEffect(() => {
+    const t = window.setInterval(() => tick((n) => n + 1), everyMs)
+    return () => window.clearInterval(t)
+  }, [everyMs])
+  return () => Date.now() + offset.current
+}
+
+/** Minutos desde `iso`, a partir do relógio do servidor. */
+export const minutesSince = (iso: string, now: number) => Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60_000))
+export const waitLabel = (min: number) => (min < 1 ? 'agora' : min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')}`)
+
+/** Mostra se a tela está recebendo ao vivo. Se cair, avisa: a equipe precisa saber que a tela pode estar atrasada. */
+export function LivePill() {
+  const { connected } = useLive()
+  return connected ? (
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-ok-soft px-2.5 py-1 text-xs font-medium text-ok" role="status"><Wifi className="size-3.5" aria-hidden /> Ao vivo</span>
+  ) : (
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-warn-soft px-2.5 py-1 text-xs font-medium text-warn" role="status"><WifiOff className="size-3.5" aria-hidden /> Reconectando… atualizando a cada 15 s</span>
+  )
+}
+
+export function SoundButton() {
+  const { soundOn, toggleSound } = useLive()
+  return (
+    <Button small onClick={() => void toggleSound()} aria-pressed={soundOn} title={soundOn ? 'Desligar o som de pedido novo' : 'Ligar o som de pedido novo'}>
+      {soundOn ? <Bell className="size-4" aria-hidden /> : <BellOff className="size-4" aria-hidden />} Som {soundOn ? 'ligado' : 'desligado'}
+    </Button>
+  )
+}
+
+/** Pede um motivo (cancelar pedido, comanda, pagamento). Os atalhos poupam digitar no celular com a mão ocupada. */
+export function ReasonModal({ title, intro, confirm, quick, danger = true, onClose, onConfirm }: {
+  title: string; intro?: string; confirm: string; quick?: string[]; danger?: boolean
+  onClose: () => void; onConfirm: (reason: string) => Promise<void>
+}) {
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    if (!reason.trim()) return setError('Escreva o motivo (ou toque num dos atalhos).')
+    setBusy(true)
+    setError(null)
+    try { await onConfirm(reason.trim()) } catch (err) { setError(err instanceof Error ? err.message : 'Algo deu errado.'); setBusy(false) }
+  }
+  return (
+    <Modal title={title} onClose={onClose}>
+      <form onSubmit={submit} className="space-y-4">
+        {intro && <p className="text-sm text-muted">{intro}</p>}
+        {quick && (
+          <div className="flex flex-wrap gap-2">
+            {quick.map((q) => <button key={q} type="button" onClick={() => setReason(q)} className={`rounded-full border px-3 py-1.5 text-sm ${reason === q ? 'border-brand bg-brand-soft text-brand-dark' : 'border-line text-muted hover:bg-soft'}`}>{q}</button>)}
+          </div>
+        )}
+        <Field label="Motivo">{(id) => <Textarea id={id} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} className="!min-h-20" />}</Field>
+        {error && <ErrorBox message={error} />}
+        <div className="flex justify-end gap-2"><Button type="button" onClick={onClose}>Voltar</Button><Button type="submit" variant={danger ? 'danger' : 'primary'} loading={busy}>{confirm}</Button></div>
+      </form>
+    </Modal>
+  )
+}

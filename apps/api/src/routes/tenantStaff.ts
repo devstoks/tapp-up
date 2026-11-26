@@ -1,0 +1,394 @@
+/**
+ * Lado do ATENDENTE e da COZINHA (admin do restaurante, precisa de login da empresa; dono e funcionário usam o mesmo):
+ *  - /stream ........ tempo real (SSE): avisa "mudou alguma coisa" para a tela buscar de novo (ADR 001);
+ *  - /orders ........ fila da cozinha, mudar o estado do pedido (Recebido → Preparando → Pronto → Entregue), cancelar com motivo;
+ *  - /tabs .......... comandas: abrir a mesa, anotar pedido de quem não usa celular, número de pessoas, tirar a taxa,
+ *                     cancelar a comanda, reabrir uma conta já pedida/em pagamento;
+ *  - /calls ......... sino do garçom (recurso "waiter_bell"): chamados abertos e "já atendi";
+ *  - /salon ......... visão do salão (recurso pago "staff_panel"): todas as mesas e o estado de cada uma (e chamado aberto).
+ * Pagamentos ficam em routes/tenantPayments.ts.
+ *
+ * Duas regras que atravessam tudo aqui:
+ *  1. Mudança que mexe em DINHEIRO (cancelar pedido, tirar a taxa) nunca pode deixar a comanda "paga a mais": se já foi pago mais do que
+ *     o novo total, a mudança é recusada. Se, ao contrário, o novo total passa a estar coberto, a comanda em pagamento vira PAGA (D3).
+ *  2. Dois atendentes tocando no mesmo pedido ao mesmo tempo: o segundo recebe 409 em vez de sobrescrever o primeiro (compare-and-set).
+ */
+import { Router } from 'express'
+import { z } from 'zod'
+import { HttpError, parse, uuidParam } from '../lib/errors.js'
+import { itemsSchema, orderNoteSchema, placeOrder } from '../lib/placeOrder.js'
+import { lockCompany } from '../lib/storageUsage.js'
+import { ACTIVE_TAB_STATUSES, loadSettings, loadTabTotals, loadTabView, settleIfPaid } from '../lib/tabs.js'
+import { tabTotals } from '../lib/orders.js'
+import { requireFeature } from '../lib/tenant.js'
+import type { Ctx } from '../app.js'
+
+const MAX_STREAMS_PER_COMPANY = 30
+const MAX_STREAM_MS = 30 * 60e3 // a cada 30 min a conexão é refeita: confere de novo o login (a pessoa pode ter sido desligada) e a empresa (pode ter sido suspensa)
+const PING_MS = 25_000 // o "ainda estou aqui" que impede o Nginx e o Wi-Fi de derrubarem uma conexão parada
+
+const ORDER_FLOW = ['RECEIVED', 'PREPARING', 'READY', 'DELIVERED'] as const
+type Flow = (typeof ORDER_FLOW)[number]
+
+const reasonSchema = z.object({ reason: z.string().trim().min(1, 'Informe o motivo.').max(200, 'Motivo: no máximo 200 letras.') })
+
+export function tenantStaffRoutes({ db, events }: Ctx) {
+  const r = Router()
+
+  // ───────────── Tempo real (SSE) ─────────────
+  r.get('/stream', (req, res) => {
+    const companyId = req.tenant!.id
+    if (events.count(companyId) >= MAX_STREAMS_PER_COMPANY) throw new HttpError(429, 'Telas ao vivo demais abertas. Feche alguma.', 'STREAM_LIMIT')
+
+    res.status(200)
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8')
+    res.setHeader('Cache-Control', 'no-cache, no-transform')
+    res.setHeader('Connection', 'keep-alive')
+    res.setHeader('X-Accel-Buffering', 'no') // diz ao Nginx para NÃO segurar a resposta: sem isto os eventos só chegam em blocos, com atraso
+    req.socket.setTimeout(0)
+    req.socket.setNoDelay(true)
+    res.flushHeaders()
+
+    const send = (chunk: string) => {
+      try {
+        res.write(chunk)
+      } catch {
+        cleanup()
+      }
+    }
+    send('retry: 3000\n\n') // se cair, o navegador tenta de novo em 3 s, sozinho
+    send(`event: hello\ndata: ${JSON.stringify({ at: Date.now() })}\n\n`)
+
+    const unsub = events.subscribe(companyId, (e) => send(`id: ${e.id}\nevent: change\ndata: ${JSON.stringify(e)}\n\n`))
+    const ping = setInterval(() => send(': ping\n\n'), PING_MS)
+    const expire = setTimeout(() => res.end(), MAX_STREAM_MS)
+    const forget = events.addStream(() => res.end())
+    function cleanup() {
+      clearInterval(ping)
+      clearTimeout(expire)
+      unsub()
+      forget()
+    }
+    req.on('close', cleanup)
+  })
+
+  // ───────────── Cozinha: pedidos ─────────────
+  const orderDto = (o: {
+    id: string; number: number; status: string; note: string | null; totalCents: number; createdAt: Date
+    preparingAt: Date | null; readyAt: Date | null; deliveredAt: Date | null; canceledAt: Date | null; cancelReason: string | null
+    tabId: string; device: { label: string } | null; tab: { status: string; table: { number: string } }
+    items: { id: string; name: string; quantity: number; unitPriceCents: number; note: string | null; choices: unknown }[]
+  }) => ({
+    id: o.id, number: o.number, status: o.status, note: o.note, totalCents: o.totalCents, createdAt: o.createdAt,
+    preparingAt: o.preparingAt, readyAt: o.readyAt, deliveredAt: o.deliveredAt, canceledAt: o.canceledAt, cancelReason: o.cancelReason,
+    tabId: o.tabId, tabStatus: o.tab.status, tableNumber: o.tab.table.number, deviceLabel: o.device?.label ?? 'Atendente',
+    items: o.items.map((i) => ({ id: i.id, name: i.name, quantity: i.quantity, unitPriceCents: i.unitPriceCents, note: i.note, choices: i.choices as { group: string; name: string; priceDeltaCents: number }[] })),
+  })
+  const orderInclude = {
+    items: { orderBy: { id: 'asc' as const } },
+    device: { select: { label: true } },
+    tab: { select: { status: true, table: { select: { number: true } } } },
+  }
+
+  /** `scope=active` (padrão): o que a cozinha ainda precisa fazer ou entregar. `scope=recent`: entregues e cancelados das últimas 12 h. */
+  r.get('/orders', async (req, res) => {
+    const companyId = req.tenant!.id
+    const scope = req.query.scope === 'recent' ? 'recent' : 'active'
+    const rows = scope === 'active'
+      ? await db.order.findMany({ where: { companyId, status: { in: ['RECEIVED', 'PREPARING', 'READY'] } }, orderBy: { createdAt: 'asc' }, take: 200, include: orderInclude })
+      : await db.order.findMany({
+        where: { companyId, OR: [{ status: 'DELIVERED', deliveredAt: { gte: new Date(Date.now() - 12 * 3600e3) } }, { status: 'CANCELED', canceledAt: { gte: new Date(Date.now() - 12 * 3600e3) } }] },
+        orderBy: { createdAt: 'desc' }, take: 100, include: orderInclude,
+      })
+    res.setHeader('Cache-Control', 'no-store')
+    res.json({ orders: rows.map(orderDto), now: Date.now() })
+  })
+
+  /**
+   * Muda o estado do pedido. Para frente, qualquer estado (um café simples pode ir de Recebido direto a Entregue).
+   * Para trás, só UM passo (desfazer um toque errado). Cancelado é outro caminho (/cancel), com motivo.
+   */
+  r.post('/orders/:id/status', async (req, res) => {
+    const companyId = req.tenant!.id
+    const id = uuidParam(req.params.id)
+    const { status: to } = parse(z.object({ status: z.enum(ORDER_FLOW) }), req.body)
+    const order = await db.order.findFirst({ where: { id, companyId } })
+    if (!order) throw new HttpError(404, 'Pedido não encontrado.', 'NOT_FOUND')
+    if (order.status === 'CANCELED') throw new HttpError(409, 'Este pedido foi cancelado.', 'ORDER_CANCELED')
+    const from = order.status as Flow
+    if (from !== to) {
+      const iFrom = ORDER_FLOW.indexOf(from)
+      const iTo = ORDER_FLOW.indexOf(to)
+      if (iTo < iFrom - 1) throw new HttpError(409, 'Só dá para voltar um passo.', 'BAD_TRANSITION')
+      const now = new Date()
+      const stamps = { PREPARING: 'preparingAt', READY: 'readyAt', DELIVERED: 'deliveredAt' } as const
+      const data: Record<string, unknown> = { status: to }
+      for (const [state, col] of Object.entries(stamps)) {
+        const idx = ORDER_FLOW.indexOf(state as Flow)
+        if (idx <= iTo && idx > iFrom) data[col] = now // chegou (ou passou) por este estado agora
+        if (idx > iTo) data[col] = null // voltou: este estado ainda não aconteceu
+      }
+      // "só muda se ainda estiver como eu li": se outro atendente mexeu no meio tempo, este toque é recusado.
+      const { count } = await db.order.updateMany({ where: { id, companyId, status: from }, data })
+      if (count !== 1) throw new HttpError(409, 'Outra pessoa acabou de mudar este pedido. A tela foi atualizada.', 'CONFLICT')
+      events.publish(companyId, { type: 'order.updated', orderId: id, status: to, tabId: order.tabId })
+    }
+    const fresh = await db.order.findFirstOrThrow({ where: { id, companyId }, include: orderInclude })
+    res.json({ order: orderDto(fresh) })
+  })
+
+  r.post('/orders/:id/cancel', async (req, res) => {
+    const companyId = req.tenant!.id
+    const id = uuidParam(req.params.id)
+    const { reason } = parse(reasonSchema, req.body)
+
+    const out = await db.$transaction(async (tx) => {
+      await lockCompany(tx, companyId) // não cancela no meio de um pagamento sendo registrado
+      const order = await tx.order.findFirst({ where: { id, companyId }, include: { tab: true } })
+      if (!order) throw new HttpError(404, 'Pedido não encontrado.', 'NOT_FOUND')
+      if (order.status === 'CANCELED') throw new HttpError(409, 'Este pedido já foi cancelado.', 'ORDER_CANCELED')
+      if (order.tab.status === 'PAID' || order.tab.status === 'CANCELED') throw new HttpError(409, 'A comanda já foi encerrada.', 'TAB_CLOSED')
+      const after = await loadTabTotals(tx, companyId, order.tabId, { ignoreOrderId: id })
+      if (after && after.paidCents > after.totalCents) {
+        throw new HttpError(409, 'Já foi pago mais do que a conta ficaria sem este pedido. Resolva os pagamentos antes.', 'OVERPAID')
+      }
+      await tx.order.update({ where: { id_companyId: { id, companyId } }, data: { status: 'CANCELED', canceledAt: new Date(), cancelReason: reason } })
+      const settled = await settleIfPaid(tx, companyId, order.tabId)
+      return { tabId: order.tabId, settled }
+    })
+    events.publish(companyId, { type: 'order.updated', orderId: id, status: 'CANCELED', tabId: out.tabId })
+    if (out.settled) events.publish(companyId, { type: 'tab.paid', tabId: out.tabId })
+    const fresh = await db.order.findFirstOrThrow({ where: { id, companyId }, include: orderInclude })
+    res.json({ order: orderDto(fresh), tabSettled: out.settled })
+  })
+
+  // ───────────── Comandas ─────────────
+  const tabRow = (t: {
+    id: string; status: string; partySize: number | null; openedAt: Date; billRequestedAt: Date | null; paidAt: Date | null; canceledAt: Date | null
+    serviceFeeBps: number; table: { number: string }
+    orders: { status: string; totalCents: number }[]; payments: { status: string; amountCents: number }[]; _count: { devices: number }
+  }) => {
+    const totals = tabTotals({ orders: t.orders, payments: t.payments, serviceFeeBps: t.serviceFeeBps })
+    return {
+      id: t.id, status: t.status, tableNumber: t.table.number, partySize: t.partySize, openedAt: t.openedAt, billRequestedAt: t.billRequestedAt,
+      paidAt: t.paidAt, canceledAt: t.canceledAt, devices: t._count.devices, serviceFeeBps: t.serviceFeeBps,
+      orders: t.orders.filter((o) => o.status !== 'CANCELED').length,
+      pendingOrders: t.orders.filter((o) => o.status === 'RECEIVED' || o.status === 'PREPARING').length,
+      ...totals,
+    }
+  }
+  const tabRowInclude = {
+    table: { select: { number: true } },
+    orders: { select: { status: true, totalCents: true } },
+    payments: { select: { status: true, amountCents: true } },
+    _count: { select: { devices: true } },
+  }
+
+  /** `scope=active` (padrão) ou `scope=closed` (pagas e canceladas nas últimas 24 h). */
+  r.get('/tabs', async (req, res) => {
+    const companyId = req.tenant!.id
+    const closed = req.query.scope === 'closed'
+    const since = new Date(Date.now() - 24 * 3600e3)
+    const rows = await db.tab.findMany({
+      where: closed
+        ? { companyId, OR: [{ status: 'PAID', paidAt: { gte: since } }, { status: 'CANCELED', canceledAt: { gte: since } }] }
+        : { companyId, status: { in: [...ACTIVE_TAB_STATUSES] } },
+      orderBy: { openedAt: closed ? 'desc' : 'asc' }, take: closed ? 100 : 300, include: tabRowInclude,
+    })
+    res.setHeader('Cache-Control', 'no-store')
+    res.json({ tabs: rows.map(tabRow), now: Date.now() })
+  })
+
+  r.get('/tabs/:id', async (req, res) => {
+    const companyId = req.tenant!.id
+    const id = uuidParam(req.params.id)
+    const view = await loadTabView(db, companyId, id, null)
+    if (!view) throw new HttpError(404, 'Comanda não encontrada.', 'NOT_FOUND')
+    const extra = await db.tab.findFirstOrThrow({
+      where: { id, companyId },
+      select: {
+        cancelReason: true, openedByUserId: true,
+        devices: { orderBy: { createdAt: 'asc' }, select: { label: true, createdAt: true } },
+        payments: { orderBy: { createdAt: 'asc' }, select: { id: true, method: true, status: true, amountCents: true, note: true, createdAt: true, approvedAt: true } },
+      },
+    })
+    const openedBy = extra.openedByUserId ? await db.companyUser.findFirst({ where: { id: extra.openedByUserId, companyId }, select: { name: true } }) : null
+    res.setHeader('Cache-Control', 'no-store')
+    res.json({ tab: { ...view, cancelReason: extra.cancelReason, openedBy: openedBy?.name ?? null, devices: extra.devices, payments: extra.payments } })
+  })
+
+  /** O atendente abre a mesa (sempre pode, mesmo que o cliente também possa). */
+  r.post('/tabs', async (req, res) => {
+    const companyId = req.tenant!.id
+    const body = parse(z.object({ tableId: z.string().uuid(), partySize: z.number().int().min(1, 'Pessoas: de 1 a 50.').max(50, 'Pessoas: de 1 a 50.').optional() }), req.body)
+    const out = await db.$transaction(async (tx) => {
+      await lockCompany(tx, companyId)
+      const table = await tx.cafeTable.findFirst({ where: { id: body.tableId, companyId } })
+      if (!table) throw new HttpError(404, 'Mesa não encontrada.', 'NOT_FOUND')
+      const active = await tx.tab.findFirst({ where: { companyId, tableId: table.id, status: { in: [...ACTIVE_TAB_STATUSES] } } })
+      if (active) throw new HttpError(409, `A mesa ${table.number} já tem uma comanda aberta.`, 'TAB_EXISTS', { tabId: active.id })
+      const settings = await loadSettings(tx, companyId)
+      const tab = await tx.tab.create({ data: { companyId, tableId: table.id, serviceFeeBps: settings.serviceFeeBps, partySize: body.partySize ?? null, openedByUserId: req.companyUser!.id } })
+      return { tab, tableNumber: table.number }
+    })
+    events.publish(companyId, { type: 'tab.opened', tabId: out.tab.id, tableNumber: out.tableNumber })
+    res.status(201).json({ tab: { id: out.tab.id, tableNumber: out.tableNumber, status: out.tab.status, partySize: out.tab.partySize } })
+  })
+
+  /** O atendente anota um pedido na comanda (cliente sem celular, ou pediu "mais um café" ao garçom). */
+  r.post('/tabs/:id/orders', async (req, res) => {
+    const companyId = req.tenant!.id
+    const tabId = uuidParam(req.params.id)
+    const body = parse(z.object({ idempotencyKey: z.string().uuid(), note: orderNoteSchema, items: itemsSchema, expectedTotalCents: z.number().int().min(0).optional() }), req.body)
+
+    const done = await db.$transaction(async (tx) => {
+      await lockCompany(tx, companyId)
+      const prev = await tx.order.findUnique({ where: { companyId_idempotencyKey: { companyId, idempotencyKey: body.idempotencyKey } } })
+      if (prev) {
+        if (prev.tabId !== tabId || prev.deviceId !== null) throw new HttpError(409, 'Chave de pedido já usada. Atualize a página.', 'IDEMPOTENCY_CONFLICT')
+        return { order: prev, replay: true as const, reopened: false }
+      }
+      const tab = await tx.tab.findFirst({ where: { id: tabId, companyId }, include: { table: { select: { number: true } } } })
+      if (!tab) throw new HttpError(404, 'Comanda não encontrada.', 'NOT_FOUND')
+      if (tab.status === 'PAYING') throw new HttpError(409, 'A comanda está em pagamento. Reabra a comanda para anotar mais pedidos.', 'PAYING')
+      if (tab.status === 'PAID' || tab.status === 'CANCELED') throw new HttpError(409, 'A comanda já foi encerrada.', 'TAB_CLOSED')
+      const order = await placeOrder(tx, {
+        companyId, tabId, deviceId: null, idempotencyKey: body.idempotencyKey, note: body.note, expectedTotalCents: body.expectedTotalCents,
+        items: body.items.map((i) => ({ productId: i.productId, quantity: i.quantity, note: i.note ?? null, choices: i.choices })), capPending: false,
+      })
+      // Pedido novo muda a conta que o cliente tinha pedido: a comanda volta a ficar aberta.
+      const reopened = tab.status === 'BILL_REQUESTED'
+      if (reopened) await tx.tab.update({ where: { id_companyId: { id: tabId, companyId } }, data: { status: 'OPEN', billRequestedAt: null } })
+      return { order, replay: false as const, reopened, tableNumber: tab.table.number }
+    })
+    if (!done.replay) {
+      events.publish(companyId, { type: 'order.created', orderId: done.order.id, number: done.order.number, tabId, tableNumber: done.tableNumber, by: 'staff' })
+      if (done.reopened) events.publish(companyId, { type: 'tab.reopened', tabId, tableNumber: done.tableNumber })
+    }
+    res.status(done.replay ? 200 : 201).json({ replay: done.replay, order: { id: done.order.id, number: done.order.number, status: done.order.status, totalCents: done.order.totalCents } })
+  })
+
+  /** Ajustes da comanda: número de pessoas e tirar/devolver a taxa de serviço (o cliente pediu para não pagar). */
+  r.patch('/tabs/:id', async (req, res) => {
+    const companyId = req.tenant!.id
+    const id = uuidParam(req.params.id)
+    const body = parse(z.object({
+      partySize: z.number().int().min(1, 'Pessoas: de 1 a 50.').max(50, 'Pessoas: de 1 a 50.').optional(),
+      waiveServiceFee: z.boolean().optional(),
+    }), req.body)
+    if (body.partySize === undefined && body.waiveServiceFee === undefined) throw new HttpError(400, 'Nada para alterar.', 'VALIDATION')
+
+    const out = await db.$transaction(async (tx) => {
+      await lockCompany(tx, companyId)
+      const tab = await tx.tab.findFirst({ where: { id, companyId }, include: { table: { select: { number: true } } } })
+      if (!tab) throw new HttpError(404, 'Comanda não encontrada.', 'NOT_FOUND')
+      if (tab.status === 'PAID' || tab.status === 'CANCELED') throw new HttpError(409, 'A comanda já foi encerrada.', 'TAB_CLOSED')
+      const data: { partySize?: number; serviceFeeBps?: number } = {}
+      if (body.partySize !== undefined) data.partySize = body.partySize
+      if (body.waiveServiceFee !== undefined) {
+        data.serviceFeeBps = body.waiveServiceFee ? 0 : (await loadSettings(tx, companyId)).serviceFeeBps
+        const after = await loadTabTotals(tx, companyId, id, { serviceFeeBps: data.serviceFeeBps })
+        if (after && after.paidCents > after.totalCents) throw new HttpError(409, 'Já foi pago mais do que a conta ficaria sem a taxa. Resolva os pagamentos antes.', 'OVERPAID')
+      }
+      await tx.tab.update({ where: { id_companyId: { id, companyId } }, data })
+      return { tableNumber: tab.table.number, settled: await settleIfPaid(tx, companyId, id) }
+    })
+    events.publish(companyId, { type: 'tab.updated', tabId: id, tableNumber: out.tableNumber })
+    if (out.settled) events.publish(companyId, { type: 'tab.paid', tabId: id })
+    res.json({ ok: true, tabSettled: out.settled })
+  })
+
+  /** Cancela a comanda inteira (abriu a mesa errada, o cliente foi embora sem pedir). Não cancela se já houve pagamento aprovado. */
+  r.post('/tabs/:id/cancel', async (req, res) => {
+    const companyId = req.tenant!.id
+    const id = uuidParam(req.params.id)
+    const { reason } = parse(reasonSchema, req.body)
+    const out = await db.$transaction(async (tx) => {
+      await lockCompany(tx, companyId)
+      const tab = await tx.tab.findFirst({ where: { id, companyId }, include: { table: { select: { number: true } } } })
+      if (!tab) throw new HttpError(404, 'Comanda não encontrada.', 'NOT_FOUND')
+      if (tab.status === 'PAID' || tab.status === 'CANCELED') throw new HttpError(409, 'A comanda já foi encerrada.', 'TAB_CLOSED')
+      if (await tx.payment.count({ where: { companyId, tabId: id, status: 'APPROVED' } })) {
+        throw new HttpError(409, 'Esta comanda já tem pagamento aprovado e não pode ser cancelada.', 'HAS_PAYMENTS')
+      }
+      if (await tx.payment.count({ where: { companyId, tabId: id, method: 'MP_POINT', status: 'PENDING' } })) {
+        throw new HttpError(409, 'Há uma cobrança aguardando na maquininha. Cancele essa cobrança primeiro.', 'POINT_PENDING')
+      }
+      const now = new Date()
+      await tx.order.updateMany({ where: { companyId, tabId: id, status: { not: 'CANCELED' } }, data: { status: 'CANCELED', canceledAt: now, cancelReason: `Comanda cancelada: ${reason}` } })
+      await tx.payment.updateMany({ where: { companyId, tabId: id, status: 'PENDING' }, data: { status: 'CANCELED' } })
+      await tx.tab.update({ where: { id_companyId: { id, companyId } }, data: { status: 'CANCELED', canceledAt: now, cancelReason: reason } })
+      return { tableNumber: tab.table.number }
+    })
+    events.publish(companyId, { type: 'tab.canceled', tabId: id, tableNumber: out.tableNumber })
+    res.json({ ok: true })
+  })
+
+  /**
+   * O atendente reabre uma comanda com conta pedida ou em pagamento ("mais um café"). Cobrança ainda não aprovada é cancelada;
+   * pagamento JÁ aprovado continua valendo (D3): o saldo é recalculado e a comanda só vira paga quando tudo estiver coberto.
+   */
+  r.post('/tabs/:id/reopen', async (req, res) => {
+    const companyId = req.tenant!.id
+    const id = uuidParam(req.params.id)
+    const out = await db.$transaction(async (tx) => {
+      await lockCompany(tx, companyId)
+      const tab = await tx.tab.findFirst({ where: { id, companyId }, include: { table: { select: { number: true } } } })
+      if (!tab) throw new HttpError(404, 'Comanda não encontrada.', 'NOT_FOUND')
+      if (tab.status === 'PAID' || tab.status === 'CANCELED') throw new HttpError(409, 'A comanda já foi encerrada.', 'TAB_CLOSED')
+      if (tab.status === 'OPEN') return { changed: false, tableNumber: tab.table.number }
+      if (await tx.payment.count({ where: { companyId, tabId: id, method: 'MP_POINT', status: 'PENDING' } })) {
+        throw new HttpError(409, 'Há uma cobrança aguardando na maquininha. Cancele essa cobrança primeiro.', 'POINT_PENDING')
+      }
+      await tx.payment.updateMany({ where: { companyId, tabId: id, status: 'PENDING' }, data: { status: 'CANCELED' } })
+      await tx.tab.update({ where: { id_companyId: { id, companyId } }, data: { status: 'OPEN', billRequestedAt: null } })
+      return { changed: true, tableNumber: tab.table.number }
+    })
+    if (out.changed) events.publish(companyId, { type: 'tab.reopened', tabId: id, tableNumber: out.tableNumber })
+    res.json({ ok: true, changed: out.changed })
+  })
+
+  // ───────────── Sino do garçom (recurso "waiter_bell") ─────────────
+  /** Chamados em aberto, o mais antigo primeiro (quem espera há mais tempo aparece no topo). */
+  r.get('/calls', requireFeature('waiter_bell'), async (req, res) => {
+    const companyId = req.tenant!.id
+    const rows = await db.waiterCall.findMany({
+      where: { companyId, resolvedAt: null }, orderBy: { createdAt: 'asc' }, take: 100,
+      include: { table: { select: { number: true } } },
+    })
+    res.setHeader('Cache-Control', 'no-store')
+    res.json({ calls: rows.map((c) => ({ id: c.id, tableId: c.tableId, tableNumber: c.table.number, createdAt: c.createdAt })), now: Date.now() })
+  })
+
+  /** "Já atendi". Repetir (dois atendentes tocando juntos) não dá erro: o segundo só vê que já estava resolvido. */
+  r.post('/calls/:id/resolve', requireFeature('waiter_bell'), async (req, res) => {
+    const companyId = req.tenant!.id
+    const id = uuidParam(req.params.id)
+    const call = await db.waiterCall.findFirst({ where: { id, companyId }, include: { table: { select: { number: true } } } })
+    if (!call) throw new HttpError(404, 'Chamado não encontrado.', 'NOT_FOUND')
+    const { count } = await db.waiterCall.updateMany({ where: { id, companyId, resolvedAt: null }, data: { resolvedAt: new Date(), resolvedByUserId: req.companyUser!.id } })
+    if (count === 1) events.publish(companyId, { type: 'call.resolved', callId: id, tableNumber: call.table.number })
+    res.json({ ok: true, changed: count === 1 })
+  })
+
+  // ───────────── Salão (recurso pago: staff_panel) ─────────────
+  r.get('/salon', requireFeature('staff_panel'), async (req, res) => {
+    const companyId = req.tenant!.id
+    const tables = await db.cafeTable.findMany({ where: { companyId } })
+    const tabs = await db.tab.findMany({ where: { companyId, status: { in: [...ACTIVE_TAB_STATUSES] } }, include: tabRowInclude })
+    const byTable = new Map(tabs.map((t) => [t.tableId, tabRow(t)]))
+    // Com o sino ligado, cada mesa mostra se há chamado aberto (e desde quando).
+    const calls = req.tenant!.features.includes('waiter_bell') ? await db.waiterCall.findMany({ where: { companyId, resolvedAt: null }, select: { id: true, tableId: true, createdAt: true } }) : []
+    const callByTable = new Map(calls.map((c) => [c.tableId, { id: c.id, since: c.createdAt }]))
+    const num = (n: string) => Number.parseInt(n, 10)
+    res.setHeader('Cache-Control', 'no-store')
+    res.json({
+      tables: tables
+        .sort((a, b) => (Number.isNaN(num(a.number)) || Number.isNaN(num(b.number)) ? a.number.localeCompare(b.number, 'pt-BR') : num(a.number) - num(b.number)))
+        .map((t) => ({ id: t.id, number: t.number, tab: byTable.get(t.id) ?? null, call: callByTable.get(t.id) ?? null })),
+      now: Date.now(),
+    })
+  })
+
+  return r
+}

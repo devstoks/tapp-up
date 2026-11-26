@@ -304,7 +304,7 @@ describe('restaurante (Postgres real)', { skip }, () => {
       assert.equal(m.company.name, 'Empresa cafe-menu')
       assert.deepEqual(m.categories.map((c: any) => c.name), ['Doces'])
       assert.deepEqual(m.categories[0].products.map((p: any) => p.name), ['Bolo', 'Brownie'])
-      assert.deepEqual(m.categories[0].products[0], { id: bolo, name: 'Bolo', description: 'Fatia grande', priceCents: 1890, prep: { min: 5, max: 10 }, serves: { min: 1, max: 1 }, images: [] })
+      assert.deepEqual(m.categories[0].products[0], { id: bolo, name: 'Bolo', description: 'Fatia grande', priceCents: 1890, prep: { min: 5, max: 10 }, serves: { min: 1, max: 1 }, images: [], options: [] })
       assert.ok(!JSON.stringify(m).includes('Escondido') && !JSON.stringify(m).includes(vazia))
       // desativar tira do cardápio, mas o admin continua vendo
       await adm(C, 'PATCH', `/products/${bolo}`, { body: { active: false } })
@@ -578,7 +578,7 @@ describe('restaurante (Postgres real)', { skip }, () => {
       const r = await call('POST', `/api/platform/companies/${x.id}/export`, { cookie: panel })
       assert.equal(r.status, 200)
       const b = JSON.parse(r.raw.toString('utf8'))
-      assert.equal(b.formatVersion, 2)
+      assert.equal(b.formatVersion, 3)
       assert.equal(b.tenantData.included, true)
       assert.equal(b.companyUsers.length, 1)
       assert.equal(b.companyUsers[0].email, 'dono@cafe-export.com')

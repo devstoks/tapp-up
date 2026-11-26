@@ -1,16 +1,23 @@
-import { Clock, Users } from 'lucide-react'
+import { Clock, Plus, ReceiptText, ShoppingBag, Users } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { api } from '../lib/api'
 import { brl } from '../lib/format'
 import { useLoad } from '../lib/hooks'
-import { Empty, ErrorBox, Spinner, cx } from '../panel/ui'
+import { Button, Empty, ErrorBox, Spinner, ToastProvider, cx, useToast } from '../panel/ui'
+import { useCart } from './customer/cart'
+import CartSheet from './customer/CartSheet'
+import ProductSheet from './customer/ProductSheet'
+import TabSheet, { BellButton } from './customer/TabSheet'
+import { useTable } from './customer/useTable'
 import { rangeLabel, type Menu, type MenuCategory, type MenuProduct, type TenantInfo } from './types'
 
 /**
  * O cardápio como um feed: uma faixa de "stories" com as categorias no topo e, abaixo, cada produto como um post
  * (foto quadrada que desliza de lado, nome, preço, descrição). É a linguagem que o cliente já usa todo dia no celular.
- * Hoje é só vitrine; pedido e comanda entram no Dia 3.
+ *
+ * Com o código da mesa na página (o que o QR/NFC abre: /m/<código>) o cardápio vira pedido: o cliente escolhe, personaliza, envia, acompanha
+ * a comanda e pede a conta. Sem o código (endereço aberto direto) continua sendo só vitrine.
  */
 
 /** Foto quadrada que desliza de lado (várias fotos) e mostra bolinhas de posição. */
@@ -44,7 +51,7 @@ function Photos({ product }: { product: MenuProduct }) {
   )
 }
 
-function Post({ p }: { p: MenuProduct }) {
+function Post({ p, onAdd }: { p: MenuProduct; onAdd?: () => void }) {
   return (
     <article className="overflow-hidden bg-card">
       <Photos product={p} />
@@ -59,6 +66,11 @@ function Post({ p }: { p: MenuProduct }) {
             {p.prep && <li className="inline-flex items-center gap-1.5 rounded-full bg-soft px-2.5 py-1"><Clock className="size-3.5" aria-hidden /> {rangeLabel(p.prep, 'min')}</li>}
             {p.serves && <li className="inline-flex items-center gap-1.5 rounded-full bg-soft px-2.5 py-1"><Users className="size-3.5" aria-hidden /> {p.serves.max === 1 ? 'Serve 1 pessoa' : `Serve ${rangeLabel(p.serves, 'pessoas')}`}</li>}
           </ul>
+        )}
+        {onAdd && (
+          <Button variant="secondary" className="mt-4 h-11 w-full" onClick={onAdd} aria-label={`Adicionar ${p.name} ao pedido`}>
+            <Plus className="size-4" aria-hidden /> Adicionar
+          </Button>
         )}
       </div>
     </article>
@@ -84,12 +96,52 @@ function Story({ c, active, onPick }: { c: MenuCategory; active: boolean; onPick
   )
 }
 
-export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
+/** Faixa de aviso que explica, em uma frase, por que (ou como) dá para pedir agora. */
+function PhaseBanner({ table, hasCode, onOpenTab, onReopen, reopening }: { table: ReturnType<typeof useTable>; hasCode: boolean; onOpenTab: () => void; onReopen: () => void; reopening: boolean }) {
+  const { state, error } = table
+  if (!hasCode) return <p className="bg-soft px-4 py-2.5 text-center text-sm text-muted">Para fazer o pedido, leia o QR code da sua mesa.</p>
+  if (error && !state) return <div className="p-4"><ErrorBox message={error.message} onRetry={() => void table.enter()} /></div>
+  if (!state) return null
+  switch (state.phase) {
+    case 'AWAITING_STAFF':
+      return <p className="bg-warn-soft px-4 py-2.5 text-center text-sm font-medium text-warn">Chame um atendente para abrir a sua mesa. Enquanto isso, veja o cardápio.</p>
+    case 'BILL_REQUESTED':
+      return (
+        <div className="flex items-center justify-between gap-3 bg-brand-soft px-4 py-2.5 text-sm">
+          <span className="font-medium text-brand-dark">Comanda encerrada. Os pedidos estão pausados.</span>
+          <Button small variant="primary" loading={reopening} onClick={onReopen}>Quero pedir mais</Button>
+        </div>
+      )
+    case 'PAYING':
+      return <p className="bg-warn-soft px-4 py-2.5 text-center text-sm font-medium text-warn" role="status">Aguardando pagamento. Um atendente está com a sua conta.</p>
+    case 'PAID':
+      return (
+        <div className="flex items-center justify-between gap-3 bg-ok-soft px-4 py-2.5 text-sm text-ok">
+          <span className="font-medium">Comanda paga. Obrigado pela visita!</span>
+          <button onClick={onOpenTab} className="font-medium underline">Ver comanda</button>
+        </div>
+      )
+    case 'CANCELED':
+      return <p className="bg-bad-soft px-4 py-2.5 text-center text-sm font-medium text-bad">Esta comanda foi cancelada. Fale com um atendente.</p>
+    default:
+      return null
+  }
+}
+
+type Sheet = null | { kind: 'product'; product: MenuProduct } | { kind: 'cart' } | { kind: 'tab' }
+
+function MenuScreen({ tenant }: { tenant: TenantInfo }) {
   const { code } = useParams()
+  const toast = useToast()
   const menu = useLoad(() => api<Menu>('/tenant/menu'), [])
-  const table = useLoad(() => (code ? api<{ table: { number: string } }>(`/tenant/table/${encodeURIComponent(code)}`).catch(() => null) : Promise.resolve(null)), [code])
+  const table = useTable(code)
+  const cart = useCart(`mc-cart:${tenant.slug}:${code ?? '-'}`, menu.data)
+  const [sheet, setSheet] = useState<Sheet>(null)
+  const [reopening, setReopening] = useState(false)
   const [active, setActive] = useState<string | null>(null)
   const sections = useRef(new Map<string, HTMLElement>())
+  const state = table.state
+  const tab = state?.tab ?? null
 
   // Qual categoria está na tela agora? Acende o anel certo enquanto a pessoa rola.
   useEffect(() => {
@@ -112,13 +164,37 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
     sections.current.get(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
 
+  /** O cardápio mudou enquanto a pessoa montava o pedido: recarrega e tira do pedido o que não vale mais. */
+  async function onMenuChanged() {
+    const fresh = await menu.reload()
+    if (!fresh) return
+    const removed = cart.reconcile(fresh)
+    if (removed.length) toast(`Saíram do pedido porque o cardápio mudou: ${[...new Set(removed)].join(', ')}.`, 'bad')
+  }
+
+  async function reopen() {
+    setReopening(true)
+    try {
+      await table.act('/reopen')
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Não foi possível voltar a pedir.', 'bad')
+      await table.refresh()
+    } finally {
+      setReopening(false)
+    }
+  }
+
+  const canOrder = !!code && !!state?.canOrder
+  const showBar = !!code && !!state && (cart.count > 0 || !!tab)
+
   return (
     <div className="mx-auto min-h-dvh max-w-[480px] bg-page md:border-x md:border-line">
       <header className="sticky top-0 z-30 border-b border-line bg-page/95 backdrop-blur">
         <div className="flex items-center justify-between gap-3 px-4 pt-3">
           <h1 className="truncate font-display text-2xl font-semibold">{tenant.name}</h1>
-          {table.data?.table && <span className="shrink-0 rounded-full bg-brand px-3 py-1 text-sm font-medium text-white">Mesa {table.data.table.number}</span>}
+          {state?.table && <span className="shrink-0 rounded-full bg-brand px-3 py-1 text-sm font-medium text-white">Mesa {state.table.number}</span>}
         </div>
+        {state?.bell && <div className="flex px-4 pt-2"><BellButton table={table} /></div>}
         {menu.data && menu.data.categories.length > 0 && (
           <nav aria-label="Categorias" className="no-scrollbar flex gap-3 overflow-x-auto px-4 pb-3 pt-3">
             {menu.data.categories.map((c) => <Story key={c.id} c={c} active={active === c.id} onPick={() => go(c.id)} />)}
@@ -127,8 +203,9 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
       </header>
 
       {tenant.status === 'ONBOARDING' && <p className="bg-warn-soft px-4 py-2 text-center text-xs font-medium text-warn">Esta casa está em implantação: o cardápio pode mudar.</p>}
+      <PhaseBanner table={table} hasCode={!!code} onOpenTab={() => setSheet({ kind: 'tab' })} onReopen={() => void reopen()} reopening={reopening} />
 
-      <main className="pb-16">
+      <main className={showBar ? 'pb-32' : 'pb-16'}>
         {menu.loading && !menu.data ? <Spinner /> : menu.error ? (
           <div className="p-4"><ErrorBox message={menu.error} onRetry={() => void menu.reload()} /></div>
         ) : menu.data!.categories.length === 0 ? (
@@ -138,12 +215,40 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
             <section key={c.id} data-cat={c.id} ref={(el) => { if (el) sections.current.set(c.id, el); else sections.current.delete(c.id) }} className="scroll-mt-32">
               <h2 className="px-4 pb-2 pt-6 font-display text-2xl font-semibold">{c.name}</h2>
               <div className="divide-y divide-line border-y border-line">
-                {c.products.map((p) => <Post key={p.id} p={p} />)}
+                {c.products.map((p) => <Post key={p.id} p={p} onAdd={canOrder ? () => setSheet({ kind: 'product', product: p }) : undefined} />)}
               </div>
             </section>
           ))
         )}
       </main>
+
+      {showBar && (
+        <div className="safe-bottom fixed inset-x-0 bottom-0 z-40 mx-auto flex max-w-[480px] gap-2 border-t border-line bg-page/95 px-4 pt-3 pb-3 backdrop-blur">
+          {tab && (
+            <Button className={cx('h-12', cart.count > 0 && canOrder ? 'px-4' : 'flex-1 text-base')} onClick={() => setSheet({ kind: 'tab' })} aria-label="Abrir a comanda da mesa">
+              <ReceiptText className="size-5" aria-hidden />
+              {cart.count > 0 && canOrder ? null : <>Minha comanda · {brl(tab.totalCents)}</>}
+            </Button>
+          )}
+          {cart.count > 0 && canOrder && (
+            <Button variant="primary" className="h-12 flex-1 text-base" onClick={() => setSheet({ kind: 'cart' })}>
+              <ShoppingBag className="size-5" aria-hidden /> Ver pedido ({cart.count}) · {brl(cart.totalCents)}
+            </Button>
+          )}
+        </div>
+      )}
+
+      {sheet?.kind === 'product' && <ProductSheet product={sheet.product} onClose={() => setSheet(null)} onAdd={(q, choices, note) => cart.add(sheet.product.id, q, choices, note)} />}
+      {sheet?.kind === 'cart' && <CartSheet cart={cart} table={table} onClose={() => setSheet(null)} onMenuChanged={onMenuChanged} onSent={(n) => { setSheet({ kind: 'tab' }); toast(`Pedido ${n} enviado para a cozinha.`) }} />}
+      {sheet?.kind === 'tab' && <TabSheet table={table} onClose={() => setSheet(null)} onOrderMore={() => setSheet(null)} />}
     </div>
+  )
+}
+
+export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
+  return (
+    <ToastProvider>
+      <MenuScreen tenant={tenant} />
+    </ToastProvider>
   )
 }

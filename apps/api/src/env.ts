@@ -3,6 +3,7 @@
  * Só mostra os NOMES das variáveis com problema, nunca os valores (segredos não vão para o terminal).
  */
 import { resolve } from 'node:path'
+import { parseSecretsKey } from './lib/secrets.js'
 
 export type Config = {
   port: number
@@ -29,6 +30,8 @@ export type Config = {
   nodeToken: string | null
   /** Pasta (caminho absoluto) onde ficam as fotos das empresas deste servidor: <uploadDir>/<id da empresa>/<arquivo>. */
   uploadDir: string
+  /** Chave (32 bytes) que criptografa segredos de terceiros guardados no banco (token do Mercado Pago). Sem ela, conectar o Mercado Pago fica indisponível. */
+  secretsKey?: Buffer | null
 }
 
 const WEAK = new Set(['secret', 'changeme', 'change-me', 'senha', 'password', '123456', 'jwt_secret', 'your-secret', 'segredo'])
@@ -65,6 +68,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     else if (env.NODE_TOKEN!.trim().length < 32) errors.push('NODE_TOKEN parece incompleto (copie a chave inteira do painel)')
   }
 
+  // Opcional: sem ela o servidor sobe normal, só não deixa conectar o Mercado Pago (não há onde guardar o token com segurança).
+  let secretsKey: Buffer | null = null
+  if (has('SECRETS_KEY')) {
+    try {
+      secretsKey = parseSecretsKey(env.SECRETS_KEY)
+    } catch (e) {
+      errors.push(e instanceof Error ? e.message : 'SECRETS_KEY inválida')
+    }
+  }
+
   if (errors.length) {
     throw new Error(`Configuração inválida. Corrija o .env:\n  - ${errors.join('\n  - ')}`)
   }
@@ -83,5 +96,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     controlUrl,
     nodeToken: role === 'node' ? env.NODE_TOKEN!.trim() : null,
     uploadDir: resolve(has('UPLOAD_DIR') ? env.UPLOAD_DIR!.trim() : './uploads'),
+    secretsKey,
   }
 }

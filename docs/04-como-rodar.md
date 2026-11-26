@@ -4,16 +4,20 @@
 
 | Item | Estado |
 |---|---|
-| API: 83 testes automáticos (incl. banco PostgreSQL real, log imutável, suspensão, permissões, cobrança, exportação, vários servidores, **login do restaurante, cardápio, fotos, cota, mesas**) | ✔ passam |
+| API: 309 testes automáticos (incl. banco PostgreSQL real, log imutável, suspensão, permissões, cobrança, exportação, vários servidores, login do restaurante, cardápio, fotos, cota, mesas, **pedidos, opções, cozinha, comandas, pagamentos, segredos do Mercado Pago, recursos extras**) | ✔ passam |
 | Build compilado da API (`node dist/server.js`) em modo produção, rodando com o papel limitado do banco | ✔ testado |
 | Papel `upvo_app` (não consegue alterar/apagar o log nem mudar a estrutura) | ✔ testado contra PostgreSQL real |
 | Backup/restauração do banco (`pg_dump` / `pg_restore`) | ✔ testado manualmente (os scripts em si dependem do Docker) |
 | Painel no navegador, celular e desktop | ✔ conferido com capturas de tela |
 | Lado do restaurante (ativar conta, cardápio, upload de foto, mesas, impressão de QR) e página do cliente, num navegador de verdade (Chrome automatizado, ponta a ponta) | ✔ conferido, sem erros no console |
+| Painel do restaurante (Cozinha, Comandas, Salão, Ajustes, opções) e cardápio do cliente, ao vivo, celular e desktop, incluindo queda e volta da API e sessão vencida | ✔ conferido no Chrome automatizado, sem erros no console |
+| **Mercado Pago real** (Point, webhook, assinatura) | ✘ **não testado** — só contra um Mercado Pago de mentira; roteiro em `07-dia-3-pedidos.md` (seção 12) |
 | **Docker (build das imagens e `docker compose up`)** | ✘ **não testado** — não havia Docker no ambiente onde foi escrito |
-| **Nginx** (`infra/nginx/default.conf`) | ✘ **não testado** |
+| **Nginx** (`infra/nginx/default.conf`), **incluindo o bloco do tempo real (SSE)** | ✘ **não testado** |
 | `prisma migrate deploy` | ✘ não testado (migrations foram escritas à mão e aplicadas por SQL nos testes) |
 | HTTPS, Cloudflare, backup com cópia externa | ✘ não testado |
+
+**Atualizando uma instalação que já existe (Dia 3 — pedidos, migrations `20261127000000` e `20261128000000`):** na API rode `npm run db:generate` e `npm run db:deploy` e reinicie; no front rode `npm install`. Gere e defina `SECRETS_KEY` (`openssl rand -hex 32`) no `.env` e **guarde uma cópia fora do servidor**: é a chave que protege o token do Mercado Pago de cada restaurante; sem ela o sistema roda, mas não deixa conectar o Mercado Pago, e se for perdida cada restaurante precisa conectar de novo. Copie o `infra/nginx/default.conf` novo (bloco do tempo real). No painel da UPVO, ligue os recursos extras da empresa (Sino do garçom, Wi-Fi na tela, Avaliações, Painel do funcionário).
 
 **Atualizando uma instalação que já existe (Dia 2 — cardápio, migration `20261126000000`):** na API rode `npm run db:generate` e `npm run db:deploy` e reinicie; no front rode `npm install` (entram `qrcode` e as fontes). Se quiser as fotos em outra pasta, defina `UPLOAD_DIR` no `.env` da API (padrão `./uploads`). Na VPS com Docker, antes do `up`: `mkdir -p data/uploads && chown 1000:1000 data/uploads`.
 
@@ -45,6 +49,35 @@ cd apps/web && npm run dev               # front em :5173
 Abra **http://painel.localhost:5173** (o navegador resolve `*.localhost` sozinho). Cadastre uma empresa, por exemplo `terrasse`, e abra **http://terrasse.localhost:5173** para ver o lado dela. Para criar o `fit`: entre como dono → **Equipe → Nova conta**.
 
 **Entrando como restaurante:** na página da empresa (painel) clique em **Gerar link de acesso**, abra o link (`http://terrasse.localhost:5173/admin/ativar#…`) e crie a conta do dono. Depois é só entrar em `http://terrasse.localhost:5173/admin`. O cardápio que o cliente vê está em `http://terrasse.localhost:5173` e, pelo QR de uma mesa, em `/m/<código>`.
+
+### Testar sem digitar nada: empresa de demonstração
+
+Empresa nova nasce **vazia** (sem categorias, produtos nem mesas), então o cardápio dela aparece vazio. Para não montar tudo à mão toda vez, existe um comando que cria uma empresa pronta, com cardápio, opções, mesas e Wi-Fi:
+
+```bash
+# 1) o banco e a API precisam estar rodando (terminais separados)
+cd apps/api && npm run dev
+cd apps/web && npm run dev            # o Vite mostra o endereço (normalmente http://localhost:5173)
+
+# 2) uma vez só, se ainda não tiver conta na UPVO
+cd apps/api && npm run user:create -- --handle matt --name "Matheus" --email voce@exemplo.com --role OWNER
+#    entre uma vez em http://painel.localhost:5173 e troque a senha temporária
+
+# 3) cria a empresa de demonstração (pede a senha da sua conta da UPVO)
+cd apps/api && npm run seed:demo -- --handle matt
+```
+
+Ele imprime os endereços e as senhas: painel do dono, painel de um atendente e o link de cada mesa (`/m/<código>`, o que o QR abriria). Ele usa as mesmas rotas do painel, então também serve de teste: se algo estiver quebrado, mostra qual passo falhou. Rodar de novo com a mesma empresa avisa que ela já existe; use `--slug cafe-demo2` para criar outra. Só funciona em desenvolvimento (`BASE_DOMAIN=localhost`).
+
+### "Este site não pode ser acessado" (ou "não foi possível conectar")
+
+Confira nesta ordem:
+
+1. **O front está rodando?** Em `apps/web`, `npm run dev` precisa estar ativo. Se a porta 5173 estiver ocupada, o Vite sobe em **outra** (5174…) e o link com `:5173` não abre. Use a porta que ele mostrar e rode o seed com `--web-port 5174`.
+2. **A API está rodando?** Em `apps/api`, `npm run dev` (porta 3333). Sem ela a página abre, mas mostra erro ao carregar dados.
+3. **O endereço tem o subdomínio certo?** O cardápio é `http://<slug>.localhost:5173`, o painel da UPVO é `http://painel.localhost:5173` e uma mesa é `/m/<código>`. Para abrir só `localhost:5173` não há empresa.
+4. **O navegador resolve `*.localhost`?** Chrome e Firefox resolvem sozinhos. O Safari pode não resolver; use Chrome/Firefox, ou acrescente esta linha ao `/etc/hosts` (`sudo nano /etc/hosts`): `127.0.0.1 painel.localhost cafe-demo.localhost`.
+5. **A empresa existe e está ativa?** Aparece em `http://painel.localhost:5173`. Empresa **suspensa** tira o cardápio do ar de propósito.
 
 Testes (precisam de um usuário do banco que possa criar bancos temporários):
 

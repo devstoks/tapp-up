@@ -143,13 +143,13 @@ describe('API da plataforma (Postgres real)', { skip }, () => {
       assert.equal(full.status, 200)
       const b = full.body
       assert.equal(b.format, 'upvo-company-export')
-      assert.equal(b.formatVersion, 2)
+      assert.equal(b.formatVersion, 3)
       assert.equal(b.company.slug, 'cafe-teste')
       assert.equal(b.company.tablesCount, 30)
       assert.deepEqual(b.omittedForPermission, [])
       assert.ok(Array.isArray(b.charges) && Array.isArray(b.audit))
       assert.ok(b.audit.some((a: any) => a.action === 'company.created'))
-      assert.ok(b.pendingModules.includes('pedidos'))
+      assert.deepEqual(b.pendingModules, ['filiais'])
 
       // Quem exporta SEM ver cobranças/log recebe um pacote sem essas partes — e o pacote avisa.
       await mkUser('so-exporta', 'SUPPORT', { permissions: ['companies.read', 'companies.export'] })

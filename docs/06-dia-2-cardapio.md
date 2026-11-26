@@ -128,13 +128,13 @@ Os testes de "guarda do schema" garantem que ninguém crie por engano uma tabela
 - **Produto = post:** carrossel de fotos com rolagem magnética, preço com a fonte de destaque, chips de tempo de preparo e porção.
 - Só aparecem **produtos ativos**; categoria sem produto ativo some. Ao ler o QR de uma mesa, aparece o selo "Mesa N".
 - Tipografia: Fraunces (títulos e preço) + DM Sans (texto), instaladas como pacotes (`@fontsource-variable/*`) e não por link do Google, para não depender de serviço externo nem enviar o IP do cliente a terceiros.
-- O botão de pedir ainda **não existe**: entra no Dia 3 junto com os pedidos. Ficou aqui só o que o dia 2 prometeu: ver o cardápio, saber de qual mesa.
+- (Dia 3: o botão de pedir agora existe, ver `07-dia-3-pedidos.md`.) No Dia 2 ele ainda **não existia**: entrava no Dia 3 junto com os pedidos. Ficou aqui só o que o dia 2 prometeu: ver o cardápio, saber de qual mesa.
 
 ---
 
 ## Limitações conhecidas (sem esconder)
 
-1. **Sem grupos de opções** (tamanho, adicionais, ponto da carne): entram no Dia 3, junto com os pedidos, porque o preço final precisa ser calculado no servidor a partir das opções, e isso só faz sentido com o pedido existindo.
+1. **Sem grupos de opções** (tamanho, adicionais, ponto da carne): *entregues no Dia 3 (`07-dia-3-pedidos.md`, seção 5)*; ficaram para lá junto com os pedidos, porque o preço final precisa ser calculado no servidor a partir das opções, e isso só faz sentido com o pedido existindo.
 2. **Sem vídeo e sem GIF.** A cota de 5 GB já é verificada, mas hoje só conta fotos.
 3. **Arquivos órfãos:** se a API cair entre gravar o arquivo e confirmar no banco, sobra um arquivo sem linha. Não aparece e não conta na cota, mas ocupa disco. Uma limpeza periódica é simples de escrever (listar a pasta, comparar com `stored_files`) e fica para depois.
 4. **Backup das fotos:** o `backup.sh` agora copia `data/uploads` com `rclone copy`, mas só se `BACKUP_RCLONE_REMOTE` estiver configurado. Foto apagada pelo restaurante continua na cópia (de propósito, ver comentário no script).

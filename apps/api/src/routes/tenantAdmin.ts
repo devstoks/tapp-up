@@ -54,7 +54,13 @@ export function tenantAdminRoutes({ db }: Ctx) {
   })
 
   r.delete('/tables/:id', async (req, res) => {
-    const { count } = await db.cafeTable.deleteMany({ where: { id: uuidParam(req.params.id), companyId: req.tenant!.id } })
+    const id = uuidParam(req.params.id)
+    const companyId = req.tenant!.id
+    // Comandas e chamados são histórico (nada é apagado): mesa que já foi usada não sai. Para tirá-la de uso, gire os códigos do QR.
+    if ((await db.tab.count({ where: { tableId: id, companyId } })) > 0 || (await db.waiterCall.count({ where: { tableId: id, companyId } })) > 0) {
+      throw new HttpError(409, 'Esta mesa já tem comandas no histórico e não pode ser apagada.', 'HAS_HISTORY')
+    }
+    const { count } = await db.cafeTable.deleteMany({ where: { id, companyId } })
     if (count !== 1) throw new HttpError(404, 'Mesa não encontrada.', 'NOT_FOUND')
     res.json({ ok: true })
   })

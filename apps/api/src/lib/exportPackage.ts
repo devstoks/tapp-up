@@ -12,10 +12,10 @@ import type { Tx } from '../db.js'
 import { HttpError } from './errors.js'
 
 export const EXPORT_FORMAT = 'upvo-company-export'
-export const EXPORT_FORMAT_VERSION = 2
+export const EXPORT_FORMAT_VERSION = 3
 
 /** Módulos que ainda não existem na plataforma (por isso ainda não há o que exportar deles). */
-export const EXPORT_PENDING_MODULES = ['pedidos', 'personalizacao', 'filiais'] as const
+export const EXPORT_PENDING_MODULES = ['filiais'] as const
 
 export type ExportOptions = { includeBilling: boolean; includeAudit: boolean; exportedBy: string }
 
@@ -72,12 +72,21 @@ export async function buildCompanyExport(tx: Tx, companyId: string, opts: Export
 
 /** Tudo que o restaurante cadastrou. NUNCA inclui senha (nem hash). */
 async function buildTenantData(tx: Tx, companyId: string) {
-  const [users, categories, products, files, tables] = await Promise.all([
+  const [users, categories, products, files, tables, settings, groups, tabs, orders, payments, calls, reviews, payAccount] = await Promise.all([
     tx.companyUser.findMany({ where: { companyId }, orderBy: { createdAt: 'asc' } }),
     tx.category.findMany({ where: { companyId }, orderBy: { name: 'asc' } }),
     tx.product.findMany({ where: { companyId }, orderBy: { createdAt: 'asc' } }),
     tx.storedFile.findMany({ where: { companyId }, orderBy: [{ productId: 'asc' }, { position: 'asc' }] }),
     tx.cafeTable.findMany({ where: { companyId }, orderBy: { number: 'asc' } }),
+    tx.companySettings.findUnique({ where: { companyId } }),
+    tx.optionGroup.findMany({ where: { companyId }, orderBy: [{ productId: 'asc' }, { position: 'asc' }], include: { choices: { orderBy: { position: 'asc' } } } }),
+    // Dispositivos: só id e apelido. O hash do cookie NÃO sai (e nem faz falta: é uma credencial).
+    tx.tab.findMany({ where: { companyId }, orderBy: { openedAt: 'asc' }, include: { devices: { orderBy: { createdAt: 'asc' }, select: { id: true, label: true, createdAt: true } } } }),
+    tx.order.findMany({ where: { companyId }, orderBy: { number: 'asc' }, include: { items: { orderBy: { id: 'asc' } } } }),
+    tx.payment.findMany({ where: { companyId }, orderBy: { createdAt: 'asc' } }),
+    tx.waiterCall.findMany({ where: { companyId }, orderBy: { createdAt: 'asc' } }),
+    tx.review.findMany({ where: { companyId }, orderBy: { createdAt: 'asc' } }),
+    tx.paymentAccount.findUnique({ where: { companyId } }),
   ])
   return {
     companyUsers: users.map((u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, active: u.active, lastLoginAt: iso(u.lastLoginAt), createdAt: iso(u.createdAt) })),
@@ -88,5 +97,29 @@ async function buildTenantData(tx: Tx, companyId: string) {
     })),
     files: files.map((f) => ({ id: f.id, kind: f.kind, fileName: f.fileName, mime: f.mime, bytes: f.bytes, productId: f.productId, position: f.position, createdAt: iso(f.createdAt) })),
     tables: tables.map((t) => ({ id: t.id, number: t.number, qrCode: t.qrCode, nfcCode: t.nfcCode, createdAt: iso(t.createdAt) })),
+    settings: settings ? { serviceFeeBps: settings.serviceFeeBps, staffOpensTables: settings.staffOpensTables, wifiName: settings.wifiName, wifiPassword: settings.wifiPassword } : null,
+    optionGroups: groups.map((g) => ({
+      id: g.id, productId: g.productId, name: g.name, minSelect: g.minSelect, maxSelect: g.maxSelect, position: g.position,
+      choices: g.choices.map((c) => ({ id: c.id, name: c.name, priceDeltaCents: c.priceDeltaCents, active: c.active, position: c.position })),
+    })),
+    tabs: tabs.map((t) => ({
+      id: t.id, tableId: t.tableId, status: t.status, partySize: t.partySize, serviceFeeBps: t.serviceFeeBps, openedByUserId: t.openedByUserId,
+      openedAt: iso(t.openedAt), billRequestedAt: iso(t.billRequestedAt), paidAt: iso(t.paidAt), canceledAt: iso(t.canceledAt), cancelReason: t.cancelReason,
+      devices: t.devices.map((d) => ({ id: d.id, label: d.label, createdAt: iso(d.createdAt) })),
+    })),
+    orders: orders.map((o) => ({
+      id: o.id, tabId: o.tabId, deviceId: o.deviceId, number: o.number, status: o.status, note: o.note, totalCents: o.totalCents,
+      createdAt: iso(o.createdAt), preparingAt: iso(o.preparingAt), readyAt: iso(o.readyAt), deliveredAt: iso(o.deliveredAt), canceledAt: iso(o.canceledAt), cancelReason: o.cancelReason,
+      items: o.items.map((i) => ({ id: i.id, productId: i.productId, name: i.name, unitPriceCents: i.unitPriceCents, quantity: i.quantity, note: i.note, choices: i.choices })),
+    })),
+    payments: payments.map((x) => ({
+      id: x.id, tabId: x.tabId, method: x.method, status: x.status, amountCents: x.amountCents, externalId: x.externalId, note: x.note,
+      createdByUserId: x.createdByUserId, createdAt: iso(x.createdAt), approvedAt: iso(x.approvedAt),
+    })),
+    // Conta de pagamento: SÓ o que não é segredo. Token e assinatura NÃO saem (nem criptografados: a chave do servidor novo é outra).
+    // Quem muda de servidor reconecta o Mercado Pago em Ajustes.
+    paymentAccount: payAccount ? { provider: payAccount.provider, terminalId: payAccount.terminalId, tokenHint: payAccount.tokenHint, connectedAt: iso(payAccount.createdAt) } : null,
+    waiterCalls: calls.map((c) => ({ id: c.id, tableId: c.tableId, createdAt: iso(c.createdAt), resolvedAt: iso(c.resolvedAt), resolvedByUserId: c.resolvedByUserId })),
+    reviews: reviews.map((r) => ({ id: r.id, tabId: r.tabId, rating: r.rating, comment: r.comment, createdAt: iso(r.createdAt) })),
   }
 }

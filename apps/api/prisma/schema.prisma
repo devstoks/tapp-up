@@ -219,6 +219,7 @@ model CompanyUser {
   updatedAt          DateTime    @updatedAt
 
   @@unique([companyId, email])
+  @@unique([id, companyId])
   @@map("company_users")
 }
 
@@ -250,8 +251,9 @@ model Product {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
-  category Category     @relation(fields: [categoryId, companyId], references: [id, companyId], onDelete: Restrict)
-  files    StoredFile[]
+  category     Category      @relation(fields: [categoryId, companyId], references: [id, companyId], onDelete: Restrict)
+  files        StoredFile[]
+  optionGroups OptionGroup[]
 
   @@unique([id, companyId])
   @@index([companyId, active])
@@ -285,8 +287,244 @@ model CafeTable {
   nfcCode   String // aleatório: vai na tag NFC
   createdAt DateTime @default(now())
 
+  tabs  Tab[]
+  calls WaiterCall[]
+
   @@unique([companyId, number])
   @@unique([companyId, qrCode])
   @@unique([companyId, nfcCode])
+  @@unique([id, companyId])
   @@map("cafe_tables")
+}
+
+// ───────────────────────── Dia 3: opções, comanda, pedidos, pagamentos ─────────────────────────
+
+enum TabStatus {
+  OPEN // aberta: o cliente pode pedir
+  BILL_REQUESTED // "encerrar comanda": novos pedidos bloqueados; reler o QR reabre
+  PAYING // atendente está cobrando
+  PAID // paga: a sessão da mesa terminou
+  CANCELED
+}
+
+enum OrderStatus {
+  RECEIVED // acabou de chegar
+  PREPARING
+  READY
+  DELIVERED
+  CANCELED
+}
+
+enum PaymentMethod {
+  CASH
+  PIX
+  CARD // maquininha do próprio restaurante, registrada pelo atendente
+  MP_POINT // Mercado Pago Point (confirmado por webhook)
+  OTHER
+}
+
+enum PaymentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELED
+}
+
+/// Ajustes da empresa. Uma linha por empresa; sem linha, valem os padrões (taxa de 10%, cliente abre a própria comanda).
+model CompanySettings {
+  id               String   @id @default(uuid()) @db.Uuid
+  companyId        String   @unique @db.Uuid
+  serviceFeeBps    Int      @default(1000)
+  staffOpensTables Boolean  @default(false)
+  wifiName         String?
+  wifiPassword     String?
+  updatedAt        DateTime @updatedAt
+
+  @@map("company_settings")
+}
+
+model OptionGroup {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @db.Uuid
+  productId String   @db.Uuid
+  name      String
+  minSelect Int      @default(0)
+  maxSelect Int      @default(1)
+  position  Int      @default(0)
+  createdAt DateTime @default(now())
+
+  product Product        @relation(fields: [productId, companyId], references: [id, companyId], onDelete: Cascade)
+  choices OptionChoice[]
+
+  @@unique([id, companyId])
+  @@index([productId])
+  @@map("option_groups")
+}
+
+model OptionChoice {
+  id              String   @id @default(uuid()) @db.Uuid
+  companyId       String   @db.Uuid
+  groupId         String   @db.Uuid
+  name            String
+  priceDeltaCents Int      @default(0)
+  active          Boolean  @default(true)
+  position        Int      @default(0)
+  createdAt       DateTime @default(now())
+
+  group OptionGroup @relation(fields: [groupId, companyId], references: [id, companyId], onDelete: Cascade)
+
+  @@index([groupId])
+  @@map("option_choices")
+}
+
+/// Comanda. Sessão de mesa e comanda são 1 para 1; "sessão encerrada" = PAID ou CANCELED. Nada é apagado.
+model Tab {
+  id              String    @id @default(uuid()) @db.Uuid
+  companyId       String    @db.Uuid
+  tableId         String    @db.Uuid
+  status          TabStatus @default(OPEN)
+  partySize       Int?
+  serviceFeeBps   Int
+  openedByUserId  String?   @db.Uuid
+  openedAt        DateTime  @default(now())
+  billRequestedAt DateTime?
+  paidAt          DateTime?
+  canceledAt      DateTime?
+  cancelReason    String?
+
+  table    CafeTable   @relation(fields: [tableId, companyId], references: [id, companyId], onDelete: Restrict)
+  orders   Order[]
+  payments Payment[]
+  devices  TabDevice[]
+
+  @@unique([id, companyId])
+  @@index([companyId, status])
+  @@index([companyId, openedAt])
+  @@map("tabs")
+}
+
+model TabDevice {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @db.Uuid
+  tabId     String   @db.Uuid
+  tokenHash String
+  label     String
+  createdAt DateTime @default(now())
+
+  tab    Tab     @relation(fields: [tabId, companyId], references: [id, companyId], onDelete: Restrict)
+  orders Order[]
+
+  @@unique([id, companyId])
+  @@unique([companyId, tabId, tokenHash])
+  @@map("tab_devices")
+}
+
+model Order {
+  id             String      @id @default(uuid()) @db.Uuid
+  companyId      String      @db.Uuid
+  tabId          String      @db.Uuid
+  deviceId       String?     @db.Uuid
+  number         Int
+  status         OrderStatus @default(RECEIVED)
+  note           String?
+  totalCents     Int
+  idempotencyKey String
+  createdAt      DateTime    @default(now())
+  preparingAt    DateTime?
+  readyAt        DateTime?
+  deliveredAt    DateTime?
+  canceledAt     DateTime?
+  cancelReason   String?
+
+  tab    Tab        @relation(fields: [tabId, companyId], references: [id, companyId], onDelete: Restrict)
+  device TabDevice? @relation(fields: [deviceId, companyId], references: [id, companyId], onDelete: Restrict)
+  items  OrderItem[]
+
+  @@unique([id, companyId])
+  @@unique([companyId, number])
+  @@unique([companyId, idempotencyKey])
+  @@index([companyId, status, createdAt])
+  @@index([tabId])
+  @@map("orders")
+}
+
+model OrderItem {
+  id             String  @id @default(uuid()) @db.Uuid
+  companyId      String  @db.Uuid
+  orderId        String  @db.Uuid
+  productId      String? @db.Uuid // sem chave estrangeira: apagar o produto não mexe no histórico
+  name           String
+  unitPriceCents Int
+  quantity       Int
+  note           String?
+  choices        Json    @default("[]")
+
+  order Order @relation(fields: [orderId, companyId], references: [id, companyId], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([companyId, productId])
+  @@map("order_items")
+}
+
+model Payment {
+  id              String        @id @default(uuid()) @db.Uuid
+  companyId       String        @db.Uuid
+  tabId           String        @db.Uuid
+  method          PaymentMethod
+  status          PaymentStatus @default(PENDING)
+  amountCents     Int
+  externalId      String?
+  idempotencyKey  String
+  note            String?
+  createdByUserId String?       @db.Uuid
+  createdAt       DateTime      @default(now())
+  approvedAt      DateTime?
+
+  tab Tab @relation(fields: [tabId, companyId], references: [id, companyId], onDelete: Restrict)
+
+  @@unique([companyId, idempotencyKey])
+  @@index([tabId])
+  @@map("payments")
+}
+
+model WaiterCall {
+  id               String    @id @default(uuid()) @db.Uuid
+  companyId        String    @db.Uuid
+  tableId          String    @db.Uuid
+  createdAt        DateTime  @default(now())
+  resolvedAt       DateTime?
+  resolvedByUserId String?   @db.Uuid
+
+  table CafeTable @relation(fields: [tableId, companyId], references: [id, companyId], onDelete: Restrict)
+
+  @@index([companyId, createdAt])
+  @@map("waiter_calls")
+}
+
+model Review {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @db.Uuid
+  tabId     String   @db.Uuid
+  rating    Int
+  comment   String?
+  createdAt DateTime @default(now())
+
+  @@unique([companyId, tabId])
+  @@index([companyId, createdAt])
+  @@map("reviews")
+}
+
+/// Conta do Mercado Pago do restaurante (o dinheiro vai direto para ela). Segredos criptografados (lib/secrets.ts).
+model PaymentAccount {
+  id               String   @id @default(uuid()) @db.Uuid
+  companyId        String   @unique @db.Uuid
+  provider         String   @default("MERCADOPAGO")
+  accessTokenEnc   String
+  webhookSecretEnc String
+  terminalId       String?
+  tokenHint        String
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@map("payment_accounts")
 }

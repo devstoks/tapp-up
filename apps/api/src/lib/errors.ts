@@ -3,7 +3,7 @@ import { ZodError, z, type ZodType } from 'zod'
 
 /** Erro "esperado": a mensagem pode ir para a tela. */
 export class HttpError extends Error {
-  constructor(public status: number, message: string, public code?: string) {
+  constructor(public status: number, message: string, public code?: string, public extra?: Record<string, unknown>) {
     super(message)
   }
 }
@@ -26,7 +26,7 @@ export function uuidParam(v: unknown): string {
 }
 
 export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
-  if (err instanceof HttpError) return res.status(err.status).json({ error: err.message, code: err.code })
+  if (err instanceof HttpError) return res.status(err.status).json({ error: err.message, code: err.code, ...err.extra })
   if (err instanceof ZodError) return res.status(400).json({ error: err.issues[0]?.message ?? 'dados inválidos', code: 'VALIDATION' })
   // JSON quebrado no corpo da requisição
   if (err && typeof err === 'object' && (err as { type?: string }).type === 'entity.parse.failed') {
@@ -39,6 +39,10 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   // Violação de unicidade do Prisma (ex.: handle/e-mail/slug repetido)
   if (err && typeof err === 'object' && (err as { code?: string }).code === 'P2002') {
     return res.status(409).json({ error: 'Já existe um registro com estes dados.', code: 'CONFLICT' })
+  }
+  // Chave estrangeira (ex.: apagar uma mesa que já tem comandas): o histórico não pode ser perdido.
+  if (err && typeof err === 'object' && (err as { code?: string }).code === 'P2003') {
+    return res.status(409).json({ error: 'Este registro tem histórico e não pode ser apagado.', code: 'HAS_HISTORY' })
   }
   console.error('[erro]', err instanceof Error ? err.stack : err)
   res.status(500).json({ error: 'Erro interno. Tente de novo em instantes.' })

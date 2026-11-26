@@ -1,0 +1,50 @@
+/**
+ * Som de "pedido novo" para a cozinha, gerado no próprio aparelho (nenhum arquivo de áudio para baixar).
+ *
+ * Por que há um botão "Som": os navegadores só deixam tocar áudio depois que a pessoa TOCA na tela pelo menos uma vez.
+ * Sem esse gesto, o `AudioContext` fica suspenso e o pedido novo chegaria mudo. Ao ligar o som criamos o contexto
+ * já dentro do clique, e é ele que permite os toques seguintes.
+ */
+const KEY = 'mc_kitchen_sound'
+
+let ctx: AudioContext | null = null
+
+export const soundWanted = (): boolean => {
+  try { return localStorage.getItem(KEY) === '1' } catch { return false }
+}
+export const rememberSound = (on: boolean) => {
+  try { localStorage.setItem(KEY, on ? '1' : '0') } catch { /* navegação privada: vale só até recarregar */ }
+}
+
+/** Chamar DENTRO de um clique. Devolve false se o aparelho não suporta áudio. */
+export async function unlockSound(): Promise<boolean> {
+  try {
+    const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    if (!Ctor) return false
+    ctx ??= new Ctor()
+    if (ctx.state === 'suspended') await ctx.resume()
+    return ctx.state === 'running'
+  } catch {
+    return false
+  }
+}
+
+/** Dois toques curtos ("ding-dong"). `urgent` toca três vezes e mais agudo (chamado de mesa, nota baixa). */
+export function playDing(urgent = false): void {
+  if (!ctx || ctx.state !== 'running') return
+  const c = ctx
+  const notes = urgent ? [988, 988, 1319] : [784, 1047]
+  notes.forEach((freq, i) => {
+    const t = c.currentTime + i * 0.18
+    const osc = c.createOscillator()
+    const gain = c.createGain()
+    osc.type = 'sine'
+    osc.frequency.value = freq
+    gain.gain.setValueAtTime(0.0001, t)
+    gain.gain.exponentialRampToValueAtTime(0.25, t + 0.02)
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.35)
+    osc.connect(gain).connect(c.destination)
+    osc.start(t)
+    osc.stop(t + 0.4)
+  })
+}

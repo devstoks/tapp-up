@@ -103,10 +103,17 @@ export function Switch({ checked, onChange, disabled, label }: { checked: boolea
 // ───────── Janela (modal) ─────────
 export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
+  // O pai costuma passar `onClose={() => setX(null)}`, uma função NOVA a cada renderização. Se o efeito dependesse dela, a cada
+  // letra digitada ele "desmontaria e remontaria": devolvia o foco ao botão que abriu o modal e depois o jogava no X.
+  // Guardamos a função mais recente numa ref e deixamos o efeito rodar UMA vez, quando o modal abre.
+  const onCloseRef = useRef(onClose)
+  useEffect(() => { onCloseRef.current = onClose })
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null
-    ref.current?.querySelector<HTMLElement>('input,select,textarea,button')?.focus()
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    // Foco inicial: o primeiro campo de digitar. Sem campo (só confirmação), o próprio modal, para o teclado já estar dentro dele.
+    const dialog = ref.current
+    ;(dialog?.querySelector<HTMLElement>('input:not([type="hidden"]),select,textarea') ?? dialog)?.focus()
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onCloseRef.current()
     window.addEventListener('keydown', onKey)
     document.body.style.overflow = 'hidden'
     return () => {
@@ -114,10 +121,10 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
       document.body.style.overflow = ''
       prev?.focus()
     }
-  }, [onClose])
+  }, [])
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 p-0 md:items-center md:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={ref} role="dialog" aria-modal="true" aria-label={title} className={cx('max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl bg-card p-5 shadow-xl md:rounded-3xl', wide ? 'md:max-w-2xl' : 'md:max-w-md')}>
+      <div ref={ref} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className={cx('max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl bg-card p-5 shadow-xl outline-none md:rounded-3xl',wide ? 'md:max-w-2xl' : 'md:max-w-md')}>
         <div className="mb-4 flex items-start justify-between gap-3">
           <h2 className="font-display text-xl font-semibold">{title}</h2>
           <button onClick={onClose} aria-label="Fechar" className="rounded-lg p-1.5 text-muted hover:bg-soft"><X className="size-5" /></button>
@@ -137,8 +144,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<{ id: number; msg: string; kind: ToastKind }[]>([])
   const push = useCallback((msg: string, kind: ToastKind = 'ok') => {
     const id = Date.now() + Math.random()
-    setItems((l) => [...l, { id, msg, kind }])
-    setTimeout(() => setItems((l) => l.filter((t) => t.id !== id)), 4500)
+    // No máximo 2 avisos na tela: os mais antigos saem para não cobrir o conteúdo.
+    setItems((l) => [...l, { id, msg, kind }].slice(-2))
+    // Erro fica mais tempo: a pessoa precisa conseguir ler e agir.
+    setTimeout(() => setItems((l) => l.filter((t) => t.id !== id)), kind === 'ok' ? 2800 : 5500)
   }, [])
   return (
     <ToastCtx.Provider value={push}>

@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react'
+import { Suspense, lazy, useEffect, useState } from 'react'
 import { api, errMsg } from './lib/api'
-import PanelApp from './panel/PanelApp'
 import { Button, ErrorBox, Spinner } from './panel/ui'
 import TenantApp, { type TenantInfo } from './tenant/TenantApp'
+
+// O painel da UPVO só é baixado por quem abre o painel: o cliente na mesa (celular, às vezes com sinal ruim) não paga por ele.
+const PanelApp = lazy(() => import('./panel/PanelApp'))
 
 type Surface = { surface: 'panel' | 'tenant' | 'unknown'; brand: string; tenant?: TenantInfo }
 
@@ -28,7 +30,7 @@ export default function App() {
     )
   }
   if (!s) return <Spinner />
-  if (s.surface === 'panel') return <PanelApp brand={s.brand} />
+  if (s.surface === 'panel') return <Suspense fallback={<Spinner />}><PanelApp brand={s.brand} /></Suspense>
   if (s.surface === 'tenant' && s.tenant) return <TenantApp tenant={s.tenant} />
   return (
     <main className="mx-auto flex min-h-dvh max-w-sm flex-col items-center justify-center px-6 text-center">

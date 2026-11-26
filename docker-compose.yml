@@ -54,6 +54,8 @@ services:
       PANEL_SUBDOMAIN: ${PANEL_SUBDOMAIN:-painel}
       PLATFORM_BRAND: ${PLATFORM_BRAND:-UPVO}
       TRUST_PROXY: "1"
+      # Criptografa o token do Mercado Pago de cada restaurante no banco. Em branco = o Mercado Pago fica indisponível (o resto funciona).
+      SECRETS_KEY: ${SECRETS_KEY:-}
       # Só para servidor SECUNDÁRIO (empresas em outra VPS). No principal, deixe em branco. Veja docs/05-varios-servidores.md.
       NODE_ROLE: ${NODE_ROLE:-main}
       CONTROL_URL: ${CONTROL_URL:-}
