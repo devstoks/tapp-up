@@ -10,7 +10,7 @@ Este documento explica **o que foi feito e, principalmente, por que foi feito as
 
 | Peça | Onde |
 |---|---|
-| Celular da mesa: entrar na mesa, pedir, ver a comanda, **encerrar a comanda**, "Quero pedir mais", **Sino do garçom**, **Wi-Fi na tela**, **Avaliação** | `routes/tenantOrders.ts`, `web/src/tenant/PublicMenu.tsx` e `tenant/customer/*` |
+| Celular da mesa: entrar na mesa, pedir, ver a comanda, **encerrar a comanda**, "Quero pedir mais", **Sino do garçom**, **Wi-Fi na tela**, **Avaliação** | `routes/tenantOrders.ts`, `web/src/tenant/PublicMenu.tsx` e `tenant/customer/*` (**as telas foram refeitas no visual da V1 depois deste dia: ver `08-visual-da-v1-no-v2.md`**) |
 | **Grupos de opções** do produto (tamanho, adicionais…), editor no cadastro do produto | `routes/tenantOptions.ts`, `tenant/admin/OptionsEditor.tsx` |
 | **Cozinha** (quadro Recebido → Preparando → Pronto → Entregue, ao vivo, com som) | `routes/tenantStaff.ts`, `tenant/admin/staff/Kitchen.tsx` |
 | **Comandas**: abrir mesa, anotar pedido pelo atendente, cobrar, registrar pagamento, cobrar na maquininha, desfazer, tirar a taxa, cancelar | `routes/tenantStaff.ts`, `routes/tenantPayments.ts`, `staff/Tabs.tsx`, `TabDetail.tsx`, `PayForms.tsx`, `AddOrder.tsx` |
@@ -89,6 +89,12 @@ O glossário diz que, depois de "Encerrar comanda", **reler o QR** reabre a coma
 **Quanto custa mudar:** pouco. É trocar uma chamada em `useTable.ts` (reler o QR passa a chamar `/reopen` quando a fase é `BILL_REQUESTED`). Me diga se prefere o comportamento do glossário.
 
 **Reabertura pelo atendente** (era uma pergunta em aberto no glossário): **implementada como a proposta**. "Voltar a aceitar pedidos" cancela cobranças **ainda não aprovadas**, **pagamentos já aprovados continuam valendo** e o saldo é recalculado. A comanda só volta a ficar "paga" quando tudo estiver coberto de novo. D3 vale sem exceção.
+
+### Acréscimos da comanda em 28/11 (detalhes em `docs/08`)
+
+- **Pedido “para quem”:** `order_items.dinerName` (opcional, 1 a 40 caracteres). Aparece na cozinha, no detalhe da comanda e na exportação.
+- **Forma de pagamento pedida:** `Tab.billMethod` (`PIX`, `DEBIT`, `CREDIT`, `CASH`) e `Tab.billScope` (`TABLE`, `INDIVIDUAL`) são preenchidos por `POST /tab/bill` (corpo opcional) e apagados ao reabrir. É só um aviso para o atendente: **nenhum pagamento é criado**.
+- **Pedido recusado por falta de estoque:** 409 `OUT_OF_STOCK` (só empresas com Estoque; ver `docs/11`).
 
 ## 3. Dinheiro: centavos, taxa e "o preço quem manda é o servidor"
 

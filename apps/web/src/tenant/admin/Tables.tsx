@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { api, errMsg } from '../../lib/api'
 import { useLoad } from '../../lib/hooks'
-import { Button, Card, Empty, ErrorBox, Field, Input, Modal, PageHeader, Spinner, useToast } from '../../panel/ui'
+import { Button, Card, Empty, ErrorBox, Field, Input, Modal, PageHeader, Spinner, useToast, CancelButton } from '../../panel/ui'
 import type { CafeTable, TenantInfo } from '../types'
 import QrImage from './QrImage'
 
@@ -48,7 +48,7 @@ function AddTables({ onClose, onDone }: { onClose: () => void; onDone: () => voi
           <Field label="Número ou nome da mesa" hint='Ex.: 12 ou "Varanda 1" (até 12 caracteres).'>{(id) => <Input id={id} value={one} onChange={(e) => setOne(e.target.value)} maxLength={12} required autoFocus />}</Field>
         )}
         {error && <ErrorBox message={error} />}
-        <div className="flex justify-end gap-2"><Button type="button" onClick={onClose}>Cancelar</Button><Button type="submit" variant="primary" loading={busy}>Criar</Button></div>
+        <div className="flex justify-end gap-2"><CancelButton /><Button type="submit" variant="primary" loading={busy}>Criar</Button></div>
       </form>
     </Modal>
   )

@@ -26,6 +26,10 @@ import { tenantOptionsRoutes } from './routes/tenantOptions.js'
 import { mercadoPagoWebhookRoutes, tenantPaymentRoutes } from './routes/tenantPayments.js'
 import { tenantPublicRoutes } from './routes/tenantPublic.js'
 import { tenantReviewRoutes } from './routes/tenantReviews.js'
+import { tenantReportRoutes } from './routes/tenantReports.js'
+import { tenantCashRoutes } from './routes/tenantCash.js'
+import { tenantLoyaltyRoutes } from './routes/tenantLoyalty.js'
+import { tenantStockRoutes } from './routes/tenantStock.js'
 import { tenantSettingsRoutes } from './routes/tenantSettings.js'
 import { tenantStaffRoutes } from './routes/tenantStaff.js'
 import { FEATURE_CATALOG, PERMISSIONS, ROLE_PRESETS, resolveHost } from './shared/catalog.js'
@@ -123,6 +127,10 @@ export function createApp(db: Db, cfg: Config, deps: Deps = {}) {
   admin.use(tenantSettingsRoutes(ctx))
   admin.use(tenantStaffRoutes(ctx))
   admin.use(tenantReviewRoutes(ctx))
+  admin.use(tenantReportRoutes(ctx))
+  admin.use(tenantCashRoutes(ctx))
+  admin.use(tenantStockRoutes(ctx))
+  admin.use(tenantLoyaltyRoutes(ctx))
   admin.use(tenantPaymentRoutes(ctx, deps))
   admin.use(tenantAdminRoutes(ctx))
   tenantApi.use('/admin', admin)

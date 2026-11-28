@@ -54,7 +54,7 @@ export async function buildCompanyExport(tx: Tx, companyId: string, opts: Export
       storageQuotaMb: c.storageQuotaMb, notes: c.notes, createdAt: iso(c.createdAt), updatedAt: iso(c.updatedAt),
     },
     tenantData: tenant
-      ? { included: true, server: c.server.slug, note: 'As fotos (arquivos) NÃO estão neste JSON: ficam na pasta de uploads do servidor, em <pasta>/<id da empresa>/. Copie a pasta junto. As senhas das contas também não saem: gere um novo link de acesso do dono.' }
+      ? { included: true, server: c.server.slug, note: 'As fotos e a marca da loja (logo e banner; arquivos com kind BRAND_*, sem produto) NÃO estão neste JSON: ficam na pasta de uploads do servidor, em <pasta>/<id da empresa>/. Copie a pasta junto. As senhas das contas também não saem: gere um novo link de acesso do dono.' }
       : { included: false, server: c.server.slug, note: `Os dados do restaurante moram no servidor "${c.server.slug}" e não estão neste arquivo. Exporte-os pelo próprio servidor.` },
     ...(tenant ?? {}),
     features: c.features.map((f) => ({ key: f.featureKey, enabled: f.enabled, priceCents: opts.includeBilling ? f.priceCents : null })),
@@ -72,7 +72,7 @@ export async function buildCompanyExport(tx: Tx, companyId: string, opts: Export
 
 /** Tudo que o restaurante cadastrou. NUNCA inclui senha (nem hash). */
 async function buildTenantData(tx: Tx, companyId: string) {
-  const [users, categories, products, files, tables, settings, groups, tabs, orders, payments, calls, reviews, payAccount] = await Promise.all([
+  const [users, categories, products, files, tables, settings, groups, tabs, orders, payments, calls, reviews, payAccount, cashClosings, stockItems, recipeLines, stockMovements, loyaltyProgram, loyaltyCustomers, loyaltyLedger, tabMemberCards] = await Promise.all([
     tx.companyUser.findMany({ where: { companyId }, orderBy: { createdAt: 'asc' } }),
     tx.category.findMany({ where: { companyId }, orderBy: { name: 'asc' } }),
     tx.product.findMany({ where: { companyId }, orderBy: { createdAt: 'asc' } }),
@@ -81,12 +81,20 @@ async function buildTenantData(tx: Tx, companyId: string) {
     tx.companySettings.findUnique({ where: { companyId } }),
     tx.optionGroup.findMany({ where: { companyId }, orderBy: [{ productId: 'asc' }, { position: 'asc' }], include: { choices: { orderBy: { position: 'asc' } } } }),
     // Dispositivos: só id e apelido. O hash do cookie NÃO sai (e nem faz falta: é uma credencial).
-    tx.tab.findMany({ where: { companyId }, orderBy: { openedAt: 'asc' }, include: { devices: { orderBy: { createdAt: 'asc' }, select: { id: true, label: true, createdAt: true } } } }),
+    tx.tab.findMany({ where: { companyId }, orderBy: { openedAt: 'asc' }, include: { devices: { orderBy: { createdAt: 'asc' }, select: { id: true, label: true, name: true, createdAt: true } } } }),
     tx.order.findMany({ where: { companyId }, orderBy: { number: 'asc' }, include: { items: { orderBy: { id: 'asc' } } } }),
     tx.payment.findMany({ where: { companyId }, orderBy: { createdAt: 'asc' } }),
     tx.waiterCall.findMany({ where: { companyId }, orderBy: { createdAt: 'asc' } }),
     tx.review.findMany({ where: { companyId }, orderBy: { createdAt: 'asc' } }),
     tx.paymentAccount.findUnique({ where: { companyId } }),
+    tx.cashClosing.findMany({ where: { companyId }, orderBy: { closedAt: 'asc' } }),
+    tx.stockItem.findMany({ where: { companyId }, orderBy: { name: 'asc' } }),
+    tx.recipeLine.findMany({ where: { companyId }, orderBy: [{ productId: 'asc' }, { itemId: 'asc' }] }),
+    tx.stockMovement.findMany({ where: { companyId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }),
+    tx.loyaltyProgram.findUnique({ where: { companyId } }),
+    tx.loyaltyCustomer.findMany({ where: { companyId }, orderBy: { createdAt: 'asc' } }),
+    tx.loyaltyLedger.findMany({ where: { companyId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }),
+    tx.tabMemberCard.findMany({ where: { companyId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }),
   ])
   return {
     companyUsers: users.map((u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, active: u.active, lastLoginAt: iso(u.lastLoginAt), createdAt: iso(u.createdAt) })),
@@ -95,22 +103,22 @@ async function buildTenantData(tx: Tx, companyId: string) {
       id: p.id, categoryId: p.categoryId, name: p.name, description: p.description, priceCents: p.priceCents, active: p.active,
       prepMinMinutes: p.prepMinMinutes, prepMaxMinutes: p.prepMaxMinutes, servesMin: p.servesMin, servesMax: p.servesMax, createdAt: iso(p.createdAt),
     })),
-    files: files.map((f) => ({ id: f.id, kind: f.kind, fileName: f.fileName, mime: f.mime, bytes: f.bytes, productId: f.productId, position: f.position, createdAt: iso(f.createdAt) })),
+    files: files.map((f) => ({ id: f.id, kind: f.kind, fileName: f.fileName, mime: f.mime, bytes: f.bytes, productId: f.productId, choiceId: f.choiceId, position: f.position, createdAt: iso(f.createdAt) })),
     tables: tables.map((t) => ({ id: t.id, number: t.number, qrCode: t.qrCode, nfcCode: t.nfcCode, createdAt: iso(t.createdAt) })),
-    settings: settings ? { serviceFeeBps: settings.serviceFeeBps, staffOpensTables: settings.staffOpensTables, wifiName: settings.wifiName, wifiPassword: settings.wifiPassword } : null,
+    settings: settings ? { serviceFeeBps: settings.serviceFeeBps, staffOpensTables: settings.staffOpensTables, wifiName: settings.wifiName, wifiPassword: settings.wifiPassword, googleReviewUrl: settings.googleReviewUrl } : null,
     optionGroups: groups.map((g) => ({
       id: g.id, productId: g.productId, name: g.name, minSelect: g.minSelect, maxSelect: g.maxSelect, position: g.position,
       choices: g.choices.map((c) => ({ id: c.id, name: c.name, priceDeltaCents: c.priceDeltaCents, active: c.active, position: c.position })),
     })),
     tabs: tabs.map((t) => ({
-      id: t.id, tableId: t.tableId, status: t.status, partySize: t.partySize, serviceFeeBps: t.serviceFeeBps, openedByUserId: t.openedByUserId,
-      openedAt: iso(t.openedAt), billRequestedAt: iso(t.billRequestedAt), paidAt: iso(t.paidAt), canceledAt: iso(t.canceledAt), cancelReason: t.cancelReason,
-      devices: t.devices.map((d) => ({ id: d.id, label: d.label, createdAt: iso(d.createdAt) })),
+      id: t.id, tableId: t.tableId, customerId: t.customerId, status: t.status, partySize: t.partySize, serviceFeeBps: t.serviceFeeBps, openedByUserId: t.openedByUserId,
+      openedAt: iso(t.openedAt), billRequestedAt: iso(t.billRequestedAt), billMethod: t.billMethod, billScope: t.billScope, paidAt: iso(t.paidAt), canceledAt: iso(t.canceledAt), cancelReason: t.cancelReason,
+      devices: t.devices.map((d) => ({ id: d.id, label: d.label, name: d.name, createdAt: iso(d.createdAt) })),
     })),
     orders: orders.map((o) => ({
       id: o.id, tabId: o.tabId, deviceId: o.deviceId, number: o.number, status: o.status, note: o.note, totalCents: o.totalCents,
       createdAt: iso(o.createdAt), preparingAt: iso(o.preparingAt), readyAt: iso(o.readyAt), deliveredAt: iso(o.deliveredAt), canceledAt: iso(o.canceledAt), cancelReason: o.cancelReason,
-      items: o.items.map((i) => ({ id: i.id, productId: i.productId, name: i.name, unitPriceCents: i.unitPriceCents, quantity: i.quantity, note: i.note, choices: i.choices })),
+      items: o.items.map((i) => ({ id: i.id, productId: i.productId, name: i.name, unitPriceCents: i.unitPriceCents, quantity: i.quantity, note: i.note, dinerName: i.dinerName, choices: i.choices })),
     })),
     payments: payments.map((x) => ({
       id: x.id, tabId: x.tabId, method: x.method, status: x.status, amountCents: x.amountCents, externalId: x.externalId, note: x.note,
@@ -121,5 +129,31 @@ async function buildTenantData(tx: Tx, companyId: string) {
     paymentAccount: payAccount ? { provider: payAccount.provider, terminalId: payAccount.terminalId, tokenHint: payAccount.tokenHint, connectedAt: iso(payAccount.createdAt) } : null,
     waiterCalls: calls.map((c) => ({ id: c.id, tableId: c.tableId, createdAt: iso(c.createdAt), resolvedAt: iso(c.resolvedAt), resolvedByUserId: c.resolvedByUserId })),
     reviews: reviews.map((r) => ({ id: r.id, tabId: r.tabId, rating: r.rating, comment: r.comment, createdAt: iso(r.createdAt) })),
+    cashClosings: cashClosings.map((c) => ({
+      id: c.id, closedAt: iso(c.closedAt), periodStart: iso(c.periodStart), closedByUserId: c.closedByUserId, closedByName: c.closedByName,
+      expected: c.expected, counted: c.counted, differences: c.differences,
+      expectedTotalCents: c.expectedTotalCents, countedTotalCents: c.countedTotalCents, differenceCents: c.differenceCents, note: c.note,
+    })),
+    // Estoque: o saldo NÃO é exportado porque não existe guardado; ele é a soma do livro (stockMovements) de cada insumo.
+    stockItems: stockItems.map((i) => ({ id: i.id, name: i.name, unit: i.unit, minQty: i.minQty, active: i.active, createdAt: iso(i.createdAt) })),
+    recipeLines: recipeLines.map((l) => ({ id: l.id, productId: l.productId, itemId: l.itemId, qty: l.qty })),
+    stockMovements: stockMovements.map((m) => ({
+      id: m.id, itemId: m.itemId, kind: m.kind, qty: m.qty, orderId: m.orderId, note: m.note,
+      createdByUserId: m.createdByUserId, createdByName: m.createdByName, createdAt: iso(m.createdAt),
+    })),
+    // Fidelidade: o saldo NÃO é exportado (é a soma do livro). O crachá do celular (tokenHash) e a janela de liberação NÃO saem: são credenciais.
+    // Cliente apagado (LGPD) sai sem nome e sem telefone, como está no banco.
+    loyaltyProgram: loyaltyProgram
+      ? { active: loyaltyProgram.active, stampsNeeded: loyaltyProgram.stampsNeeded, rewardLabel: loyaltyProgram.rewardLabel, rewardCents: loyaltyProgram.rewardCents, minPurchaseCents: loyaltyProgram.minPurchaseCents }
+      : null,
+    loyaltyCustomers: loyaltyCustomers.map((c) => ({
+      id: c.id, name: c.name, phone: c.phone, consentAt: iso(c.consentAt), consentVersion: c.consentVersion, createdAt: iso(c.createdAt), anonymizedAt: iso(c.anonymizedAt),
+    })),
+    loyaltyLedger: loyaltyLedger.map((l) => ({
+      id: l.id, customerId: l.customerId, kind: l.kind, qty: l.qty, tabId: l.tabId, paymentId: l.paymentId, note: l.note,
+      createdByUserId: l.createdByUserId, createdByName: l.createdByName, createdAt: iso(l.createdAt),
+    })),
+    // Cartão de fidelidade de cada pessoa da comanda (quem é quem na mesa). A pessoa em si não é uma tabela: vem dos nomes dos celulares e dos itens.
+    tabMemberCards: tabMemberCards.map((m) => ({ id: m.id, tabId: m.tabId, memberKey: m.memberKey, memberName: m.memberName, customerId: m.customerId, createdByName: m.createdByName, createdAt: iso(m.createdAt) })),
   }
 }

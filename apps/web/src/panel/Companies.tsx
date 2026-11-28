@@ -8,7 +8,7 @@ import type { CompanyRow, CompanyStatus, ServerRow } from '../lib/types'
 import { useAuth } from './auth'
 import { PaymentBadge, STATUS_LABEL, StatusBadge } from './badges'
 import { StorageBar } from './StorageBar'
-import { Badge, Button, Empty, ErrorBox, Field, Input, Modal, PageHeader, Select, Spinner, cx } from './ui'
+import { Badge, Button, Empty, ErrorBox, Field, Input, Modal, PageHeader, Select, Spinner, cx, CancelButton } from './ui'
 
 const FILTERS: { value: CompanyStatus | ''; label: string }[] = [{ value: '', label: 'Todas' }, ...(['ACTIVE', 'ONBOARDING', 'SUSPENDED', 'CANCELED'] as const).map((s) => ({ value: s, label: STATUS_LABEL[s] }))]
 
@@ -78,7 +78,7 @@ function NewCompany({ onClose }: { onClose: () => void }) {
         )}
         {error && <ErrorBox message={error} />}
         <div className="flex justify-end gap-2 pt-1">
-          <Button type="button" onClick={onClose}>Cancelar</Button>
+          <CancelButton />
           <Button type="submit" variant="primary" loading={busy}>Criar empresa</Button>
         </div>
       </form>

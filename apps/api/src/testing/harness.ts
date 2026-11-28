@@ -15,6 +15,7 @@ import { createPrisma, type Db } from '../db.js'
 import type { Config } from '../env.js'
 import { hashPassword } from '../lib/passwords.js'
 import { DEVICE_COOKIE } from '../lib/tabs.js'
+import { CUSTOMER_COOKIE } from '../lib/loyalty.js'
 import { ROLE_PRESETS } from '../shared/catalog.js'
 import { createTestDatabase } from './testDb.js'
 
@@ -123,18 +124,30 @@ export async function createHarness(adminUrl: string, deps: Deps = {}) {
   /** Um "celular" do cliente: guarda o cookie do aparelho e fala com a mesa pelo código do QR. */
   const phone = (co: Co, code: string) => {
     let cookie: string | undefined
+    let custCookie: string | undefined // o "crachá do cartão de fidelidade" (outro cookie, só existe depois de criar o cartão)
     const go = async (method: string, path: string, body?: unknown, extra: Record<string, string> = {}) => {
-      const r = await t(co.slug, method, `/api/tenant/table/${code}${path}`, { cookie, body, headers: extra })
+      const jar = [cookie, custCookie].filter(Boolean).join('; ')
+      const r = await t(co.slug, method, `/api/tenant/table/${code}${path}`, { cookie: jar || undefined, body, headers: extra })
       const c = r.cookies.find((x) => x.startsWith(`${DEVICE_COOKIE}=`))
       if (c) cookie = c
+      const cc = r.cookies.find((x) => x.startsWith(`${CUSTOMER_COOKIE}=`))
+      if (cc) custCookie = cc
+      // cookie apagado pelo servidor (Max-Age=0 / Expires no passado): o navegador deixaria de enviá-lo
+      if ((r.headers['set-cookie'] ?? []).some((x) => x.startsWith(`${CUSTOMER_COOKIE}=;`))) custCookie = undefined
       return r
     }
     return {
       get cookie() { return cookie },
       set cookie(v: string | undefined) { cookie = v },
-      enter: () => go('POST', '/enter'),
+      get custCookie() { return custCookie },
+      set custCookie(v: string | undefined) { custCookie = v },
+      loyaltyJoin: (body: Record<string, unknown>) => go('POST', '/loyalty/join', body),
+      loyaltyUse: () => go('POST', '/loyalty/use'),
+      loyaltyForget: () => go('DELETE', '/loyalty/me'),
+      enter: (body?: Record<string, unknown>) => go('POST', '/enter', body),
+      profile: (name: unknown) => go('POST', '/profile', { name }),
       tab: (etag?: string) => go('GET', '/tab', undefined, etag ? { 'if-none-match': etag } : {}),
-      bill: () => go('POST', '/bill'),
+      bill: (body?: Record<string, unknown>) => go('POST', '/bill', body),
       reopen: () => go('POST', '/reopen'),
       order: (b: Record<string, unknown>) => go('POST', '/orders', { idempotencyKey: randomUUID(), ...b }),
     }

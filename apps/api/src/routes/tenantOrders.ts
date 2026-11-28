@@ -17,11 +17,13 @@ import { z } from 'zod'
 import type { Db } from '../db.js'
 import { HttpError, parse } from '../lib/errors.js'
 import { FailLimiter } from '../lib/limiter.js'
+import { productsLeft } from '../lib/stock.js'
+import { CUSTOMER_COOKIE, anonymizeCustomer, hashCustomerToken, joinCustomer, loyaltyBlockForCustomer, loadProgram, phoneSchema, useMyCard, validCustomerToken } from '../lib/loyalty.js'
 import { itemsSchema, orderNoteSchema, placeOrder } from '../lib/placeOrder.js'
 import { lockCompany } from '../lib/storageUsage.js'
 import {
   ACTIVE_TAB_STATUSES, DEVICE_COOKIE, MAX_DEVICES_PER_TAB, THANKS_WINDOW_MS,
-  hashDeviceToken, loadSettings, loadTabView, newDeviceToken, validDeviceToken,
+  customerNameSchema, hashDeviceToken, loadSettings, loadTabView, newDeviceToken, validDeviceToken,
 } from '../lib/tabs.js'
 import { requireFeature } from '../lib/tenant.js'
 import type { Ctx } from '../app.js'
@@ -32,9 +34,18 @@ const orderBody = z.object({
   idempotencyKey: z.string().uuid('Chave do pedido inválida. Atualize a página.'),
   tabId: z.string().uuid().nullable().optional(),
   partySize: z.number().int('Informe quantas pessoas.').min(1, 'Informe quantas pessoas (de 1 a 50).').max(50, 'Informe quantas pessoas (de 1 a 50).').optional(),
+  /** Nome que o cliente digitou ao sentar (a tela guarda no celular e manda junto do 1º pedido). */
+  name: customerNameSchema.optional(),
   expectedTotalCents: z.number().int().min(0).optional(),
   note: orderNoteSchema,
   items: itemsSchema,
+})
+
+const enterBody = z.object({ name: customerNameSchema.optional() })
+/** "Como você quer pagar?": tudo opcional (quem não escolhe deixa para o atendente). */
+const billChoiceSchema = z.object({
+  method: z.enum(['PIX', 'DEBIT', 'CREDIT', 'CASH'], { message: 'Forma de pagamento inválida.' }).optional(),
+  scope: z.enum(['TABLE', 'INDIVIDUAL'], { message: 'Informe se a conta é da mesa toda ou individual.' }).optional(),
 })
 
 /** Texto livre vindo do cliente: sem o caractere nulo (o Postgres recusa e viraria erro 500) e sem espaços nas pontas. */
@@ -51,6 +62,7 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
   // Todos os clientes do café saem pelo MESMO IP (o Wi-Fi do estabelecimento), então este limite é só contra inundação.
   const enterHits = new FailLimiter(600, 10 * 60e3)
   const orderHits = new FailLimiter(12, 5 * 60e3) // por aparelho
+  const loyaltyHits = new FailLimiter(200, 10 * 60e3) // criar/ligar cartão, por IP (o Wi-Fi da casa é um IP só, então é só contra inundação)
   const codeMisses = new FailLimiter(40, 10 * 60e3)
   const bellRings = new FailLimiter(6, 10 * 60e3) // chamados NOVOS por mesa (apertar de novo com um chamado aberto não conta)
 
@@ -58,6 +70,11 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
   const readToken = (req: Request): string | null => {
     const v = (req.cookies as Record<string, unknown> | undefined)?.[DEVICE_COOKIE]
     return validDeviceToken(v) ? v : null
+  }
+  const customerCookieOpts = { httpOnly: true, sameSite: 'lax' as const, secure: cfg.isProd, path: '/api/tenant', maxAge: 365 * 24 * 3600e3 }
+  const readCustomerToken = (req: Request): string | null => {
+    const v = (req.cookies as Record<string, unknown> | undefined)?.[CUSTOMER_COOKIE]
+    return validCustomerToken(v) ? v : null
   }
   const requireToken = (req: Request) => {
     const t = readToken(req)
@@ -91,6 +108,7 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
     const tab = o.tabId ? await loadTabView(db, companyId, o.tabId, o.deviceId ?? null) : null
     const joined = o.deviceId != null
     const features = req.tenant!.features
+    const me = o.deviceId ? await db.tabDevice.findFirst({ where: { id: o.deviceId, companyId }, select: { name: true } }) : null
     // Sino do garçom: o celular mostra "Garçom chamado" enquanto houver um chamado aberto nesta mesa.
     const call = features.includes('waiter_bell') ? await db.waiterCall.findFirst({ where: { companyId, tableId: table.id, resolvedAt: null }, select: { createdAt: true } }) : undefined
     // Avaliação: só depois de paga, uma vez por comanda.
@@ -99,16 +117,26 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
       const done = joined && o.tabId && o.phase === 'PAID' ? await db.review.findUnique({ where: { companyId_tabId: { companyId, tabId: o.tabId } }, select: { id: true } }) : null
       review = { canReview: joined && o.phase === 'PAID' && !done, reviewed: !!done }
     }
+    // Produtos que acabaram (ou cujo último já está reservado pela fila): o celular troca "Adicionar" por "Esgotado" ao vivo.
+    const soldOut = features.includes('stock') ? [...(await productsLeft(db, companyId))].filter(([, n]) => n <= 0).map(([id]) => id) : []
     return {
       table: { number: table.number },
       phase: o.phase,
+      soldOut,
       canOrder: o.phase === 'FREE' || o.phase === 'OPEN',
       askPartySize: o.phase === 'FREE',
       serviceFeeBps: tab?.serviceFeeBps ?? settings.serviceFeeBps,
       tab,
+      me: me ? { name: me.name } : null,
+      googleReviewUrl: features.includes('reviews') ? settings.googleReviewUrl : null,
       wifi: joined && features.includes('wifi') && settings.wifiName ? { name: settings.wifiName, password: settings.wifiPassword } : null,
       bell: call === undefined ? null : { open: !!call, since: call?.createdAt ?? null },
       review,
+      // Cartão de fidelidade (recurso "loyalty"): null quando o programa não existe ou está desligado.
+      loyalty: await loyaltyBlockForCustomer(db, companyId, {
+        features, token: readCustomerToken(req), tabId: o.tabId ?? null, joined,
+        canLinkNow: joined && (o.phase === 'OPEN' || o.phase === 'BILL_REQUESTED' || o.phase === 'PAYING' || o.phase === 'PAID'),
+      }),
     }
   }
   const noStore = (res: { setHeader(k: string, v: string): unknown }) => res.setHeader('Cache-Control', 'private, no-cache')
@@ -120,6 +148,7 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
     if (enterHits.blockedFor(ip) > 0) throw new HttpError(429, 'Muitas tentativas. Aguarde alguns minutos.', 'RATE_LIMITED')
     enterHits.fail(ip)
     const table = await tableByCode(req)
+    const { name } = parse(enterBody, req.body ?? {})
     const token = readToken(req) ?? newDeviceToken()
     const hash = hashDeviceToken(token)
 
@@ -134,7 +163,9 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
       if (!dev && active.status !== 'PAYING') {
         const n = await tx.tabDevice.count({ where: { companyId, tabId: active.id } })
         if (n >= MAX_DEVICES_PER_TAB) throw new HttpError(429, 'Esta mesa atingiu o limite de aparelhos. Peça ajuda a um atendente.', 'DEVICE_LIMIT')
-        dev = await tx.tabDevice.create({ data: { companyId, tabId: active.id, tokenHash: hash, label: `Celular ${n + 1}` } })
+        dev = await tx.tabDevice.create({ data: { companyId, tabId: active.id, tokenHash: hash, label: `Celular ${n + 1}`, name: name ?? null } })
+      } else if (dev && name && dev.name !== name) {
+        dev = await tx.tabDevice.update({ where: { id: dev.id }, data: { name } })
       }
       return { phase: active.status as Phase, tabId: dev ? active.id : null, deviceId: dev?.id ?? null }
     })
@@ -142,6 +173,20 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
     res.cookie(DEVICE_COOKIE, token, cookieOpts)
     noStore(res)
     res.json(await statePayload(req, table, out))
+  })
+
+  // ───────────── Trocar o nome ("Quem está pedindo?") ─────────────
+  r.post('/table/:code/profile', async (req, res) => {
+    const companyId = req.tenant!.id
+    const table = await tableByCode(req)
+    const token = requireToken(req)
+    const { name } = parse(z.object({ name: customerNameSchema }), req.body)
+    const active = await activeTab(db, companyId, table.id)
+    const dev = active ? await deviceOn(db, companyId, active.id, token) : null
+    if (!active || !dev) throw new HttpError(409, 'Atualize a página para entrar na comanda.', 'NOT_JOINED')
+    if (dev.name !== name) await db.tabDevice.update({ where: { id: dev.id }, data: { name } })
+    noStore(res)
+    res.json(await statePayload(req, table, { phase: active.status as Phase, tabId: active.id, deviceId: dev.id }))
   })
 
   // ───────────── Consultar a comanda (a página fica perguntando; ETag evita trafegar o que não mudou) ─────────────
@@ -210,6 +255,7 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
         if (active.status === 'PAYING') throw new HttpError(409, 'A cobrança já foi enviada. Chame um atendente para pedir mais.', 'PAYING')
         tabId = active.id
         deviceId = dev.id
+        if (body.name && dev.name !== body.name) await tx.tabDevice.update({ where: { id: dev.id }, data: { name: body.name } })
       } else {
         if (active) throw new HttpError(409, 'Esta mesa já tem uma comanda aberta. Atualize a página para entrar nela.', 'TAB_EXISTS')
         if (settings.staffOpensTables) throw new HttpError(403, 'Aqui a mesa é aberta por um atendente. Chame alguém para começar.', 'STAFF_ONLY')
@@ -222,7 +268,7 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
       // 3. Comanda nova (se for o caso). Se algo abaixo falhar (preço, opção, produto fora do ar), a transação inteira volta e a comanda nem nasce.
       if (newTab) {
         const tab = await tx.tab.create({ data: { companyId, tableId: table.id, serviceFeeBps: settings.serviceFeeBps, partySize: body.partySize! } })
-        const dev = await tx.tabDevice.create({ data: { companyId, tabId: tab.id, tokenHash: hash, label: 'Celular 1' } })
+        const dev = await tx.tabDevice.create({ data: { companyId, tabId: tab.id, tokenHash: hash, label: 'Celular 1', name: body.name ?? null } })
         tabId = tab.id
         deviceId = dev.id
       }
@@ -230,8 +276,8 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
       // 4. Preço no servidor, conferência do total, limite da fila e gravação (lib/placeOrder.ts).
       const order = await placeOrder(tx, {
         companyId, tabId, deviceId, idempotencyKey: body.idempotencyKey, note: body.note, expectedTotalCents: body.expectedTotalCents,
-        items: body.items.map((i) => ({ productId: i.productId, quantity: i.quantity, note: i.note ?? null, choices: i.choices })),
-        capPending: !newTab,
+        items: body.items.map((i) => ({ productId: i.productId, quantity: i.quantity, note: i.note ?? null, choices: i.choices, dinerName: i.dinerName ?? null })),
+        capPending: !newTab, stock: req.tenant!.features.includes('stock'),
       })
       return { order, tabId, replay: false as const, newTab }
     })
@@ -251,6 +297,8 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
     const companyId = req.tenant!.id
     const table = await tableByCode(req)
     const token = requireToken(req)
+    // A tela "Como você quer pagar?" manda a forma e quem paga; sem corpo (versão antiga do app, ou "decidir com o atendente") fica em branco.
+    const choice = parse(billChoiceSchema, req.body ?? {})
 
     const out = await db.$transaction(async (tx) => {
       await lockCompany(tx, companyId)
@@ -261,10 +309,15 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
       if (active.status === 'OPEN') {
         const orders = await tx.order.findMany({ where: { companyId, tabId: active.id }, select: { status: true, totalCents: true } })
         if (!orders.some((o) => o.status !== 'CANCELED')) throw new HttpError(409, 'Não há nada para pagar nesta comanda.', 'NOTHING_TO_PAY')
-        await tx.tab.update({ where: { id_companyId: { id: active.id, companyId } }, data: { status: 'BILL_REQUESTED', billRequestedAt: new Date() } })
+        await tx.tab.update({ where: { id_companyId: { id: active.id, companyId } }, data: { status: 'BILL_REQUESTED', billRequestedAt: new Date(), billMethod: choice.method ?? null, billScope: choice.scope ?? null } })
         return { changed: true, tabId: active.id, deviceId: dev.id }
       }
-      return { changed: false, tabId: active.id, deviceId: dev.id } // já estava pedida: repetir o toque não faz mal
+      // Já estava pedida: repetir o toque não faz mal. Se vier uma forma de pagamento nova (a pessoa mudou de ideia antes da cobrança), vale a nova.
+      if (active.status === 'BILL_REQUESTED' && (choice.method || choice.scope) && (choice.method !== (active.billMethod ?? undefined) || choice.scope !== (active.billScope ?? undefined))) {
+        await tx.tab.update({ where: { id_companyId: { id: active.id, companyId } }, data: { billMethod: choice.method ?? null, billScope: choice.scope ?? null } })
+        return { changed: true, tabId: active.id, deviceId: dev.id }
+      }
+      return { changed: false, tabId: active.id, deviceId: dev.id }
     })
     if (out.changed) events.publish(companyId, { type: 'tab.bill_requested', tabId: out.tabId, tableNumber: table.number })
     noStore(res)
@@ -285,7 +338,7 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
       if (!active || !dev) throw new HttpError(409, 'Sua comanda mudou. Atualize a página.', 'TAB_CHANGED')
       if (active.status === 'PAYING') throw new HttpError(409, 'A cobrança já foi enviada. Chame um atendente para pedir mais.', 'PAYING')
       if (active.status === 'BILL_REQUESTED') {
-        await tx.tab.update({ where: { id_companyId: { id: active.id, companyId } }, data: { status: 'OPEN', billRequestedAt: null } })
+        await tx.tab.update({ where: { id_companyId: { id: active.id, companyId } }, data: { status: 'OPEN', billRequestedAt: null, billMethod: null, billScope: null } })
         return { changed: true, tabId: active.id, deviceId: dev.id }
       }
       return { changed: false, tabId: active.id, deviceId: dev.id }
@@ -344,6 +397,96 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
     events.publish(companyId, { type: 'review.created', reviewId: review.id, tabId: dev.tabId, tableNumber: table.number, rating: review.rating, low: review.rating <= LOW_RATING_MAX })
     noStore(res)
     res.status(201).json({ ok: true })
+  })
+
+  // ───────────── Cartão de fidelidade (recurso "loyalty") ─────────────
+  const consentBody = z.object({
+    name: customerNameSchema,
+    phone: phoneSchema,
+    consent: z.literal(true, { error: 'Marque que você concorda para criar o cartão.' }),
+  })
+
+  /**
+   * O cliente cria o cartão (ou liga a comanda a um cartão que já existe) e a comanda passa a valer carimbo. Só quem está NA comanda
+   * (aparelho dela) pode, enquanto ela aceita (aberta, conta pedida, em pagamento) ou na janela do "obrigado" depois de paga.
+   * Depois de paga, o carimbo entra na hora. Regras de privacidade e de identidade: lib/loyalty.ts.
+   */
+  /** O aparelho deste celular, se ele está numa comanda que ainda aceita cartão (ou na janela do "obrigado" depois de paga). */
+  async function loyaltyDevice(req: Request, table: { id: string }) {
+    const token = requireToken(req)
+    const since = new Date(Date.now() - THANKS_WINDOW_MS)
+    const dev = await db.tabDevice.findFirst({
+      where: {
+        companyId: req.tenant!.id, tokenHash: hashDeviceToken(token),
+        tab: { tableId: table.id, OR: [{ status: { in: [...ACTIVE_TAB_STATUSES] } }, { status: 'PAID', paidAt: { gte: since } }] },
+      },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, name: true, label: true, tabId: true, tab: { select: { status: true } } },
+    })
+    if (!dev) throw new HttpError(409, 'Entre na mesa para criar o cartão.', 'NOT_JOINED')
+    return dev
+  }
+  const loyaltyLimit = (req: Request) => {
+    const ip = req.ip ?? '-'
+    if (loyaltyHits.blockedFor(ip) > 0) throw new HttpError(429, 'Muitas tentativas. Aguarde alguns minutos.', 'RATE_LIMITED')
+    loyaltyHits.fail(ip)
+  }
+
+  r.post('/table/:code/loyalty/join', requireFeature('loyalty'), async (req, res) => {
+    const companyId = req.tenant!.id
+    loyaltyLimit(req)
+    const table = await tableByCode(req)
+    const body = parse(consentBody, req.body)
+    const program = await loadProgram(db, companyId)
+    if (!program || !program.active) throw new HttpError(409, 'O cartão de fidelidade não está disponível agora.', 'PROGRAM_OFF')
+    const dev = await loyaltyDevice(req, table)
+
+    const out = await db.$transaction(async (tx) => {
+      await lockCompany(tx, companyId)
+      return joinCustomer(tx, companyId, { tabId: dev.tabId, name: body.name, phone: body.phone, token: readCustomerToken(req), features: req.tenant!.features, device: dev })
+    })
+    if (out.token) res.cookie(CUSTOMER_COOKIE, out.token, customerCookieOpts)
+    events.publish(companyId, { type: 'loyalty.updated', tabId: dev.tabId })
+    if (out.stamp?.stamped) events.publish(companyId, { type: 'loyalty.stamped', tabId: dev.tabId })
+    noStore(res)
+    // Responde com o estado da mesa já com o cartão (o cookie novo ainda não está no `req`, então passamos o crachá na mão).
+    if (out.token) (req.cookies as Record<string, string>)[CUSTOMER_COOKIE] = out.token
+    res.status(out.created ? 201 : 200).json(await statePayload(req, table, { phase: dev.tab.status as Phase, tabId: dev.tabId, deviceId: dev.id }))
+  })
+
+  /** Quem já tem o cartão neste celular liga a comanda de hoje a ele com um toque (sem digitar o WhatsApp de novo). */
+  r.post('/table/:code/loyalty/use', requireFeature('loyalty'), async (req, res) => {
+    const companyId = req.tenant!.id
+    loyaltyLimit(req)
+    const table = await tableByCode(req)
+    const program = await loadProgram(db, companyId)
+    if (!program || !program.active) throw new HttpError(409, 'O cartão de fidelidade não está disponível agora.', 'PROGRAM_OFF')
+    const dev = await loyaltyDevice(req, table)
+    const out = await db.$transaction(async (tx) => {
+      await lockCompany(tx, companyId)
+      return useMyCard(tx, companyId, { tabId: dev.tabId, token: readCustomerToken(req), features: req.tenant!.features, device: dev })
+    })
+    events.publish(companyId, { type: 'loyalty.updated', tabId: dev.tabId })
+    if (out.stamp?.stamped) events.publish(companyId, { type: 'loyalty.stamped', tabId: dev.tabId })
+    noStore(res)
+    res.json(await statePayload(req, table, { phase: dev.tab.status as Phase, tabId: dev.tabId, deviceId: dev.id }))
+  })
+
+  /** "Apagar meus dados" (LGPD): o cliente que tem o crachá deste celular apaga o próprio cartão. Os carimbos ficam no livro, sem nome nem telefone. */
+  r.delete('/table/:code/loyalty/me', requireFeature('loyalty'), async (req, res) => {
+    const companyId = req.tenant!.id
+    await tableByCode(req)
+    const token = readCustomerToken(req)
+    if (!token) throw new HttpError(409, 'Este celular não tem um cartão.', 'NO_CARD')
+    const done = await db.$transaction(async (tx) => {
+      await lockCompany(tx, companyId)
+      const c = await tx.loyaltyCustomer.findFirst({ where: { companyId, tokenHash: hashCustomerToken(token), anonymizedAt: null }, select: { id: true } })
+      return c ? anonymizeCustomer(tx, companyId, c.id) : false
+    })
+    res.clearCookie(CUSTOMER_COOKIE, { path: '/api/tenant' })
+    if (done) events.publish(companyId, { type: 'loyalty.updated' })
+    noStore(res)
+    res.json({ ok: true, deleted: done })
   })
 
   return r

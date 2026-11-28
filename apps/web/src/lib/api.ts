@@ -28,10 +28,10 @@ export async function api<T = unknown>(path: string, opts: { method?: string; bo
 }
 
 /** Envia um arquivo (a imagem crua, sem multipart) e devolve a resposta JSON. Mesmo tratamento de erro do `api`. */
-export async function apiUpload<T = unknown>(path: string, file: Blob): Promise<T> {
+export async function apiUpload<T = unknown>(path: string, file: Blob, method: 'POST' | 'PUT' = 'POST'): Promise<T> {
   let res: Response
   try {
-    res = await fetch(`/api${path}`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': file.type }, body: file })
+    res = await fetch(`/api${path}`, { method, credentials: 'same-origin', headers: { 'Content-Type': file.type }, body: file })
   } catch {
     throw new ApiError(0, 'Sem conexão com o servidor. Confira a internet e tente de novo.', 'NETWORK')
   }
@@ -47,12 +47,13 @@ export const errMsg = (e: unknown) => (e instanceof Error ? e.message : 'Algo de
 
 /**
  * Baixa um arquivo gerado pela API (ex.: exportação de empresa) e entrega ao navegador como download.
- * Usa POST porque a ação fica registrada no log. Em caso de erro devolve a mesma mensagem amigável da API.
+ * Por padrão usa POST (a exportação de empresa fica registrada no log); planilhas de relatório usam GET.
+ * Em caso de erro devolve a mesma mensagem amigável da API.
  */
-export async function downloadFile(path: string, fallbackName: string): Promise<string> {
+export async function downloadFile(path: string, fallbackName: string, method: 'GET' | 'POST' = 'POST'): Promise<string> {
   let res: Response
   try {
-    res = await fetch(`/api${path}`, { method: 'POST', credentials: 'same-origin' })
+    res = await fetch(`/api${path}`, { method, credentials: 'same-origin' })
   } catch {
     throw new ApiError(0, 'Sem conexão com o servidor. Confira a internet e tente de novo.', 'NETWORK')
   }

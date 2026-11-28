@@ -1,11 +1,13 @@
 /** Formatos que a API devolve para as telas da equipe (cozinha, comandas, Salão, ajustes). */
+import type { BillMethod, BillScope } from '../../customer/types'
+
 export type OrderStatus = 'RECEIVED' | 'PREPARING' | 'READY' | 'DELIVERED' | 'CANCELED'
 export type TabStatus = 'OPEN' | 'BILL_REQUESTED' | 'PAYING' | 'PAID' | 'CANCELED'
-export type PaymentMethod = 'CASH' | 'PIX' | 'CARD' | 'MP_POINT' | 'OTHER'
+export type PaymentMethod = 'CASH' | 'PIX' | 'CARD' | 'MP_POINT' | 'OTHER' | 'REWARD'
 export type PaymentStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELED' | 'REFUNDED'
 
 export type StaffChoice = { group: string; name: string; priceDeltaCents: number }
-export type StaffItem = { id: string; name: string; quantity: number; unitPriceCents: number; note: string | null; choices: StaffChoice[] }
+export type StaffItem = { id: string; name: string; quantity: number; unitPriceCents: number; note: string | null; dinerName?: string | null; choices: StaffChoice[] }
 
 export type StaffOrder = {
   id: string; number: number; status: OrderStatus; note: string | null; totalCents: number; createdAt: string
@@ -15,6 +17,7 @@ export type StaffOrder = {
 
 export type TabRow = {
   id: string; status: TabStatus; tableNumber: string; partySize: number | null; openedAt: string; billRequestedAt: string | null
+  billMethod?: BillMethod | null; billScope?: BillScope | null
   paidAt: string | null; canceledAt: string | null; devices: number; serviceFeeBps: number; orders: number; pendingOrders: number
   subtotalCents: number; serviceFeeCents: number; totalCents: number; paidCents: number; remainingCents: number
 }
@@ -22,17 +25,38 @@ export type TabRow = {
 export type TabPayment = { id: string; method: PaymentMethod; status: PaymentStatus; amountCents: number; note: string | null; createdAt: string; approvedAt: string | null }
 export type TabDetailData = {
   id: string; status: TabStatus; tableNumber: string; partySize: number | null; serviceFeeBps: number; openedAt: string
-  billRequestedAt: string | null; paidAt: string | null; canceledAt?: string | null; cancelReason: string | null; openedBy: string | null
+  billRequestedAt: string | null; billMethod?: BillMethod | null; billScope?: BillScope | null
+  paidAt: string | null; canceledAt?: string | null; cancelReason: string | null; openedBy: string | null
   subtotalCents: number; serviceFeeCents: number; totalCents: number; paidCents: number; remainingCents: number
   orders: { id: string; number: number; status: OrderStatus; totalCents: number; note: string | null; createdAt: string; deviceLabel: string; items: StaffItem[] }[]
   devices: { label: string; createdAt: string }[]
   payments: TabPayment[]
+  /** Fidelidade: vem nulo quando o recurso está desligado ou o dono ainda não criou o programa. */
+  loyalty: LoyaltyTabBlock | null
+  /** As pessoas da mesa: o que cada uma pediu, a parte dela na conta e o cartão de fidelidade (se tiver). */
+  members: TabMember[]
+  /** Cartão ligado à comanda que não é de nenhuma pessoa da lista (ligado pelo celular com outro nome). */
+  looseCard: MemberCardInfo | null
+}
+
+export type MemberItem = {
+  id: string; orderId: string; orderNumber: number; orderStatus: OrderStatus
+  name: string; quantity: number; unitPriceCents: number; totalCents: number
+  choices: StaffChoice[]; note: string | null
+}
+export type MemberCardInfo = { customerId: string; name: string; phone: string | null; stamps: number; canRedeem: boolean; redeemed: boolean }
+export type TabMember = {
+  key: string; name: string; items: MemberItem[]; orderCount: number
+  subtotalCents: number; feeCents: number; totalCents: number
+  card: MemberCardInfo | null
 }
 
 export type WaiterCall = { id: string; tableId: string; tableNumber: string; createdAt: string }
 export type SalonTable = { id: string; number: string; tab: TabRow | null; call: { id: string; since: string } | null }
 
-export type Settings = { serviceFeeBps: number; staffOpensTables: boolean; wifiName: string | null; wifiPassword: string | null }
+export type Settings = { serviceFeeBps: number; staffOpensTables: boolean; wifiName: string | null; wifiPassword: string | null; googleReviewUrl: string | null }
+export type BrandImage = { url: string; bytes: number } | null
+export type Brand = { logo: BrandImage; banner: BrandImage }
 export type MpAccount = {
   available: boolean; connected: boolean; pointReady: boolean
   terminalId?: string | null; tokenHint?: string | null; connectedAt?: string | null; webhookUrl?: string
@@ -45,3 +69,77 @@ export type ReviewsData = {
 }
 
 export type LiveEvent = { id: number; type: string } & Record<string, unknown>
+
+// ───────── Relatórios e Caixa ─────────
+export type ReportSummary = {
+  period: { from: string; to: string; days: number; timezone: string }
+  revenue: {
+    paidTabs: number; subtotalCents: number; serviceFeeCents: number; totalCents: number
+    avgPerTabCents: number | null; avgPerPersonCents: number | null
+    people: number; tabsWithPartySize: number; tabsWithoutPartySize: number
+  }
+  canceled: { orders: number; ordersCents: number; tabs: number }
+  byMethod: { method: PaymentMethod; payments: number; cents: number }[]
+  receivedCents: number
+  /** Prêmios da fidelidade dados no período: desconto, não dinheiro recebido. */
+  rewards: { count: number; cents: number }
+  byDay: { date: string; tabs: number; totalCents: number }[]
+  byHour: { hour: number; orders: number; cents: number }[]
+  topProducts: { productId: string | null; name: string; quantity: number; cents: number }[]
+  reviews: { count: number; average: number | null }
+}
+
+export type CashTotals = Partial<Record<PaymentMethod, number>>
+export type CashCurrent = {
+  blind: boolean
+  shift: {
+    since: string | null; lastClosingId: string | null; firstPaymentAt: string | null; lastPaymentAt: string | null
+    payments: number; openTabs: number; expectedTotalCents?: number
+    methods: { method: PaymentMethod; label: string; payments: number; expectedCents?: number }[]
+  }
+}
+export type CashClosing = {
+  id: string; closedAt: string; periodStart: string | null; closedByName: string
+  expected: CashTotals; counted: CashTotals; differences: CashTotals
+  expectedTotalCents: number; countedTotalCents: number; differenceCents: number; note: string | null
+}
+
+// ───────── Estoque ─────────
+export type StockUnit = 'G' | 'ML' | 'UN'
+export type StockStatus = 'OK' | 'LOW' | 'OUT' | 'NEGATIVE'
+/** Previsão de reposição pelo consumo médio das vendas (calculada no servidor; datas "AAAA-MM-DD", horário de Brasília). */
+export type StockForecast = {
+  avgDailyUse: number; windowDays: number; daysLeft: number | null; outOn: string | null; reorderOn: string | null
+  level: 'NOW' | 'SOON' | 'OK' | 'UNKNOWN'
+}
+export type StockItem = { id: string; name: string; unit: StockUnit; minQty: number; active: boolean; balance: number; status: StockStatus; usedInRecipes: number; forecast: StockForecast }
+export type StockSummary = { total: number; low: number; out: number; negative: number; attention: number; soon: number }
+export type StockList = { items: StockItem[]; summary: StockSummary }
+export type StockMovementKind = 'ENTRY' | 'LOSS' | 'COUNT' | 'CONSUMPTION'
+export type StockMovement = {
+  id: string; itemId: string; itemName: string; unit: StockUnit; kind: StockMovementKind; qty: number; note: string | null
+  orderNumber: number | null; createdByName: string | null; createdAt: string
+}
+export type RecipeLine = { itemId: string; itemName: string; unit: StockUnit; itemActive: boolean; qty: number }
+export type RecipeProduct = { id: string; name: string; active: boolean; categoryName: string; lines: RecipeLine[] }
+export type CountResult = { itemId: string; name: string; unit: StockUnit; before: number; counted: number; delta: number }
+
+// ───────── Fidelidade (carimbos) ─────────
+export type LoyaltyProgram = { active: boolean; stampsNeeded: number; rewardLabel: string; rewardCents: number; minPurchaseCents: number }
+export type LoyaltyCustomerRow = { id: string; name: string; phone: string | null; createdAt: string; stamps: number; lastStampAt: string | null }
+export type LoyaltySummary = { customers: number; stampsLast30Days: number; rewardsLast30Days: number; readyForReward: number }
+export type LoyaltyList = { customers: LoyaltyCustomerRow[]; total: number; summary: LoyaltySummary; program: LoyaltyProgram | null }
+export type LoyaltyLedgerKind = 'STAMP' | 'REDEEM' | 'REVERSAL' | 'ADJUST'
+export type LoyaltyLedgerRow = { id: string; kind: LoyaltyLedgerKind; qty: number; note: string | null; by: string | null; createdAt: string; tableNumber: string | null }
+export type LoyaltyCustomerDetail = {
+  customer: { id: string; name: string; phone: string | null; createdAt: string; consentAt: string; consentVersion: string; stamps: number; hasDevice: boolean; claimOpenUntil: string | null }
+  ledger: LoyaltyLedgerRow[]
+  program: LoyaltyProgram | null
+}
+/** O que a comanda mostra para a equipe: quem é o cliente ligado, o saldo e se dá para aplicar o prêmio agora. */
+export type LoyaltyTabBlock = {
+  active: boolean; stampsNeeded: number; rewardLabel: string; rewardCents: number
+  customer: { id: string; name: string; phone: string | null; stamps: number } | null
+  reward: { amountCents: number; customerId: string | null } | null
+  canRedeem: boolean; canLink: boolean
+}

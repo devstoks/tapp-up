@@ -50,7 +50,10 @@ const productDto = (p: ProductRow) => ({
   prepMinMinutes: p.prepMinMinutes, prepMaxMinutes: p.prepMaxMinutes, servesMin: p.servesMin, servesMax: p.servesMax,
   images: [...p.files].sort((a, b) => a.position - b.position || a.createdAt.getTime() - b.createdAt.getTime()).map((f) => ({ id: f.id, url: mediaUrl(f.fileName), bytes: f.bytes })),
 })
-const productInclude = { files: true, category: { select: { name: true } } } as const
+// Só a GALERIA do produto (até 3). A foto de cada opção também mora em stored_files, mas aparece nas opções, não aqui.
+const productInclude = { files: { where: { kind: 'PRODUCT_IMAGE' as const } }, category: { select: { name: true } } } as const
+
+const categoryBody = z.object({ name: name(40, 'o nome da categoria'), featured: z.boolean().optional() })
 
 export function tenantMenuRoutes({ db, cfg }: Ctx) {
   const r = Router()
@@ -69,14 +72,19 @@ export function tenantMenuRoutes({ db, cfg }: Ctx) {
 
   r.get('/categories', async (req, res) => {
     const rows = await db.category.findMany({ where: { companyId: req.tenant!.id }, orderBy: { name: 'asc' }, include: { _count: { select: { products: true } } } })
-    res.json({ categories: rows.map((c) => ({ id: c.id, name: c.name, productCount: c._count.products })) })
+    res.json({ categories: rows.map((c) => ({ id: c.id, name: c.name, productCount: c._count.products, featured: c.featured })) })
   })
 
   r.post('/categories', async (req, res) => {
-    const { name: n } = parse(z.object({ name: name(40, 'o nome da categoria') }), req.body)
+    const { name: n, featured } = parse(categoryBody, req.body)
+    const companyId = req.tenant!.id
     try {
-      const c = await db.category.create({ data: { companyId: req.tenant!.id, name: n } })
-      res.status(201).json({ category: { id: c.id, name: c.name, productCount: 0 } })
+      const c = await db.$transaction(async (tx) => {
+        await lockCompany(tx, companyId) // duas marcações de destaque ao mesmo tempo não se atropelam (índice parcial único)
+        if (featured) await tx.category.updateMany({ where: { companyId, featured: true }, data: { featured: false } })
+        return tx.category.create({ data: { companyId, name: n, featured: featured === true } })
+      })
+      res.status(201).json({ category: { id: c.id, name: c.name, productCount: 0, featured: c.featured } })
     } catch (err) {
       if (isCode(err, 'P2002')) throw new HttpError(409, 'Já existe uma categoria com esse nome.', 'CONFLICT')
       throw err
@@ -85,10 +93,16 @@ export function tenantMenuRoutes({ db, cfg }: Ctx) {
 
   r.patch('/categories/:id', async (req, res) => {
     const id = uuidParam(req.params.id)
-    const { name: n } = parse(z.object({ name: name(40, 'o nome da categoria') }), req.body)
+    const { name: n, featured } = parse(categoryBody, req.body)
+    const companyId = req.tenant!.id
     try {
-      const { count } = await db.category.updateMany({ where: { id, companyId: req.tenant!.id }, data: { name: n } })
-      if (count !== 1) throw new HttpError(404, 'Categoria não encontrada.', 'NOT_FOUND')
+      await db.$transaction(async (tx) => {
+        await lockCompany(tx, companyId)
+        // Marcar como destaque desmarca a anterior; quem não manda `featured` só renomeia.
+        if (featured) await tx.category.updateMany({ where: { companyId, featured: true, NOT: { id } }, data: { featured: false } })
+        const { count } = await tx.category.updateMany({ where: { id, companyId }, data: { name: n, ...(featured === undefined ? {} : { featured }) } })
+        if (count !== 1) throw new HttpError(404, 'Categoria não encontrada.', 'NOT_FOUND')
+      })
     } catch (err) {
       if (isCode(err, 'P2002')) throw new HttpError(409, 'Já existe uma categoria com esse nome.', 'CONFLICT')
       throw err
@@ -182,11 +196,11 @@ export function tenantMenuRoutes({ db, cfg }: Ctx) {
       const file = await db.$transaction(async (tx) => {
         await lockCompany(tx, tenant.id) // um upload por vez por empresa: limite de 3 fotos e cota não têm "furo" por corrida
         if (!(await tx.product.findFirst({ where: { id, companyId: tenant.id }, select: { id: true } }))) throw new HttpError(404, 'Produto não encontrado.', 'NOT_FOUND')
-        if ((await tx.storedFile.count({ where: { productId: id, companyId: tenant.id } })) >= MAX_PHOTOS_PER_PRODUCT) {
+        if ((await tx.storedFile.count({ where: { productId: id, companyId: tenant.id, kind: 'PRODUCT_IMAGE' } })) >= MAX_PHOTOS_PER_PRODUCT) {
           throw new HttpError(409, `Cada produto aceita até ${MAX_PHOTOS_PER_PRODUCT} fotos. Apague uma para enviar outra.`, 'PHOTO_LIMIT')
         }
         await assertQuota(tx, tenant.id, tenant.storageQuotaMb, data.length)
-        const last = await tx.storedFile.aggregate({ where: { productId: id, companyId: tenant.id }, _max: { position: true } })
+        const last = await tx.storedFile.aggregate({ where: { productId: id, companyId: tenant.id, kind: 'PRODUCT_IMAGE' }, _max: { position: true } })
         written = await writeImage(cfg, tenant.id, data, kind.ext)
         return tx.storedFile.create({
           data: { companyId: tenant.id, kind: 'PRODUCT_IMAGE', fileName: written, mime: kind.mime, bytes: data.length, productId: id, position: (last._max.position ?? -1) + 1 },
@@ -205,7 +219,7 @@ export function tenantMenuRoutes({ db, cfg }: Ctx) {
     const fileId = uuidParam(req.params.fileId)
     const companyId = req.tenant!.id
     const fileName = await db.$transaction(async (tx) => {
-      const f = await tx.storedFile.findFirst({ where: { id: fileId, productId: id, companyId } })
+      const f = await tx.storedFile.findFirst({ where: { id: fileId, productId: id, companyId, kind: 'PRODUCT_IMAGE' } })
       if (!f) throw new HttpError(404, 'Foto não encontrada.', 'NOT_FOUND')
       await tx.storedFile.delete({ where: { id: f.id } })
       return f.fileName
@@ -221,7 +235,7 @@ export function tenantMenuRoutes({ db, cfg }: Ctx) {
     const companyId = req.tenant!.id
     const { order } = parse(z.object({ order: z.array(z.string().uuid()).min(1).max(MAX_PHOTOS_PER_PRODUCT) }), req.body)
     await db.$transaction(async (tx) => {
-      const files = await tx.storedFile.findMany({ where: { productId: id, companyId }, select: { id: true } })
+      const files = await tx.storedFile.findMany({ where: { productId: id, companyId, kind: 'PRODUCT_IMAGE' }, select: { id: true } })
       const have = new Set(files.map((f) => f.id))
       if (!files.length) throw new HttpError(404, 'Produto não encontrado.', 'NOT_FOUND')
       if (order.length !== have.size || new Set(order).size !== order.length || order.some((x) => !have.has(x))) {

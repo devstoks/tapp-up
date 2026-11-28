@@ -1,4 +1,4 @@
-import { ChefHat, ChevronRight, CircleUser, Ellipsis, LayoutGrid, QrCode, Receipt, Settings2, Star, UtensilsCrossed, Users, type LucideIcon } from 'lucide-react'
+import { Banknote, Boxes, ChartColumn, ChefHat, ChevronRight, CircleUserRound, Ellipsis, HeartHandshake, LayoutGrid, QrCode, ReceiptText, Settings, Star, UsersRound, UtensilsCrossed, type LucideIcon } from 'lucide-react'
 import { useEffect } from 'react'
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import ChangePassword from '../../panel/ChangePassword'
@@ -12,25 +12,44 @@ import PrintTables from './PrintTables'
 import Tables from './Tables'
 import Team from './Team'
 import { CompanyAuthProvider, useCompanyAuth } from './auth'
+import Cash from './staff/Cash'
 import Kitchen from './staff/Kitchen'
 import { LiveProvider, useLiveLoad } from './staff/live'
+import Loyalty from './staff/Loyalty'
+import Reports from './staff/Reports'
 import Reviews from './staff/Reviews'
 import Salon from './staff/Salon'
 import SettingsPage from './staff/Settings'
+import Stock from './staff/Stock'
 import Tabs from './staff/Tabs'
-import type { StaffOrder, WaiterCall } from './staff/types'
+import type { StaffOrder, StockList, WaiterCall } from './staff/types'
 
-type NavItem = { to: string; label: string; icon: LucideIcon; badge?: number }
+type Tone = 'brand' | 'ok' | 'warn' | 'ink'
+type NavItem = { to: string; label: string; icon: LucideIcon; tone: Tone; badge?: number; badgeNote?: string }
 
-const Pill = ({ n }: { n?: number }) => (n ? <span className="ml-auto grid min-w-5 place-items-center rounded-full bg-brand px-1.5 text-[11px] font-semibold leading-5 text-white" aria-label={`${n} novo${n > 1 ? 's' : ''}`}>{n}</span> : null)
+/** Cada grupo do menu tem uma cor: o ícone vive dentro de um quadradinho colorido, cheio quando a página está aberta. Dá para achar o item de relance. */
+const TILE: Record<Tone, { idle: string; on: string }> = {
+  brand: { idle: 'bg-brand-soft text-brand-dark', on: 'bg-brand text-white' },
+  ok: { idle: 'bg-ok-soft text-ok', on: 'bg-ok text-white' },
+  warn: { idle: 'bg-warn-soft text-warn', on: 'bg-warn text-white' },
+  ink: { idle: 'bg-soft text-ink', on: 'bg-ink text-white' },
+}
+const Tile = ({ i, active, size = 'size-10' }: { i: NavItem; active: boolean; size?: string }) => (
+  <span className={cx('relative grid shrink-0 place-items-center rounded-xl transition-colors', size, active ? TILE[i.tone].on : TILE[i.tone].idle)}><i.icon className="size-[22px]" strokeWidth={2.1} aria-hidden /></span>
+)
+
+const pillLabel = (n: number, note?: string) => (note ? `${n} ${note}` : `${n} novo${n > 1 ? 's' : ''}`)
+const Pill = ({ n, note }: { n?: number; note?: string }) => (n ? <span className="ml-auto grid min-w-6 place-items-center rounded-full bg-bad px-2 text-xs font-bold leading-6 text-white" aria-label={pillLabel(n, note)}>{n}</span> : null)
 
 /** Quantos pedidos esperam a cozinha e quantas mesas chamam: os números nos ícones do menu (e no título da aba). */
 function useBadges(tenant: TenantInfo) {
   const bell = tenant.features.includes('waiter_bell')
   const orders = useLiveLoad(() => api<{ orders: StaffOrder[] }>('/tenant/admin/orders'), [], (e) => e.type.startsWith('order.') || e.type === 'tab.canceled')
   const calls = useLiveLoad(() => (bell ? api<{ calls: WaiterCall[] }>('/tenant/admin/calls') : Promise.resolve({ calls: [] as WaiterCall[] })), [bell], (e) => e.type.startsWith('call.'))
+  const hasStock = tenant.features.includes('stock')
+  const stock = useLiveLoad(() => (hasStock ? api<StockList>('/tenant/admin/stock/items') : Promise.resolve(null)), [hasStock], (e) => e.type === 'stock.updated')
   const fresh = (orders.data?.orders ?? []).filter((o) => o.status === 'RECEIVED').length
-  return { kitchen: fresh, calls: calls.data?.calls.length ?? 0 }
+  return { kitchen: fresh, calls: calls.data?.calls.length ?? 0, stock: stock.data ? stock.data.summary.attention + stock.data.summary.soon : 0 }
 }
 
 function ShellInner({ tenant }: { tenant: TenantInfo }) {
@@ -38,54 +57,80 @@ function ShellInner({ tenant }: { tenant: TenantInfo }) {
   const badges = useBadges(tenant)
   const hasSalon = tenant.features.includes('staff_panel')
   const hasReviews = tenant.features.includes('reviews')
+  const hasStock = tenant.features.includes('stock')
+  const hasLoyalty = tenant.features.includes('loyalty')
 
   // Título da aba mostra pedidos novos: com o painel em segundo plano na cozinha, dá para ver sem abrir.
   useEffect(() => {
     document.title = `${badges.kitchen > 0 ? `(${badges.kitchen}) ` : ''}${tenant.name} · Painel`
   }, [badges.kitchen, tenant.name])
 
-  const kitchen: NavItem = { to: '/admin/cozinha', label: 'Cozinha', icon: ChefHat, badge: badges.kitchen }
-  const tabs: NavItem = { to: '/admin/comandas', label: 'Comandas', icon: Receipt, badge: hasSalon ? 0 : badges.calls }
-  const salon: NavItem = { to: '/admin/salao', label: 'Salão', icon: LayoutGrid, badge: badges.calls }
-  const menu: NavItem = { to: '/admin/cardapio', label: 'Cardápio', icon: UtensilsCrossed }
-  const tables: NavItem = { to: '/admin/mesas', label: 'Mesas', icon: QrCode }
-  const reviews: NavItem = { to: '/admin/avaliacoes', label: 'Avaliações', icon: Star }
-  const settings: NavItem = { to: '/admin/ajustes', label: 'Ajustes', icon: Settings2 }
-  const team: NavItem = { to: '/admin/equipe', label: 'Equipe', icon: Users }
-  const account: NavItem = { to: '/admin/conta', label: 'Conta', icon: CircleUser }
+  const kitchen: NavItem = { to: '/admin/cozinha', label: 'Cozinha', icon: ChefHat, tone: 'brand', badge: badges.kitchen }
+  const tabs: NavItem = { to: '/admin/comandas', label: 'Comandas', icon: ReceiptText, tone: 'brand', badge: hasSalon ? 0 : badges.calls }
+  const salon: NavItem = { to: '/admin/salao', label: 'Salão', icon: LayoutGrid, tone: 'brand', badge: badges.calls }
+  const cash: NavItem = { to: '/admin/caixa', label: 'Caixa', icon: Banknote, tone: 'brand' }
+  const menu: NavItem = { to: '/admin/cardapio', label: 'Cardápio', icon: UtensilsCrossed, tone: 'ok' }
+  const tables: NavItem = { to: '/admin/mesas', label: 'Mesas', icon: QrCode, tone: 'ok' }
+  const stock: NavItem = { to: '/admin/estoque', label: 'Estoque', icon: Boxes, tone: 'ok', badge: badges.stock, badgeNote: 'insumos para repor' }
+  const loyalty: NavItem = { to: '/admin/clientes', label: 'Clientes', icon: HeartHandshake, tone: 'ok' }
+  const reports: NavItem = { to: '/admin/relatorios', label: 'Relatórios', icon: ChartColumn, tone: 'warn' }
+  const reviews: NavItem = { to: '/admin/avaliacoes', label: 'Avaliações', icon: Star, tone: 'warn' }
+  const settings: NavItem = { to: '/admin/ajustes', label: 'Ajustes', icon: Settings, tone: 'warn' }
+  const team: NavItem = { to: '/admin/equipe', label: 'Equipe', icon: UsersRound, tone: 'warn' }
+  const account: NavItem = { to: '/admin/conta', label: 'Conta', icon: CircleUserRound, tone: 'ink' }
 
-  // Barra lateral (tablet e computador): tudo. Celular: quatro atalhos do dia a dia + "Mais".
-  const all: NavItem[] = [kitchen, tabs, ...(hasSalon ? [salon] : []), menu, tables, ...(isOwner && hasReviews ? [reviews] : []), ...(isOwner ? [settings, team] : []), account]
+  // Barra lateral (tablet e computador): tudo, em grupos. Celular: quatro atalhos do dia a dia + "Mais".
+  const groups: { title?: string; items: NavItem[] }[] = [
+    { title: 'No dia a dia', items: [kitchen, tabs, ...(hasSalon ? [salon] : []), cash] },
+    { title: 'Minha casa', items: [menu, tables, ...(hasStock ? [stock] : []), ...(hasLoyalty ? [loyalty] : [])] },
+    ...(isOwner ? [{ title: 'Gestão', items: [reports, ...(hasReviews ? [reviews] : []), settings, team] }] : []),
+    { items: [account] },
+  ]
+  const all: NavItem[] = groups.flatMap((g) => g.items)
   const mobilePrimary = [kitchen, tabs, ...(hasSalon ? [salon] : []), menu, ...(hasSalon ? [] : [tables])].slice(0, 4)
   const more = all.filter((i) => !mobilePrimary.includes(i))
   const { pathname } = useLocation()
 
   return (
-    <div className="min-h-dvh md:flex print:block">
-      <aside className="hidden w-60 shrink-0 flex-col border-r border-line bg-card p-4 md:flex print:hidden">
-        <div className="mb-6 flex items-center gap-3 px-2">
-          <div className="grid size-9 place-items-center rounded-xl bg-brand font-display font-semibold text-white" aria-hidden>{tenant.name.slice(0, 1).toUpperCase()}</div>
-          <div className="min-w-0 leading-tight"><p className="truncate font-display text-lg font-semibold">{tenant.name}</p><p className="text-xs text-muted">Painel do restaurante</p></div>
+    <div className="panel-legible min-h-dvh md:flex print:block">
+      {/* Fixa na tela: o conteúdo da direita rola, a navegação fica. Se o menu for maior que a tela, ele mesmo rola por dentro. */}
+      <aside className="hidden w-64 shrink-0 flex-col self-start overflow-y-auto border-r border-line bg-card px-3.5 py-5 md:sticky md:top-0 md:flex md:h-dvh print:hidden">
+        <div className="mb-5 flex items-center gap-3 px-2">
+          <div className="grid size-11 place-items-center rounded-2xl bg-brand font-display text-xl font-semibold text-white" aria-hidden>{tenant.name.slice(0, 1).toUpperCase()}</div>
+          <div className="min-w-0 leading-tight"><p className="truncate font-display text-lg font-semibold">{tenant.name}</p><p className="text-sm text-muted">Painel do restaurante</p></div>
         </div>
-        <nav className="space-y-1" aria-label="Menu">
-          {all.map((i) => (
-            <NavLink key={i.to} to={i.to} className={({ isActive }) => cx('flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition', isActive ? 'bg-brand-soft text-brand-dark' : 'text-muted hover:bg-soft')}>
-              <i.icon className="size-5" aria-hidden /> {i.label} <Pill n={i.badge} />
-            </NavLink>
+        <nav aria-label="Menu" className="space-y-4">
+          {groups.map((g, n) => (
+            <div key={g.title ?? n} className={cx(!g.title && 'border-t border-line pt-3')}>
+              {g.title && <p className="mb-1.5 px-2 text-sm font-semibold text-muted">{g.title}</p>}
+              <ul className="space-y-1">
+                {g.items.map((i) => (
+                  <li key={i.to}>
+                    <NavLink to={i.to} className={({ isActive }) => cx('flex min-h-12 items-center gap-3 rounded-2xl px-2 py-1 text-[15px] font-semibold transition', isActive ? 'bg-soft text-ink' : 'text-muted hover:bg-soft/70 hover:text-ink')}>
+                      {({ isActive }) => <><Tile i={i} active={isActive} /> {i.label} <Pill n={i.badge} note={i.badgeNote} /></>}
+                    </NavLink>
+                  </li>
+                ))}
+              </ul>
+            </div>
           ))}
         </nav>
-        <a href="/" className="mt-auto px-2 text-sm font-medium text-brand hover:underline">Ver o cardápio dos clientes</a>
+        <a href="/" className="mt-auto rounded-xl px-2 pt-5 text-sm font-semibold text-brand-dark hover:underline">Ver o cardápio dos clientes</a>
       </aside>
 
       <div className="min-w-0 flex-1">
-        <main className="mx-auto max-w-6xl px-4 pb-28 pt-5 md:px-8 md:pb-10 md:pt-8 print:max-w-none print:p-0">
+        <main className="mx-auto max-w-7xl px-4 pb-28 pt-5 md:px-8 md:pb-10 md:pt-8 print:max-w-none print:p-0">
           <Routes>
             <Route path="cozinha" element={<Kitchen />} />
             <Route path="comandas" element={<Tabs tenant={tenant} />} />
             <Route path="salao" element={hasSalon ? <Salon /> : <Navigate to="/admin/comandas" replace />} />
-            <Route path="cardapio" element={<MenuAdmin />} />
+            <Route path="cardapio" element={<MenuAdmin tenant={tenant} />} />
             <Route path="mesas" element={<Tables tenant={tenant} />} />
             <Route path="mesas/imprimir" element={<PrintTables tenant={tenant} />} />
+            <Route path="caixa" element={<Cash />} />
+            <Route path="estoque" element={hasStock ? <Stock /> : <Navigate to="/admin/cozinha" replace />} />
+            <Route path="clientes" element={hasLoyalty ? <Loyalty /> : <Navigate to="/admin/cozinha" replace />} />
+            <Route path="relatorios" element={isOwner ? <Reports /> : <Navigate to="/admin/cozinha" replace />} />
             <Route path="avaliacoes" element={isOwner && hasReviews ? <Reviews /> : <Navigate to="/admin/cozinha" replace />} />
             <Route path="ajustes" element={isOwner ? <SettingsPage /> : <Navigate to="/admin/cozinha" replace />} />
             <Route path="equipe" element={isOwner ? <Team /> : <Navigate to="/admin/cozinha" replace />} />
@@ -98,13 +143,17 @@ function ShellInner({ tenant }: { tenant: TenantInfo }) {
 
       <nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 flex border-t border-line bg-card/95 backdrop-blur md:hidden print:hidden" aria-label="Menu">
         {mobilePrimary.map((i) => (
-          <NavLink key={i.to} to={i.to} className={({ isActive }) => cx('relative flex min-w-0 flex-1 flex-col items-center gap-0.5 whitespace-nowrap py-2 text-[11px] font-medium', isActive ? 'text-brand' : 'text-muted')}>
-            <i.icon className="size-5" aria-hidden /> {i.label}
-            {i.badge ? <span className="absolute right-1/4 top-1 grid min-w-4 place-items-center rounded-full bg-brand px-1 text-[10px] font-semibold leading-4 text-white" aria-label={`${i.badge} novo${i.badge > 1 ? 's' : ''}`}>{i.badge}</span> : null}
+          <NavLink key={i.to} to={i.to} className={({ isActive }) => cx('relative flex min-w-0 flex-1 flex-col items-center gap-1 whitespace-nowrap py-2 text-xs font-semibold', isActive ? 'text-ink' : 'text-muted')}>
+            {({ isActive }) => <>
+              <Tile i={i} active={isActive} size="h-8 w-14 !rounded-full" /> {i.label}
+              {i.badge ? <span className="absolute right-[18%] top-1 grid min-w-5 place-items-center rounded-full bg-bad px-1 text-[11px] font-bold leading-5 text-white" aria-label={pillLabel(i.badge, i.badgeNote)}>{i.badge}</span> : null}
+            </>}
           </NavLink>
         ))}
-        <NavLink to="/admin/mais" className={({ isActive }) => cx('relative flex min-w-0 flex-1 flex-col items-center gap-0.5 whitespace-nowrap py-2 text-[11px] font-medium', isActive || more.some((m) => pathname.startsWith(m.to)) ? 'text-brand' : 'text-muted')}>
-          <Ellipsis className="size-5" aria-hidden /> Mais
+        <NavLink to="/admin/mais" className={({ isActive }) => cx('relative flex min-w-0 flex-1 flex-col items-center gap-1 whitespace-nowrap py-2 text-xs font-semibold', isActive || more.some((m) => pathname.startsWith(m.to)) ? 'text-ink' : 'text-muted')}>
+          {({ isActive }) => <>
+            <span className={cx('grid h-8 w-14 place-items-center rounded-full transition-colors', isActive || more.some((m) => pathname.startsWith(m.to)) ? 'bg-ink text-white' : 'bg-soft text-ink')}><Ellipsis className="size-[22px]" strokeWidth={2.1} aria-hidden /></span> Mais
+          </>}
         </NavLink>
       </nav>
     </div>
@@ -119,12 +168,12 @@ function More({ items }: { items: NavItem[] }) {
       <ul className="space-y-2">
         {items.map((i) => (
           <li key={i.to}>
-            <NavLink to={i.to} className="flex items-center gap-3 rounded-2xl border border-line bg-card px-4 py-3.5 text-sm font-medium">
-              <i.icon className="size-5 text-muted" aria-hidden /> {i.label} <ChevronRight className="ml-auto size-4 text-muted" aria-hidden />
+            <NavLink to={i.to} className="flex min-h-14 items-center gap-3 rounded-2xl border border-line bg-card px-3 py-2 text-base font-semibold">
+              <Tile i={i} active={false} /> {i.label} <Pill n={i.badge} note={i.badgeNote} /><ChevronRight className={cx('size-5 text-muted', !i.badge && 'ml-auto')} aria-hidden />
             </NavLink>
           </li>
         ))}
-        <li><a href="/" className="flex items-center gap-3 rounded-2xl border border-line bg-card px-4 py-3.5 text-sm font-medium text-brand">Ver o cardápio dos clientes <ChevronRight className="ml-auto size-4" aria-hidden /></a></li>
+        <li><a href="/" className="flex min-h-14 items-center gap-3 rounded-2xl border border-line bg-card px-4 py-3.5 text-base font-semibold text-brand-dark">Ver o cardápio dos clientes <ChevronRight className="ml-auto size-4" aria-hidden /></a></li>
       </ul>
     </>
   )
@@ -142,7 +191,7 @@ function Gate({ tenant }: { tenant: TenantInfo }) {
   if (!user) return <Login tenant={tenant} />
   if (user.mustChangePassword) {
     return (
-      <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-5 py-10">
+      <main className="panel-legible mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-5 py-10">
         <h1 className="font-display text-2xl font-semibold">Crie a sua senha</h1>
         <p className="mb-5 mt-1 text-sm text-muted">Este é o seu primeiro acesso. A senha temporária só serve para entrar agora: defina uma só sua.</p>
         <Card><ChangePassword endpoint="/tenant/auth/password" refresh={refresh} /></Card>

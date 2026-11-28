@@ -9,12 +9,15 @@ const POLL_MS = 4000
  * responde em que pé está a mesa) e depois pergunta de tempos em tempos (GET /tab). A resposta usa ETag: o navegador revalida sozinho e,
  * se nada mudou, o servidor responde 304 (quase sem tráfego). Sem `code` (cardápio aberto fora da mesa) não há estado: é só vitrine.
  */
-export function useTable(code: string | undefined) {
+export function useTable(code: string | undefined, name = '') {
   const [state, setState] = useState<TableState | null>(null)
   const [error, setError] = useState<{ message: string; code?: string } | null>(null)
   const [loading, setLoading] = useState(!!code)
   const base = code ? `/tenant/table/${encodeURIComponent(code)}` : null
   const seq = useRef(0)
+  // O nome mais recente vai junto de cada "entrar" (sem refazer a função a cada letra digitada).
+  const nameRef = useRef(name)
+  nameRef.current = name
 
   const apply = useCallback((next: TableState) => {
     // Só troca o estado se mudou de fato: evita redesenhar a tela inteira a cada consulta.
@@ -26,7 +29,7 @@ export function useTable(code: string | undefined) {
     if (!base) return
     const mine = ++seq.current
     try {
-      const s = await api<TableState>(`${base}/enter`, { method: 'POST' })
+      const s = await api<TableState>(`${base}/enter`, { method: 'POST', ...(nameRef.current.trim() ? { body: { name: nameRef.current.trim() } } : {}) })
       if (mine === seq.current) apply(s)
       return s
     } catch (e) {
@@ -63,13 +66,43 @@ export function useTable(code: string | undefined) {
   }, [base, refresh])
 
   /** Ação que devolve o estado novo (pedir a conta, voltar a pedir). */
-  const act = useCallback(async (path: string) => {
+  const act = useCallback(async (path: string, body?: Record<string, unknown>) => {
     if (!base) throw new Error('Sem mesa.')
-    const s = await api<TableState>(`${base}${path}`, { method: 'POST' })
+    const s = await api<TableState>(`${base}${path}`, { method: 'POST', ...(body ? { body } : {}) })
     apply(s)
     return s
   }, [base, apply])
 
-  return { state, error, loading, enter, refresh, act, base }
+  /** Troca o nome na comanda em que este celular já está. Fora de uma comanda não há o que gravar: o nome segue junto do 1º pedido. */
+  const rename = useCallback(async (next: string) => {
+    if (!base) return
+    const s = await api<TableState>(`${base}/profile`, { method: 'POST', body: { name: next.trim() } })
+    apply(s)
+  }, [base, apply])
+
+  /** Cria o cartão de fidelidade (nome + WhatsApp + aceite) e liga a comanda atual a ele. Devolve o estado novo, já com o cartão. */
+  const loyaltyJoin = useCallback(async (body: { name: string; phone: string; consent: true }) => {
+    if (!base) throw new Error('Sem mesa.')
+    const s = await api<TableState>(`${base}/loyalty/join`, { method: 'POST', body })
+    apply(s)
+    return s
+  }, [base, apply])
+
+  /** Quem já tem o cartão neste celular liga a comanda de agora a ele com um toque. */
+  const loyaltyUse = useCallback(async () => {
+    if (!base) throw new Error('Sem mesa.')
+    const s = await api<TableState>(`${base}/loyalty/use`, { method: 'POST' })
+    apply(s)
+    return s
+  }, [base, apply])
+
+  /** "Apagar meus dados": apaga o cartão deste celular. */
+  const loyaltyForget = useCallback(async () => {
+    if (!base) throw new Error('Sem mesa.')
+    await api(`${base}/loyalty/me`, { method: 'DELETE' })
+    await refresh()
+  }, [base, refresh])
+
+  return { state, error, loading, enter, refresh, act, rename, base, loyaltyJoin, loyaltyUse, loyaltyForget }
 }
 export type TableApi = ReturnType<typeof useTable>

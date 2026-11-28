@@ -158,7 +158,7 @@ export function tenantPaymentRoutes({ db, cfg, events }: Ctx, deps: Deps = {}) {
       if (t.tab.status === 'PAYING') return { changed: false, settled: false }
       if (t.totalCents <= 0) throw new HttpError(409, 'A comanda não tem nada para cobrar.', 'EMPTY_TAB')
       await tx.tab.update({ where: { id_companyId: { id, companyId } }, data: { status: 'PAYING' } })
-      return { changed: true, settled: await settleIfPaid(tx, companyId, id) } // (se já havia pagamento aprovado cobrindo tudo, fecha na hora)
+      return { changed: true, settled: await settleIfPaid(tx, companyId, id, req.tenant!.features) } // (se já havia pagamento aprovado cobrindo tudo, fecha na hora)
     })
     if (out.changed) events.publish(companyId, { type: 'tab.paying', tabId: id })
     if (out.settled) events.publish(companyId, { type: 'tab.paid', tabId: id })
@@ -206,7 +206,7 @@ export function tenantPaymentRoutes({ db, cfg, events }: Ctx, deps: Deps = {}) {
       const payment = await tx.payment.create({
         data: { companyId, tabId, method: body.method, status: 'APPROVED', amountCents: body.amountCents, idempotencyKey: body.idempotencyKey, note: body.note ?? null, createdByUserId: req.companyUser!.id, approvedAt: now },
       })
-      return { payment, replay: false, settled: await settleIfPaid(tx, companyId, tabId) }
+      return { payment, replay: false, settled: await settleIfPaid(tx, companyId, tabId, req.tenant!.features) }
     })
     if (!out.replay) events.publish(companyId, { type: 'payment.created', tabId, paymentId: out.payment.id, method: out.payment.method, amountCents: out.payment.amountCents })
     if (out.settled) events.publish(companyId, { type: 'tab.paid', tabId })
@@ -289,6 +289,8 @@ export function tenantPaymentRoutes({ db, cfg, events }: Ctx, deps: Deps = {}) {
     const found = await db.payment.findFirst({ where: { id: pid, companyId, tabId } })
     if (!found) throw new HttpError(404, 'Pagamento não encontrado.', 'NOT_FOUND')
     if (found.status === 'CANCELED' || found.status === 'REJECTED') return res.json({ ok: true, changed: false, payment: paymentDto(found) })
+    // Prêmio da fidelidade tem lançamento no livro de carimbos: desfazer passa por "Desfazer prêmio", que devolve os carimbos junto.
+    if (found.method === 'REWARD') throw new HttpError(409, 'Para desfazer o prêmio use "Desfazer prêmio": assim os carimbos voltam para o cliente.', 'USE_LOYALTY_UNDO')
 
     let pendingCancel = false
     if (found.method === 'MP_POINT') {
@@ -319,6 +321,13 @@ export function tenantPaymentRoutes({ db, cfg, events }: Ctx, deps: Deps = {}) {
         if (p.tab.status !== 'PAYING') throw new HttpError(409, 'Só dá para desfazer um pagamento enquanto a comanda está em cobrança.', 'NOT_PAYING')
       }
       if (p.method === 'MP_POINT' && p.status !== 'PENDING') throw new HttpError(409, 'Este pagamento mudou agora há pouco. A tela foi atualizada.', 'CONFLICT')
+      // Fechamento de caixa é um carimbo: o dinheiro daquele turno já foi contado e conferido. Desfazer um pagamento de turno fechado
+      // faria o histórico mentir (o fechamento diria "esperado R$ X" e o sistema outro valor). Erro de registro depois do fechamento
+      // se corrige com um novo lançamento e uma observação, não apagando o que já foi conferido.
+      if (p.status === 'APPROVED' && p.approvedAt) {
+        const last = await tx.cashClosing.findFirst({ where: { companyId }, orderBy: { closedAt: 'desc' }, select: { closedAt: true } })
+        if (last && p.approvedAt <= last.closedAt) throw new HttpError(409, 'Este pagamento já entrou em um fechamento de caixa e não pode ser desfeito.', 'CASH_CLOSED')
+      }
       // O banco garante "aprovado ⇔ tem data de aprovação" (payments_approved_consistent), então cancelar também limpa a data. O registro continua lá (D4).
       await tx.payment.updateMany({ where: { id: pid, companyId }, data: { status: 'CANCELED', approvedAt: null, note: `Cancelado: ${reason}`.slice(0, 200) } })
       return { changed: true, payment: await tx.payment.findFirstOrThrow({ where: { id: pid, companyId } }) }
@@ -397,7 +406,7 @@ export function mercadoPagoWebhookRoutes({ db, cfg, events }: Ctx, deps: Deps = 
         // Dinheiro que entrou nunca é ignorado, mesmo se a cobrança já tinha sido cancelada por aqui: registramos e avisamos.
         const late = p.status !== 'PENDING'
         await set({ status: 'APPROVED', approvedAt: new Date(), note: late ? 'Aprovado depois de cancelado/recusado. Confira no Mercado Pago.' : p.note })
-        return { changed: true, settled: await settleIfPaid(tx, companyId, tabId), attention: late ? 'late_approval' : null, tabId }
+        return { changed: true, settled: await settleIfPaid(tx, companyId, tabId, req.tenant!.features), attention: late ? 'late_approval' : null, tabId }
       }
       if (result.outcome === 'REJECTED' || result.outcome === 'CANCELED') {
         if (p.status !== 'PENDING') return { changed: false, settled: false, attention: null, tabId }

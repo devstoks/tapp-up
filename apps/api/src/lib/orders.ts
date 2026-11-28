@@ -21,8 +21,8 @@ export type ProductForOrder = {
   optionGroups: { id: string; name: string; minSelect: number; maxSelect: number; choices: { id: string; name: string; priceDeltaCents: number; active: boolean }[] }[]
 }
 export type ChosenOption = { group: string; name: string; priceDeltaCents: number }
-export type LineInput = { productId: string; quantity: number; note?: string | null; choices: string[] }
-export type PricedLine = { productId: string; name: string; unitPriceCents: number; quantity: number; note: string | null; choices: ChosenOption[] }
+export type LineInput = { productId: string; quantity: number; note?: string | null; choices: string[]; dinerName?: string | null }
+export type PricedLine = { productId: string; name: string; unitPriceCents: number; quantity: number; note: string | null; dinerName: string | null; choices: ChosenOption[] }
 
 /** Preço de UMA unidade: produto + opções. Confere cada regra dos grupos (obrigatório, máximo, opção ligada). */
 export function priceUnit(product: ProductForOrder, chosenIds: string[]): { unitPriceCents: number; choices: ChosenOption[] } {
@@ -65,7 +65,7 @@ export function priceOrder(products: Map<string, ProductForOrder>, lines: LineIn
     const { unitPriceCents, choices } = priceUnit(p, l.choices)
     total += unitPriceCents * l.quantity
     if (total > MAX_ORDER_CENTS) throw new HttpError(400, 'Valor do pedido alto demais. Fale com um atendente.', 'VALIDATION')
-    priced.push({ productId: p.id, name: p.name, unitPriceCents, quantity: l.quantity, note: l.note?.trim() || null, choices })
+    priced.push({ productId: p.id, name: p.name, unitPriceCents, quantity: l.quantity, note: l.note?.trim() || null, dinerName: l.dinerName?.trim() || null, choices })
   }
   return { lines: priced, totalCents: total }
 }

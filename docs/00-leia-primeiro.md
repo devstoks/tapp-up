@@ -6,13 +6,13 @@ Uma **plataforma única** onde cada restaurante é uma "empresa" (um endereço p
 ## As três ideias que sustentam tudo
 
 1. **Uma instalação, muitas empresas (multi-tenant).** Não sobe um servidor ou container por empresa. Existe **um** sistema e **um** banco; cada linha do banco sabe de qual empresa é. O endereço da barra do navegador diz quem é a empresa (`terrasse.…`), e quem decide isso é o servidor — nunca o navegador do cliente. O Docker serve para **empacotar as peças** (banco, API, site), não para separar empresas.
-2. **Recursos são "chaves" (flags).** Delivery, fidelidade, estoque, IA, filiais já existem no catálogo, cada um com preço. Ligar ou desligar uma chave por empresa muda o que ela enxerga **e** o que entra na mensalidade. Ainda não há delivery ou estoque pronto: a chave existe, o recurso entra depois, sem mexer na estrutura.
+2. **Recursos são "chaves" (flags).** Delivery, fidelidade, estoque, IA, filiais já existem no catálogo, cada um com preço. Ligar ou desligar uma chave por empresa muda o que ela enxerga **e** o que entra na mensalidade. O **estoque** (`11-estoque.md`) e a **fidelidade** (`12-fidelidade.md`) já estão prontos; delivery, IA e filiais ainda não: a chave existe, o recurso entra depois, sem mexer na estrutura.
 3. **Nada muda sem deixar rastro.** Cada alteração vira uma frase no registro (log) dentro do mesmo banco, na mesma operação que fez a mudança: se a mudança falha, o log não é escrito; se a mudança vale, o log vale. O registro não pode ser editado nem apagado pela API.
 
 ## O que cada pessoa vê
 
 - **Você e o Fit (painel):** `painel.seudominio.com.br`. Entram com conta própria. O que cada um pode fazer é restrito por permissões.
-- **O restaurante e os clientes dele:** `empresa.seudominio.com.br`. O dono entra em `/admin` com login próprio (a primeira senha ele mesmo cria, por um link que você gera no painel) e cuida do cardápio, das fotos e das mesas; o cliente vê o cardápio lendo o QR da mesa.
+- **O restaurante e os clientes dele:** `empresa.seudominio.com.br`. O dono entra em `/admin` com login próprio (a primeira senha ele mesmo cria, por um link que você gera no painel) e cuida do cardápio, das fotos e das mesas; o cliente vê o cardápio lendo o QR da mesa, no visual da V1 (tela inicial com banner da loja se houver recursos ligados, depois Feed ou Lista: ver `08-visual-da-v1-no-v2.md`). Para subir numa VPS e mover empresas entre servidores: `09-dia-4-subir-na-vps.md`. Caixa do dia e relatórios do dono: `10-caixa-e-relatorios.md`. Estoque por ficha técnica: `11-estoque.md`. Clube de fidelidade por carimbos (cartão no celular da mesa, prêmio trocado na comanda): `12-fidelidade.md`. A janela da comanda por pessoas (quem pediu o quê, parte de cada um, cartão de fidelidade por pessoa) e a nova barra lateral: `13-comanda-por-pessoas.md`.
 - **Empresa suspensa (parou de pagar):** o cardápio sai do ar **na hora** (mensagem educada para o cliente final). Os dados ficam guardados. Reativar também é imediato.
 
 ## Decisões já tomadas (e por quê)
@@ -28,7 +28,7 @@ Uma **plataforma única** onde cada restaurante é uma "empresa" (um endereço p
 
 ## O que ainda NÃO existe
 
-Fidelidade, estoque, delivery, IA e filiais (o catálogo existe, o recurso ainda não); pagamento online pelo celular do cliente (hoje o cliente paga na maquininha ou no caixa); estorno de pagamento da Point dentro do sistema (hoje é no app do Mercado Pago); vídeos (as fotos e a cota de 5 GB por empresa já funcionam); cobrança automática (hoje você gera e dá baixa no painel); domínio próprio por empresa (plano avançado, depois).
+Delivery, IA e filiais (o catálogo existe, o recurso ainda não); pagamento online pelo celular do cliente (hoje o cliente paga na maquininha ou no caixa); estorno de pagamento da Point dentro do sistema (hoje é no app do Mercado Pago); vídeos (as fotos e a cota de 5 GB por empresa já funcionam); cobrança automática (hoje você gera e dá baixa no painel); domínio próprio por empresa (plano avançado, depois).
 
 ## Glossário rápido
 

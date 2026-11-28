@@ -5,7 +5,7 @@ import { dateTime } from '../lib/format'
 import { useLoad } from '../lib/hooks'
 import type { Role, TeamUser } from '../lib/types'
 import { useAuth } from './auth'
-import { Badge, Button, Card, ErrorBox, Field, Input, Modal, PageHeader, Select, Spinner, Switch, useToast } from './ui'
+import { Badge, Button, Card, ErrorBox, Field, Input, Modal, PageHeader, Select, Spinner, Switch, useToast, CancelButton } from './ui'
 
 /** Mostra a senha temporária UMA vez, com botão de copiar. */
 function TempPassword({ handle, password, onClose }: { handle: string; password: string; onClose: () => void }) {
@@ -102,7 +102,7 @@ function UserForm({ user, onClose, onSaved, onTemp }: { user?: TeamUser; onClose
           </>
         )}
         {error && <ErrorBox message={error} />}
-        <div className="flex justify-end gap-2"><Button type="button" onClick={onClose}>Cancelar</Button><Button type="submit" variant="primary" loading={busy}>{user ? 'Salvar' : 'Criar conta'}</Button></div>
+        <div className="flex justify-end gap-2"><CancelButton /><Button type="submit" variant="primary" loading={busy}>{user ? 'Salvar' : 'Criar conta'}</Button></div>
       </form>
     </Modal>
   )

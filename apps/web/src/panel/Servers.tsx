@@ -5,7 +5,7 @@ import { dateTime, timeAgo } from '../lib/format'
 import { useLoad } from '../lib/hooks'
 import type { ServerRow } from '../lib/types'
 import { useAuth } from './auth'
-import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Modal, PageHeader, Spinner, Textarea, useToast } from './ui'
+import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Modal, PageHeader, Spinner, Textarea, useToast, CancelButton } from './ui'
 
 /** A chave do servidor aparece UMA vez. Já mostra as 3 linhas prontas para o arquivo .env do servidor novo. */
 function TokenShown({ name, token, onClose }: { name: string; token: string; onClose: () => void }) {
@@ -68,7 +68,7 @@ function ServerForm({ server, onClose, onSaved, onToken }: { server?: ServerRow;
         </Field>
         <Field label="Anotações">{(id) => <Textarea id={id} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} />}</Field>
         {error && <ErrorBox message={error} />}
-        <div className="flex justify-end gap-2"><Button type="button" onClick={onClose}>Cancelar</Button><Button type="submit" variant="primary" loading={busy}>{server ? 'Salvar' : 'Cadastrar e gerar chave'}</Button></div>
+        <div className="flex justify-end gap-2"><CancelButton /><Button type="submit" variant="primary" loading={busy}>{server ? 'Salvar' : 'Cadastrar e gerar chave'}</Button></div>
       </form>
     </Modal>
   )

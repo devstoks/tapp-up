@@ -4,19 +4,21 @@ import { createContext, useCallback, useContext, useEffect, useId, useRef, useSt
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
 
 // ───────── Botões ─────────
-type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'danger' | 'ghost'; loading?: boolean; small?: boolean }
+type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'danger' | 'ghost' | 'dark'; loading?: boolean; small?: boolean }
 export function Button({ variant = 'secondary', loading, small, className, children, disabled, ...rest }: BtnProps) {
   const styles = {
     primary: 'bg-brand text-white hover:bg-brand-dark',
-    secondary: 'bg-card text-ink border border-line hover:bg-soft',
+    // "dark" (marrom-café) é o botão de seguir em frente: não compete com o laranja, que fica só para o que grava ou confirma
+    dark: 'bg-ink text-white hover:bg-ink/85',
+    secondary: 'bg-card text-ink border border-edge hover:bg-soft',
     danger: 'bg-bad text-white hover:opacity-90',
-    ghost: 'text-muted hover:bg-soft',
+    ghost: 'text-muted hover:bg-soft hover:text-ink',
   }[variant]
   return (
     <button
       {...rest}
       disabled={disabled || loading}
-      className={cx('inline-flex items-center justify-center gap-2 rounded-xl font-medium transition disabled:opacity-50 disabled:cursor-not-allowed', small ? 'px-3 py-1.5 text-sm' : 'px-4 py-2.5 text-sm', styles, className)}
+      className={cx('inline-flex items-center justify-center gap-2 rounded-xl font-medium transition disabled:opacity-50 disabled:cursor-not-allowed', small ? 'min-h-10 px-3.5 py-2 text-sm' : 'min-h-11 px-4 py-2.5 text-[15px]', styles, className)}
     >
       {loading && <Loader2 className="size-4 animate-spin" aria-hidden />}
       {children}
@@ -33,8 +35,8 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
   return (
     <header className="mb-5 flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
-        <h1 className="font-display text-2xl font-semibold leading-tight md:text-3xl">{title}</h1>
-        {subtitle && <p className="mt-1 text-sm text-muted">{subtitle}</p>}
+        <h1 className="font-display text-3xl font-semibold leading-tight md:text-4xl">{title}</h1>
+        {subtitle && <p className="mt-1.5 text-base text-muted">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
     </header>
@@ -72,7 +74,7 @@ export const Empty = ({ children }: { children: ReactNode }) => (
 )
 
 // ───────── Formulários ─────────
-const inputCls = 'w-full rounded-xl border border-line bg-card px-3 py-2.5 text-ink placeholder:text-muted/60 focus:border-brand focus:outline-none disabled:bg-soft'
+const inputCls = 'min-h-11 w-full rounded-xl border border-edge bg-card px-3.5 py-2.5 text-ink placeholder:text-muted/70 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/25 disabled:bg-soft'
 export const Input = (p: React.InputHTMLAttributes<HTMLInputElement>) => <input {...p} className={cx(inputCls, p.className)} />
 export const Select = (p: React.SelectHTMLAttributes<HTMLSelectElement>) => <select {...p} className={cx(inputCls, p.className)} />
 export const Textarea = (p: React.TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea {...p} className={cx(inputCls, 'min-h-24', p.className)} />
@@ -81,9 +83,9 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
   const id = useId()
   return (
     <div className="space-y-1.5">
-      <label htmlFor={id} className="block text-sm font-medium">{label}</label>
+      <label htmlFor={id} className="block text-[15px] font-semibold">{label}</label>
       {children(id)}
-      {hint && <p className="text-xs text-muted">{hint}</p>}
+      {hint && <p className="text-sm text-muted">{hint}</p>}
     </div>
   )
 }
@@ -93,7 +95,7 @@ export function Switch({ checked, onChange, disabled, label }: { checked: boolea
   return (
     <button
       type="button" role="switch" aria-checked={checked} aria-label={label} disabled={disabled} onClick={() => onChange(!checked)}
-      className={cx('relative h-7 w-12 shrink-0 rounded-full transition disabled:opacity-50', checked ? 'bg-ok' : 'bg-line')}
+      className={cx('relative h-7 w-12 shrink-0 rounded-full transition disabled:opacity-50', checked ? 'bg-ok' : 'bg-edge')}
     >
       <span className={cx('absolute top-0.5 size-6 rounded-full bg-white shadow transition-all', checked ? 'left-[22px]' : 'left-0.5')} />
     </button>
@@ -101,35 +103,108 @@ export function Switch({ checked, onChange, disabled, label }: { checked: boolea
 }
 
 // ───────── Janela (modal) ─────────
-export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+/**
+ * Janela de formulário. Protege o que a pessoa digitou:
+ *  - clicar fora, apertar Esc ou no X com algo preenchido pergunta "Sair sem salvar?" (e Cancelar também, via `useRequestClose`);
+ *  - fechar a aba, o navegador ou recarregar a página mostra o aviso do próprio navegador.
+ * "Preenchido" é detectado sozinho (qualquer digitação ou escolha num campo da janela). Telas com coisas que não são campos
+ * (fotos, arrastar, interruptores) passam `dirty` por conta própria, e `dirty={false}` desliga a proteção (depois de salvar).
+ */
+const ModalCtx = createContext<{ requestClose: () => void }>({ requestClose: () => {} })
+/** Para o botão "Cancelar" de dentro da janela: fecha pelo mesmo caminho do X, com a pergunta quando há algo não salvo. */
+export const useRequestClose = () => useContext(ModalCtx).requestClose
+
+export function Modal({ title, onClose, children, wide, xl, bare, dirty }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; /** Janela larga de tela cheia no computador. */ xl?: boolean; /** Só o fundo escuro e a proteção de saída: quem usa desenha as próprias peças (cadastro do produto: celular + janela). */ bare?: boolean; dirty?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
+  const [touched, setTouched] = useState(false)
+  const [asking, setAsking] = useState(false)
+  const unsaved = dirty ?? touched
   // O pai costuma passar `onClose={() => setX(null)}`, uma função NOVA a cada renderização. Se o efeito dependesse dela, a cada
   // letra digitada ele "desmontaria e remontaria": devolvia o foco ao botão que abriu o modal e depois o jogava no X.
-  // Guardamos a função mais recente numa ref e deixamos o efeito rodar UMA vez, quando o modal abre.
-  const onCloseRef = useRef(onClose)
-  useEffect(() => { onCloseRef.current = onClose })
+  // Guardamos o que muda numa ref e deixamos o efeito rodar UMA vez, quando o modal abre.
+  const live = useRef({ onClose, unsaved, asking })
+  useEffect(() => { live.current = { onClose, unsaved, asking } })
+  const requestClose = useCallback(() => {
+    if (live.current.unsaved) setAsking(true)
+    else live.current.onClose()
+  }, [])
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null
     // Foco inicial: o primeiro campo de digitar. Sem campo (só confirmação), o próprio modal, para o teclado já estar dentro dele.
     const dialog = ref.current
-    ;(dialog?.querySelector<HTMLElement>('input:not([type="hidden"]),select,textarea') ?? dialog)?.focus()
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onCloseRef.current()
+    ;(dialog?.querySelector<HTMLElement>('input:not([type="hidden"]),select,textarea') ?? dialog)?.focus({ preventScroll: true })
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      if (live.current.asking) setAsking(false) // Esc na pergunta = "continuar editando"
+      else requestClose()
+    }
+    const onEdit = () => setTouched(true)
     window.addEventListener('keydown', onKey)
+    dialog?.addEventListener('input', onEdit)
+    dialog?.addEventListener('change', onEdit)
     document.body.style.overflow = 'hidden'
     return () => {
       window.removeEventListener('keydown', onKey)
+      dialog?.removeEventListener('input', onEdit)
+      dialog?.removeEventListener('change', onEdit)
       document.body.style.overflow = ''
       prev?.focus()
     }
-  }, [])
+  }, [requestClose])
+  // Fechar a aba/navegador ou recarregar com algo não salvo: o navegador mostra o aviso dele (o texto não é configurável).
+  useEffect(() => {
+    if (!unsaved) return
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [unsaved])
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 p-0 md:items-center md:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={ref} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className={cx('max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl bg-card p-5 shadow-xl outline-none md:rounded-3xl',wide ? 'md:max-w-2xl' : 'md:max-w-md')}>
-        <div className="mb-4 flex items-start justify-between gap-3">
-          <h2 className="font-display text-xl font-semibold">{title}</h2>
-          <button onClick={onClose} aria-label="Fechar" className="rounded-lg p-1.5 text-muted hover:bg-soft"><X className="size-5" /></button>
+    <ModalCtx.Provider value={{ requestClose }}>
+      {bare ? (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-ink/60">
+          <div className="flex min-h-full items-center justify-center p-3 md:p-5" onMouseDown={(e) => e.target === e.currentTarget && requestClose()}>
+            <div ref={ref} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className="w-full max-w-[1240px] outline-none">{children}</div>
+          </div>
         </div>
-        {children}
+      ) : (
+      <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 p-0 md:items-center md:p-4" onMouseDown={(e) => e.target === e.currentTarget && requestClose()}>
+        <div ref={ref} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className={cx('max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl bg-card p-5 shadow-xl outline-none md:rounded-3xl',xl ? 'md:max-h-[calc(100dvh-1.5rem)] md:max-w-6xl' : wide ? 'md:max-w-2xl' : 'md:max-w-md')}>
+          <div className="mb-4 flex items-start justify-between gap-3">
+            <h2 className="font-display text-xl font-semibold">{title}</h2>
+            <button onClick={requestClose} aria-label="Fechar" className="rounded-lg p-1.5 text-muted hover:bg-soft"><X className="size-5" /></button>
+          </div>
+          {children}
+        </div>
+      </div>
+      )}
+      {asking && <LeaveAsk onStay={() => setAsking(false)} onLeave={() => { setAsking(false); live.current.onClose() }} />}
+    </ModalCtx.Provider>
+  )
+}
+
+/** O X de fechar para janelas desenhadas por conta própria (`bare`): fecha pelo mesmo caminho, com a pergunta se houver algo não salvo. */
+export function ModalClose({ className }: { className?: string }) {
+  const requestClose = useRequestClose()
+  return <button type="button" onClick={requestClose} aria-label="Fechar" className={cx('grid size-11 place-items-center rounded-xl text-muted transition hover:bg-soft hover:text-ink', className)}><X className="size-6" aria-hidden /></button>
+}
+
+/** O botão "Cancelar" de um formulário em janela: fecha pelo mesmo caminho do X (com a pergunta, se houver algo digitado). */
+export function CancelButton({ children = 'Cancelar', ...rest }: Omit<BtnProps, 'onClick'>) {
+  const requestClose = useRequestClose()
+  return <Button type="button" {...rest} onClick={requestClose}>{children}</Button>
+}
+
+/** "Sair sem salvar?": fica por cima da janela. Sair é a ação destacada em vermelho; o foco começa em "Continuar editando" (o caminho seguro). */
+export function LeaveAsk({ onStay, onLeave }: { onStay: () => void; onLeave: () => void }) {
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-ink/50 p-4" onMouseDown={(e) => e.target === e.currentTarget && onStay()}>
+      <div role="alertdialog" aria-modal="true" aria-labelledby="leave-ask-title" aria-describedby="leave-ask-text" className="w-full max-w-sm rounded-3xl bg-card p-5 shadow-xl">
+        <h2 id="leave-ask-title" className="font-display text-lg font-semibold">Sair sem salvar?</h2>
+        <p id="leave-ask-text" className="mt-1.5 text-sm text-muted">O que você preencheu aqui ainda não foi salvo e vai ser perdido.</p>
+        <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <Button variant="secondary" onClick={onLeave}>Sair sem salvar</Button>
+          <Button variant="primary" autoFocus onClick={onStay}>Continuar editando</Button>
+        </div>
       </div>
     </div>
   )

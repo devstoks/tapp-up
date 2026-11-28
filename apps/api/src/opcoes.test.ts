@@ -242,7 +242,7 @@ describe('grupos de opções (Postgres real)', { skip }, () => {
       assert.deepEqual(prod.options.map((o: any) => o.name), ['Adicionais'], 'o grupo sem opção ligada não aparece')
       assert.deepEqual(prod.options[0].choices.map((c: any) => c.name), ['Chantilly', 'Calda'], 'a opção desligada (Canela) não aparece')
       assert.equal(prod.options[0].id, g[0].id)
-      assert.deepEqual(Object.keys(prod.options[0].choices[0]).sort(), ['id', 'name', 'priceDeltaCents'], 'nenhum campo interno vaza')
+      assert.deepEqual(Object.keys(prod.options[0].choices[0]).sort(), ['id', 'imageUrl', 'name', 'priceDeltaCents'], 'nenhum campo interno vaza (o imageUrl é o endereço público da foto da opção)')
     })
 
     it('produto sem grupos traz options vazio', async () => {

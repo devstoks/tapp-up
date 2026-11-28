@@ -162,7 +162,7 @@ try {
   )
 
   for (const n of ['1', '2', '3', '4']) ok(await admin('POST', '/tables', { number: n }), `Mesa ${n}`)
-  ok(await admin('PUT', '/settings', { wifiName: 'CafeDemo-Clientes', wifiPassword: 'bemvindo2026' }), 'Wi-Fi')
+  ok(await admin('PUT', '/settings', { wifiName: 'CafeDemo-Clientes', wifiPassword: 'bemvindo2026', googleReviewUrl: 'https://g.page/r/cafe-demo/review' }), 'Wi-Fi e link do Google')
   const staff = ok(await admin('POST', '/team', { name: 'Caio Caixa', email: `caio@${slug}.com` }), 'Conta de atendente').json
   const tables: { number: string; qrCode: string }[] = ok(await admin('GET', '/tables'), 'Listar mesas').json.tables
 
@@ -180,6 +180,7 @@ Pronto! Empresa "${companyName}" criada, com 3 categorias, 7 produtos, mesas 1 a
   for (const t of tables) console.log(`     Mesa ${t.number}: ${site}/m/${t.qrCode}`)
   console.log(`
 Dica: abra o painel (/admin → Cozinha) numa janela e a mesa 1 em outra. Faça um pedido e veja chegar ao vivo.
+A 1ª tela do cliente (banner, botão Cardápio, sino, Wi-Fi) usa o logo e o banner da loja: envie os seus em Ajustes → Marca da loja.
 Para criar outra demonstração: npm run seed:demo -- --handle ${handle} --slug cafe-demo2
 `)
 } catch (e) {

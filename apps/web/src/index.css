@@ -8,17 +8,19 @@
   --color-page: #f7f2ea;
   --color-card: #fffdf9;
   --color-ink: #2a1b14;
-  --color-muted: #7a6a5f;
+  --color-muted: #62534a;
   --color-line: #e6d9c8;
+  /* borda de campos e botões: contraste 3,3:1 com o fundo (a --color-line, de 1,4:1, fica só para divisórias) */
+  --color-edge: #9c8870;
   --color-soft: #f1e8da;
-  --color-brand: #b95b3b;
+  --color-brand: #b45637;
   --color-brand-dark: #9c4a2e;
   --color-brand-soft: #f6e3da;
-  --color-ok: #4f6b43;
+  --color-ok: #46613b;
   --color-ok-soft: #e1ead9;
-  --color-warn: #9a6a12;
+  --color-warn: #85590a;
   --color-warn-soft: #f6e9c8;
-  --color-bad: #b4402f;
+  --color-bad: #a83a2a;
   --color-bad-soft: #f6dcd6;
   --font-sans: 'DM Sans Variable', 'DM Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-display: 'Fraunces Variable', 'Fraunces', ui-serif, Georgia, 'Times New Roman', serif;
@@ -28,9 +30,17 @@ html { background: var(--color-page); }
 body { margin: 0; font-family: var(--font-sans); color: var(--color-ink); -webkit-font-smoothing: antialiased; }
 :focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
 /* (o reset de fonte de botões/campos já vem no preflight do Tailwind; uma regra solta aqui anulava os text-sm/text-xs dos botões e links) */
-/* tamanho 16px nos campos evita o zoom automático do iPhone ao tocar */
+/* 16px nos campos: evita o zoom automático do iPhone e é bem mais fácil de ler (antes caía para 14px no computador) */
 input, select, textarea { font-size: 16px; }
-@media (min-width: 768px) { input, select, textarea { font-size: 14px; } }
+
+/* Painel do restaurante: letras um degrau maiores. As classes text-xs/text-sm usam estas variáveis, então basta
+   redefini-las aqui, só dentro do painel (o cardápio do cliente não muda). */
+.panel-legible {
+  --text-xs: 0.875rem;
+  --text-xs--line-height: 1.3rem;
+  --text-sm: 1rem;
+  --text-sm--line-height: 1.5rem;
+}
 
 .safe-bottom { padding-bottom: max(env(safe-area-inset-bottom), 0px); }
 
@@ -38,3 +48,109 @@ input, select, textarea { font-size: 16px; }
 .no-scrollbar { scrollbar-width: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+
+/* ===== Visual do cardápio do cliente (portado da V1): modais, entradas, carregando, carrinho =====
+   Só classes novas (dlg-*, rise-in, stagger, coffee-*, cart-*, cta-nudge): nada aqui muda o painel. */
+/* ===== Animações (modais, páginas, listas) =====
+   Os modais usam o atributo data-state do Radix: "open" ao abrir, "closed" ao fechar. Para a saída aparecer,
+   o Radix espera a animação terminar antes de tirar o modal da tela.
+   Só `scale`/`opacity` nos modais centralizados, porque o `translate` deles já é usado para centralizar. */
+@keyframes dlg-fade-in { from { opacity: 0 } to { opacity: 1 } }
+@keyframes dlg-fade-out { from { opacity: 1 } to { opacity: 0 } }
+@keyframes dlg-pop-in { from { opacity: 0; scale: 0.94 } to { opacity: 1; scale: 1 } }
+@keyframes dlg-pop-out { from { opacity: 1; scale: 1 } to { opacity: 0; scale: 0.96 } }
+@keyframes dlg-sheet-in { from { translate: 0 100% } to { translate: 0 0 } }
+@keyframes dlg-sheet-out { from { translate: 0 0 } to { translate: 0 100% } }
+@keyframes dlg-full-in { from { opacity: 0; translate: 0 16px } to { opacity: 1; translate: 0 0 } }
+@keyframes dlg-full-out { from { opacity: 1; translate: 0 0 } to { opacity: 0; translate: 0 12px } }
+@keyframes rise-in { from { opacity: 0; translate: 0 10px } to { opacity: 1; translate: 0 0 } }
+
+.dlg-overlay[data-state="open"] { animation: dlg-fade-in 0.2s ease-out backwards; }
+.dlg-overlay[data-state="closed"] { animation: dlg-fade-out 0.16s ease-in both; }
+.dlg-pop[data-state="open"] { animation: dlg-pop-in 0.26s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+.dlg-pop[data-state="closed"] { animation: dlg-pop-out 0.16s ease-in both; }
+.dlg-sheet[data-state="open"] { animation: dlg-sheet-in 0.34s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+.dlg-sheet[data-state="closed"] { animation: dlg-sheet-out 0.22s cubic-bezier(0.4, 0, 1, 1) both; }
+.dlg-full[data-state="open"] { animation: dlg-full-in 0.3s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+.dlg-full[data-state="closed"] { animation: dlg-full-out 0.18s ease-in both; }
+
+/* Troca de página do painel: entra com um leve subir + aparecer (só na entrada; depois não deixa nada para trás) */
+.page-enter { animation: rise-in 0.3s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+/* Item novo numa lista (pedido que chega, produto adicionado) */
+.rise-in { animation: rise-in 0.32s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+/* Filhos diretos entram em sequência (até 12; os demais entram juntos com o 12º) */
+.stagger > * { animation: rise-in 0.36s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+.stagger > :nth-child(2) { animation-delay: 40ms }
+.stagger > :nth-child(3) { animation-delay: 80ms }
+.stagger > :nth-child(4) { animation-delay: 120ms }
+.stagger > :nth-child(5) { animation-delay: 160ms }
+.stagger > :nth-child(6) { animation-delay: 200ms }
+.stagger > :nth-child(7) { animation-delay: 240ms }
+.stagger > :nth-child(8) { animation-delay: 280ms }
+.stagger > :nth-child(9) { animation-delay: 320ms }
+.stagger > :nth-child(10) { animation-delay: 360ms }
+.stagger > :nth-child(11) { animation-delay: 400ms }
+.stagger > :nth-child(n+12) { animation-delay: 440ms }
+
+/* ===== carregando: cafezinho ===== */
+@keyframes coffee-spin { from { transform: perspective(500px) rotateY(0deg) } to { transform: perspective(500px) rotateY(360deg) } }
+@keyframes coffee-wave-a { from { transform: translateX(0) } to { transform: translateX(60px) } }
+@keyframes coffee-wave-b { from { transform: translateX(0) } to { transform: translateX(-60px) } }
+@keyframes coffee-level { 0%, 100% { transform: translateY(2px) } 50% { transform: translateY(-3px) } }
+@keyframes coffee-steam { 0% { opacity: 0; transform: translateY(6px) } 40% { opacity: 0.6 } 100% { opacity: 0; transform: translateY(-6px) } }
+@keyframes coffee-dot { 0%, 80%, 100% { opacity: 0.25; transform: translateY(0) } 40% { opacity: 1; transform: translateY(-3px) } }
+
+.coffee-spin { animation: coffee-spin 2.6s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite; transform-origin: 50% 50%; }
+.coffee-wave-back { animation: coffee-wave-a 1.7s linear infinite; }
+.coffee-wave-front { animation: coffee-wave-b 1.2s linear infinite; }
+.coffee-level { animation: coffee-level 2.2s ease-in-out infinite; }
+.coffee-steam path { animation: coffee-steam 1.8s ease-in-out infinite; }
+.coffee-dots i { display: block; width: 5px; height: 5px; border-radius: 9999px; background: currentColor; animation: coffee-dot 1.2s ease-in-out infinite; }
+.coffee-dots i:nth-child(2) { animation-delay: 0.16s }
+.coffee-dots i:nth-child(3) { animation-delay: 0.32s }
+
+/* Mesas aguardando pagamento: brilho suave. Carrinho do Feed com itens: anel que pulsa e sacolinha que balança de tempos em tempos. */
+@keyframes table-glow { 0%, 100% { box-shadow: 0 0 0 0 rgba(232, 163, 23, 0) } 50% { box-shadow: 0 0 0 4px rgba(232, 163, 23, 0.25) } }
+@keyframes cart-ring { 0% { transform: scale(1); opacity: 0.6 } 70%, 100% { transform: scale(1.7); opacity: 0 } }
+@keyframes cart-wiggle { 0%, 58%, 100% { transform: rotate(0) scale(1) } 64% { transform: rotate(-16deg) scale(1.12) } 70% { transform: rotate(14deg) scale(1.12) } 76% { transform: rotate(-10deg) scale(1.06) } 82% { transform: rotate(8deg) } 90% { transform: rotate(0) } }
+.table-wait { animation: table-glow 2.4s ease-in-out infinite }
+.cart-ring { animation: cart-ring 2.2s ease-out infinite }
+.cart-wiggle { animation: cart-wiggle 3.8s ease-in-out infinite; transform-origin: 50% 25% }
+
+@keyframes cta-nudge { 0%, 100% { box-shadow: 0 0 0 0 rgba(232, 163, 23, 0.55); transform: scale(1) } 50% { box-shadow: 0 0 0 9px rgba(232, 163, 23, 0); transform: scale(1.015) } }
+.cta-nudge { animation: cta-nudge 1.8s ease-in-out infinite }
+
+/* Quem pede "reduzir movimento": sem subir/escalar/girar. Modais só aparecem/somem rápido; o loading fica parado com os pontinhos piscando. */
+@media (prefers-reduced-motion: reduce) {
+  .dlg-overlay[data-state="open"], .dlg-pop[data-state="open"], .dlg-sheet[data-state="open"], .dlg-full[data-state="open"] { animation: dlg-fade-in 0.12s linear backwards; }
+  .dlg-overlay[data-state="closed"], .dlg-pop[data-state="closed"], .dlg-sheet[data-state="closed"], .dlg-full[data-state="closed"] { animation: dlg-fade-out 0.1s linear both; }
+  .page-enter, .rise-in, .stagger > * { animation: none; }
+  .coffee-spin, .coffee-wave-back, .coffee-wave-front, .coffee-level, .coffee-steam path { animation: none; }
+  .coffee-steam { opacity: 0.4; }
+  .table-wait, .cart-ring, .cart-wiggle, .cta-nudge { animation: none; }
+  .cart-ring { display: none; }
+}
+
+/* ===== "Acabou de ser criado": destaque da opção/grupo novo, na lista e no celular de prévia =====
+   O anel e o fundo piscam ~2,4 s e a etiqueta "Nova" some sozinha (o React também tira o destaque depois disso). */
+@keyframes fresh-ring {
+  0%   { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-brand) 0%, transparent) }
+  12%  { box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-brand) 85%, transparent) }
+  68%  { box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-brand) 70%, transparent) }
+  100% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-brand) 0%, transparent) }
+}
+@keyframes fresh-bg { 0%, 55% { background-color: var(--color-brand-soft) } }
+@keyframes fresh-pop { 0% { transform: scale(0.93); opacity: 0.35 } 45% { transform: scale(1.025); opacity: 1 } 100% { transform: scale(1) } }
+@keyframes fresh-tag {
+  0%   { opacity: 0; transform: translateY(5px) scale(0.85) }
+  10%  { opacity: 1; transform: none }
+  82%  { opacity: 1; transform: none }
+  100% { opacity: 0 }
+}
+.fresh-ring { animation: fresh-ring 2.4s ease-out both, fresh-pop 0.5s ease-out both }
+.fresh-row { animation: fresh-ring 2.4s ease-out both, fresh-bg 2.4s ease-out both, fresh-pop 0.5s ease-out both }
+.fresh-tag { animation: fresh-tag 2.5s ease both }
+@media (prefers-reduced-motion: reduce) {
+  .fresh-ring, .fresh-row { animation: none; outline: 3px solid var(--color-brand); outline-offset: 2px }
+  .fresh-tag { animation: none }
+}

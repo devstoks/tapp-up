@@ -3,27 +3,50 @@ export type Phase = 'FREE' | 'AWAITING_STAFF' | 'JOIN_REQUIRED' | 'OPEN' | 'BILL
 export type OrderStatus = 'RECEIVED' | 'PREPARING' | 'READY' | 'DELIVERED' | 'CANCELED'
 
 export type TabItem = {
-  id: string; name: string; quantity: number; unitPriceCents: number; note: string | null
+  id: string; productId: string | null; name: string; quantity: number; unitPriceCents: number; note: string | null; dinerName?: string | null
   choices: { group: string; name: string; priceDeltaCents: number }[]
 }
 export type TabOrder = {
   id: string; number: number; status: OrderStatus; totalCents: number; note: string | null; createdAt: string
   mine: boolean; deviceLabel: string; items: TabItem[]
 }
+export type BillMethod = 'PIX' | 'DEBIT' | 'CREDIT' | 'CASH'
+export type BillScope = 'TABLE' | 'INDIVIDUAL'
 export type TabView = {
   id: string; status: string; tableNumber: string; partySize: number | null; serviceFeeBps: number
+  /** O que o cliente escolheu ao pedir a conta (null = deixou para o atendente). */
+  billMethod?: BillMethod | null; billScope?: BillScope | null
   subtotalCents: number; serviceFeeCents: number; totalCents: number; paidCents: number; remainingCents: number
   orders: TabOrder[]; payments: { id: string; method: string; amountCents: number; approvedAt: string | null }[]
 }
 export type TableState = {
   table: { number: string }
   phase: Phase
+  /** Ids dos produtos que acabaram agora (vazio quando a casa não usa o módulo de estoque). */
+  soldOut?: string[]
   canOrder: boolean
   askPartySize: boolean
   serviceFeeBps: number
   tab: TabView | null
+  /** Quem é este celular na comanda (null = ainda não entrou numa). */
+  me: { name: string | null } | null
+  googleReviewUrl: string | null
   wifi: { name: string; password: string | null } | null
   /** null = recurso desligado */
   bell: { open: boolean; since: string | null } | null
   review: { canReview: boolean; reviewed: boolean } | null
+  /** null = recurso desligado, programa inexistente ou pausado: a tela não mostra nada de fidelidade. */
+  loyalty: LoyaltyView | null
+}
+
+export type LoyaltyView = {
+  stampsNeeded: number; rewardLabel: string; rewardCents: number; minPurchaseCents: number
+  /** Versão do texto de consentimento que a API grava junto do cartão. */
+  consentVersion: string
+  /** Só vem se ESTE celular tem o crachá do cartão (nome e carimbos nunca vão para quem só digitou um número). */
+  card: { name: string; stamps: number } | null
+  /** A comanda atual já está ligada a algum cartão? `mine` = ao cartão deste celular. */
+  tab: { linked: boolean; mine: boolean } | null
+  /** Dá para criar o cartão (ou ligar o que já existe) nesta comanda agora? */
+  canJoin: boolean
 }

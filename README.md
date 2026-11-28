@@ -21,7 +21,11 @@ Plataforma única que atende **várias empresas** (cardápio digital por mesa e,
 | **Dia 2 — Cardápio da empresa:** login do restaurante (link de primeiro acesso gerado no painel), categorias, produtos com até 3 fotos, mesas com QR/NFC, página do cliente estilo Instagram, cota de 5 GB visível nos dois painéis | pronto (`docs/06`) |
 | **Dia 3 — Pedidos e equipe:** pedido pelo celular da mesa, comanda (D1–D5), grupos de opções, painel Cozinha / Comandas / Salão ao vivo (SSE), pagamentos (manual + Mercado Pago Point, conta de cada restaurante, webhook assinado), Sino do garçom, Wi-Fi na tela, Avaliações | pronto (`docs/07`); **Mercado Pago real ainda não testado**, só o de mentira (roteiro de homologação em `docs/07`, seção 12) |
 | Subir na VPS, backup restaurado, scripts de migração, importador | **próxima etapa** — Dia 4 (`docs/03`) |
-| Fidelidade, estoque, delivery, IA, filiais | catálogo pronto, recurso ainda "em construção" |
+| **Caixa e relatórios** (fechamento de turno com contagem cega, faturamento, ticket médio, horários de pico) | pronto (`docs/10`) |
+| **Estoque por ficha técnica** (insumos, ficha montada dentro do cadastro do produto, baixa automática quando a cozinha começa a preparar, saldo que **nunca fica negativo**, “Esgotado” para o cliente, entradas, perdas, contagem, alertas) | pronto (`docs/11`); preço do recurso ainda não definido |
+| **Cadastro do produto em 3 passos** (informações, combos e opções com foto, insumos e estoque; prévia ao vivo; “sair sem salvar?”) e **jornada do cliente** (entrada com nº de pessoas, “para quem?”, forma de pagamento, Feed sem fim) | pronto (`docs/06` seção 7 e `docs/08`, atualização de 28/11) |
+| **Fidelidade por carimbos** (cartão no celular da mesa com consentimento LGPD, carimbo automático ao pagar, prêmio trocado pelo atendente na comanda, ficha do cliente) | pronto (`docs/12`) |
+| Delivery, IA, filiais | catálogo pronto, recurso ainda "em construção" |
 
 ## Estrutura
 

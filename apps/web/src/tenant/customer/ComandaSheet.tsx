@@ -1,0 +1,323 @@
+import * as Dialog from '@radix-ui/react-dialog'
+import { Minus, MessageSquarePlus, Plus, Receipt, Trash2, X } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { brl } from '../../lib/format'
+import { cn } from './ui/cn'
+import { Thumb } from './ui/Thumb'
+import type { OrderStatus } from './types'
+
+export type ComandaTab = 'novo' | 'mesa'
+
+export type DraftLine = {
+  key: string
+  name: string
+  description: string | null
+  unitCents: number // já com os adicionais das opções
+  image: string | null
+  qty: number
+  options: string[] // "Tamanho: Grande"
+  note: string
+  /** Para quem é (só quando há 2+ pessoas no celular). */
+  who?: string | null
+  /** Por que este item não pode ser enviado agora (esgotado). Bloqueia o envio até a pessoa remover. */
+  unavailable?: string | null
+}
+
+export type TableOrderView = {
+  id: string
+  number: number
+  status: OrderStatus
+  mine: boolean
+  who: string
+  items: { key: string; name: string; image: string | null; quantity: number; unitCents: number; options: string[]; note: string | null; who?: string | null }[]
+}
+
+export type TabTotals = { subtotalCents: number; serviceFeeBps: number; serviceFeeCents: number; totalCents: number; paidCents: number; remainingCents: number }
+
+const STATUS_LABEL: Record<OrderStatus, string> = {
+  RECEIVED: 'Recebido', PREPARING: 'Preparando', READY: 'Pronto', DELIVERED: 'Entregue', CANCELED: 'Cancelado',
+}
+
+type Props = {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  tab: ComandaTab
+  onTabChange: (tab: ComandaTab) => void
+  backdropImage: string | null
+  businessName: string
+  tableNumber: string | null
+  customerName: string
+
+  // Novos pedidos (ainda não enviados)
+  draftLines: DraftLine[]
+  draftSubtotalCents: number
+  serviceFeeBps: number
+  canOrder: boolean
+  /** Por que não dá para enviar agora ("Chame um atendente para abrir a mesa"...). */
+  blockedNotice: string | null
+  submitting: boolean
+  onSetQty: (key: string, qty: number) => void
+  onRemove: (key: string) => void
+  onNote: (key: string, note: string) => void
+  /** Nomes das pessoas deste celular (2 ou mais). Com eles, cada item mostra "para Maria" e dá para trocar. */
+  dinerNames?: string[]
+  onDiner?: (key: string, name: string) => void
+  onSend: () => void
+
+  // Comanda da mesa: todos os pedidos da mesa (os deste celular vêm marcados)
+  orders: TableOrderView[]
+  totals: TabTotals | null
+  canClose: boolean
+  onCloseTab: () => void
+}
+
+const glass = 'bg-white/[0.07] backdrop-blur-xl border border-white/15'
+
+function Pill({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      onClick={onClick}
+      aria-pressed={active}
+      className={cn(
+        'flex-shrink-0 h-9 px-4 rounded-full border text-[13px] font-medium whitespace-nowrap transition-colors',
+        active ? 'bg-[#F5F1E8] border-[#F5F1E8] text-[#1f1a14]' : 'bg-transparent border-white/35 text-white',
+      )}
+    >{children}</button>
+  )
+}
+
+function OptionList({ options, className }: { options: string[]; className?: string }) {
+  if (options.length === 0) return null
+  return (
+    <ul className={cn('flex flex-col gap-0.5', className)}>
+      {options.map((o) => <li key={o} className="text-[11.5px] leading-snug text-white/70 break-words">{o}</li>)}
+    </ul>
+  )
+}
+
+/** Observação da linha: mostra o texto e, ao tocar, abre um campo para trocar (grava ao sair do campo ou ao apertar Enter). */
+function NoteEditor({ note, onSave }: { note: string; onSave: (n: string) => void }) {
+  const [editing, setEditing] = useState(false)
+  const [text, setText] = useState(note)
+  if (!editing) {
+    return (
+      <button type="button" onClick={() => { setText(note); setEditing(true) }} className="mt-1 inline-flex items-center gap-1 text-left text-[11.5px] text-white/60 active:text-white">
+        <MessageSquarePlus className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={1.6} aria-hidden />
+        <span className={cn('break-words', note && 'italic')}>{note ? `obs: ${note}` : 'Adicionar observação'}</span>
+      </button>
+    )
+  }
+  const done = () => { onSave(text); setEditing(false) }
+  return (
+    <input
+      autoFocus value={text} maxLength={200} onChange={(e) => setText(e.target.value)} onBlur={done}
+      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); done() } }}
+      placeholder="Ex.: sem açúcar" aria-label="Observação do item"
+      className="mt-1.5 w-full h-9 px-3 rounded-full border border-white/30 bg-white/[0.08] text-[13px] text-white placeholder:text-white/40 outline-none focus:border-white/60"
+    />
+  )
+}
+
+export function ComandaSheet(p: Props) {
+  const draftCount = p.draftLines.reduce((n, l) => n + l.qty, 0)
+  const hasDraft = p.draftLines.length > 0
+  const blocked = p.draftLines.some((l) => !!l.unavailable)
+  const liveOrders = p.orders.filter((o) => o.status !== 'CANCELED')
+  const orders = [...p.orders].sort((a, b) => b.number - a.number)
+  const feeEstimate = Math.round((p.draftSubtotalCents * p.serviceFeeBps) / 10000)
+
+  return (
+    <Dialog.Root open={p.open} onOpenChange={p.onOpenChange}>
+      <Dialog.Portal>
+        <Dialog.Content aria-describedby={undefined} className="dlg-full fixed inset-0 z-50 bg-[#0f0e0c] outline-none">
+          <div className="relative h-full mx-auto max-w-[480px] overflow-hidden flex flex-col">
+            {/* Fundo: foto real do cardápio, desfocada e escurecida em tom café */}
+            <div aria-hidden className="absolute inset-0">
+              {p.backdropImage && <img src={p.backdropImage} alt="" className="w-full h-full object-cover scale-110 blur-2xl" />}
+              <div className={cn('absolute inset-0', p.backdropImage ? 'bg-[#24160c]/80' : 'bg-[#24160c]')} />
+              <div className="absolute inset-0 bg-gradient-to-b from-black/40 via-transparent to-black/50" />
+            </div>
+
+            {/* Cabeçalho */}
+            <header className="relative z-10 px-5 pt-[calc(env(safe-area-inset-top)+12px)]">
+              <Dialog.Close asChild>
+                <button
+                  aria-label="Fechar"
+                  className="absolute right-4 top-[calc(env(safe-area-inset-top)+10px)] w-10 h-10 rounded-full border border-white/30 bg-black/25 backdrop-blur-md text-white grid place-items-center active:scale-90 transition"
+                ><X className="w-[18px] h-[18px]" strokeWidth={1.8} /></button>
+              </Dialog.Close>
+              <div className="pr-12 text-[20px] leading-none font-medium tracking-tight text-white">{p.businessName}</div>
+              <Dialog.Title className="mt-4 text-[25px] leading-[1.1] font-bold tracking-tight text-white">
+                {p.tab === 'novo' ? 'Novos pedidos' : 'Comanda da mesa'}
+              </Dialog.Title>
+              <p className="mt-1 text-[13px] text-white/70">
+                {p.tab === 'novo'
+                  ? 'Confira seus itens antes de enviar.'
+                  : [p.tableNumber ? `Mesa ${p.tableNumber}` : null, p.customerName || null].filter(Boolean).join(' · ') || 'Tudo que a mesa pediu'}
+              </p>
+              <nav className="mt-3 flex gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label="Seções da sacola">
+                <Pill active={p.tab === 'novo'} onClick={() => p.onTabChange('novo')}>
+                  Novos pedidos{draftCount > 0 ? ` · ${draftCount}` : ''}
+                </Pill>
+                <Pill active={p.tab === 'mesa'} onClick={() => p.onTabChange('mesa')}>Comanda da mesa</Pill>
+              </nav>
+            </header>
+
+            {/* Conteúdo rolável */}
+            <div className="relative z-10 flex-1 overflow-y-auto px-4 pt-4 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {p.tab === 'novo' && (
+                hasDraft ? (
+                  <>
+                    <ul className="flex flex-col gap-2.5">
+                      {p.draftLines.map((l) => (
+                        <li key={l.key} className={cn('flex gap-3 p-1.5 rounded-[22px] overflow-hidden', glass)}>
+                          <Thumb src={l.image} name={l.name} className="w-[78px] h-[78px] rounded-[17px] flex-shrink-0 text-[26px]" />
+                          <div className="flex-1 min-w-0 flex flex-col py-0.5 pr-1">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="text-[14.5px] leading-tight font-semibold text-white break-words">{l.name}</div>
+                              <button onClick={() => p.onRemove(l.key)} aria-label={`Remover ${l.name}`} className="flex-shrink-0 -mt-2.5 -mr-2 w-11 h-11 grid place-items-center text-white/75 active:scale-90 transition">
+                                <Trash2 className="w-4 h-4" strokeWidth={1.5} />
+                              </button>
+                            </div>
+                            {l.options.length > 0
+                              ? <OptionList options={l.options} className="mt-0.5" />
+                              : l.description && <p className="mt-0.5 text-[11.5px] leading-snug text-white/60 line-clamp-1">{l.description}</p>}
+                            {l.unavailable && <p role="alert" className="mt-1 text-[12px] leading-snug font-medium text-[#ffb4a6]">{l.unavailable}</p>}
+                            {l.who && (p.dinerNames?.length ?? 0) >= 2 && p.onDiner && (
+                              <label className="mt-1 inline-flex w-fit items-center gap-1.5 rounded-full bg-white/10 pl-2.5 pr-1 text-[11.5px] text-white/80">
+                                para
+                                <select
+                                  value={l.who} aria-label={`Para quem é ${l.name}`}
+                                  onChange={(e) => p.onDiner?.(l.key, e.target.value)}
+                                  className="h-7 max-w-[9rem] cursor-pointer truncate rounded-full bg-transparent pr-1 text-[12px] font-semibold text-white outline-none [&>option]:text-[#1f1a14]"
+                                >
+                                  {p.dinerNames!.map((n) => <option key={n} value={n}>{n}</option>)}
+                                </select>
+                              </label>
+                            )}
+                            <NoteEditor key={l.key} note={l.note} onSave={(n) => p.onNote(l.key, n)} />
+                            <div className="mt-auto pt-1.5 flex items-center justify-between gap-2">
+                              <div className="text-[14px] font-semibold text-white whitespace-nowrap tabular-nums">{brl(l.unitCents)}</div>
+                              <div className="inline-flex items-center rounded-full border border-white/30 h-11">
+                                <button onClick={() => p.onSetQty(l.key, l.qty - 1)} aria-label="Diminuir" className="w-11 h-11 grid place-items-center text-white active:scale-90"><Minus className="w-3.5 h-3.5" strokeWidth={1.6} /></button>
+                                <span className="min-w-4 text-center text-[13px] font-medium text-white tabular-nums">{l.qty}</span>
+                                <button onClick={() => p.onSetQty(l.key, l.qty + 1)} aria-label="Aumentar" className="w-11 h-11 grid place-items-center text-white active:scale-90"><Plus className="w-3.5 h-3.5" strokeWidth={1.6} /></button>
+                              </div>
+                            </div>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+
+                    <div className={cn('mt-3.5 rounded-[22px] px-4 py-3', glass)}>
+                      <div className="flex items-baseline justify-between text-white">
+                        <span className="text-[16px] font-semibold">Itens deste pedido</span>
+                        <strong className="text-[23px] leading-none font-bold tracking-tight tabular-nums">{brl(p.draftSubtotalCents)}</strong>
+                      </div>
+                      {p.serviceFeeBps > 0 && (
+                        <p className="mt-2 text-[12px] leading-snug text-white/65">
+                          A taxa de serviço ({(p.serviceFeeBps / 100).toLocaleString('pt-BR')}%, cerca de {brl(feeEstimate)} neste pedido) é somada só na conta final da comanda.
+                        </p>
+                      )}
+                    </div>
+                    {p.blockedNotice && <p role="status" className="mt-3 px-2 text-center text-[12.5px] text-[#ffd9a0]">{p.blockedNotice}</p>}
+                  </>
+                ) : (
+                  <div className={cn('rounded-[22px] px-5 py-8 text-center', glass)}>
+                    <div className="text-[16px] font-semibold text-white">Nenhum item novo</div>
+                    <p className="mt-1 text-[12.5px] text-white/70">Adicione produtos pelo cardápio para montar seu pedido.</p>
+                  </div>
+                )
+              )}
+
+              {p.tab === 'mesa' && (
+                <div className="flex flex-col gap-3">
+                  {orders.length === 0 ? (
+                    <div className={cn('rounded-[22px] px-5 py-8 text-center text-[13px] text-white/70', glass)}>A mesa ainda não fez nenhum pedido.</div>
+                  ) : (
+                    <ul className="flex flex-col gap-3">
+                      {orders.map((o) => {
+                        const canceled = o.status === 'CANCELED'
+                        return (
+                          <li key={o.id} className={cn('rounded-[22px] overflow-hidden', glass)}>
+                            <div className="flex items-center justify-between gap-3 px-3.5 pt-3 pb-2">
+                              <div className="min-w-0">
+                                <div className="text-[14px] font-semibold text-white">Pedido {o.number}</div>
+                                <div className="text-[11.5px] text-white/60 truncate">{o.mine ? 'Você' : o.who}</div>
+                              </div>
+                              <span className={cn('flex-shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold', o.status === 'READY' ? 'bg-[#7b6a46]/80 text-white' : canceled ? 'bg-white/10 text-white/55' : 'bg-white/15 text-white/90')}>{STATUS_LABEL[o.status]}</span>
+                            </div>
+                            <ul className={cn('border-t border-white/10', canceled && 'opacity-55')}>
+                              {o.items.map((c, i) => (
+                                <li key={c.key} className={cn('flex gap-3 px-3.5 py-2.5', i > 0 && 'border-t border-white/[0.06]')}>
+                                  <Thumb src={c.image} name={c.name} className="w-[46px] h-[46px] rounded-xl flex-shrink-0 text-[18px]" />
+                                  <div className="flex-1 min-w-0">
+                                    <div className="flex items-start justify-between gap-2">
+                                      <div className={cn('text-[13.5px] leading-tight font-semibold text-white break-words', canceled && 'line-through')}>{c.quantity}× {c.name}</div>
+                                      <div className={cn('text-[13px] font-semibold text-white whitespace-nowrap tabular-nums', canceled && 'line-through')}>{brl(c.unitCents * c.quantity)}</div>
+                                    </div>
+                                    {c.who && <p className="mt-0.5 text-[11.5px] font-semibold text-white/80">para {c.who}</p>}
+                                    <OptionList options={c.options} className="mt-0.5" />
+                                    {c.note && <p className="mt-0.5 text-[11px] italic text-white/55 break-words">obs: {c.note}</p>}
+                                  </div>
+                                </li>
+                              ))}
+                            </ul>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  )}
+
+                  {p.totals && liveOrders.length > 0 && (
+                    <section className={cn('rounded-[22px] px-4 py-3 flex flex-col gap-1.5 text-[13px] text-white/80', glass)}>
+                      <div className="flex justify-between"><span>Itens</span><span className="tabular-nums">{brl(p.totals.subtotalCents)}</span></div>
+                      {p.totals.serviceFeeBps > 0 && (
+                        <div className="flex justify-between"><span>Taxa de serviço ({(p.totals.serviceFeeBps / 100).toLocaleString('pt-BR')}%)</span><span className="tabular-nums">{brl(p.totals.serviceFeeCents)}</span></div>
+                      )}
+                      <div className="mt-1 pt-2.5 border-t border-white/15 flex items-baseline justify-between text-white">
+                        <span className="text-[16px] font-semibold">Total da mesa</span>
+                        <strong className="text-[23px] leading-none font-bold tracking-tight tabular-nums">{brl(p.totals.totalCents)}</strong>
+                      </div>
+                      {p.totals.paidCents > 0 && (
+                        <>
+                          <div className="flex justify-between text-[#c9d8b8]"><span>Já pago</span><span className="tabular-nums">− {brl(p.totals.paidCents)}</span></div>
+                          <div className="flex justify-between font-semibold text-white"><span>Falta pagar</span><span className="tabular-nums">{brl(p.totals.remainingCents)}</span></div>
+                        </>
+                      )}
+                    </section>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Rodapé: enviar o pedido novo OU encerrar a comanda */}
+            <footer className="relative z-10 px-4 pt-2.5 pb-[calc(env(safe-area-inset-bottom)+16px)]">
+              {p.tab === 'novo' && hasDraft && (
+                <button
+                  onClick={p.onSend}
+                  disabled={p.submitting || !p.canOrder || blocked}
+                  className="w-full h-12 rounded-full bg-[#F5F1E8] text-[#1f1a14] text-[14px] font-semibold flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed active:scale-[0.98] transition"
+                >
+                  {p.submitting ? 'Enviando…' : blocked ? 'Remova o item esgotado' : 'Enviar pedido'}
+                </button>
+              )}
+              {p.tab === 'mesa' && p.canClose && (
+                <>
+                  {hasDraft && <p className="mb-2 text-center text-[12px] text-white/65">Envie ou remova os novos pedidos antes de encerrar.</p>}
+                  <button
+                    onClick={p.onCloseTab}
+                    disabled={hasDraft}
+                    className="w-full h-12 rounded-full bg-[#F5F1E8] text-[#1f1a14] text-[13.5px] font-bold tracking-[0.12em] flex items-center justify-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] transition"
+                  >
+                    <Receipt className="w-4 h-4" strokeWidth={1.8} /> ENCERRAR COMANDA
+                  </button>
+                </>
+              )}
+            </footer>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
+}

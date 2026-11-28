@@ -1,10 +1,11 @@
-import { Check, Copy, Plug, Unplug } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
-import { api, errMsg } from '../../../lib/api'
-import { dateTime } from '../../../lib/format'
+import { Check, Copy, ImagePlus, Loader2, Plug, Trash2, Unplug } from 'lucide-react'
+import { useRef, useState, type FormEvent } from 'react'
+import { api, apiUpload, errMsg } from '../../../lib/api'
+import { bytesLabel, dateTime } from '../../../lib/format'
 import { useLoad } from '../../../lib/hooks'
+import { prepareImage } from '../../../lib/image'
 import { Badge, Button, Card, ErrorBox, Field, Input, Modal, PageHeader, Spinner, Switch, cx, useToast } from '../../../panel/ui'
-import type { MpAccount, MpTerminal, Settings } from './types'
+import type { Brand, MpAccount, MpTerminal, Settings } from './types'
 
 /** 1000 → "10"; 1050 → "10,5". */
 const bpsToPercent = (bps: number) => String(bps / 100).replace('.', ',')
@@ -14,12 +15,13 @@ function percentToBps(text: string): number | null {
   return text.trim() !== '' && Number.isFinite(n) ? Math.round(n * 100) : null
 }
 
-function HouseSettings({ initial, wifiAvailable, onSaved }: { initial: Settings; wifiAvailable: boolean; onSaved: () => void }) {
+function HouseSettings({ initial, wifiAvailable, reviewsAvailable, onSaved }: { initial: Settings; wifiAvailable: boolean; reviewsAvailable: boolean; onSaved: () => void }) {
   const toast = useToast()
   const [fee, setFee] = useState(bpsToPercent(initial.serviceFeeBps))
   const [staffOpens, setStaffOpens] = useState(initial.staffOpensTables)
   const [wifiName, setWifiName] = useState(initial.wifiName ?? '')
   const [wifiPass, setWifiPass] = useState(initial.wifiPassword ?? '')
+  const [google, setGoogle] = useState(initial.googleReviewUrl ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -27,12 +29,13 @@ function HouseSettings({ initial, wifiAvailable, onSaved }: { initial: Settings;
     e.preventDefault()
     const bps = percentToBps(fee)
     if (bps == null || bps < 0 || bps > 3000) return setError('A taxa de serviço vai de 0% a 30%. Ex.: 10 ou 12,5.')
+    if (reviewsAvailable && google.trim() && !/^https:\/\/\S+$/i.test(google.trim())) return setError('O link do Google precisa começar com https://')
     setBusy(true)
     setError(null)
     try {
       await api('/tenant/admin/settings', {
         method: 'PUT',
-        body: { serviceFeeBps: bps, staffOpensTables: staffOpens, ...(wifiAvailable ? { wifiName: wifiName.trim() || null, wifiPassword: wifiPass.trim() || null } : {}) },
+        body: { serviceFeeBps: bps, staffOpensTables: staffOpens, ...(wifiAvailable ? { wifiName: wifiName.trim() || null, wifiPassword: wifiPass.trim() || null } : {}), ...(reviewsAvailable ? { googleReviewUrl: google.trim() || null } : {}) },
       })
       toast('Ajustes salvos.')
       onSaved()
@@ -67,9 +70,92 @@ function HouseSettings({ initial, wifiAvailable, onSaved }: { initial: Settings;
             <p className="text-xs text-muted">Aparece na comanda do cliente, com botão de copiar. Deixe em branco para não mostrar.</p>
           </fieldset>
         )}
+        {reviewsAvailable && (
+          <Field label="Link para avaliar no Google" hint="Aparece na tela inicial do cardápio e na tela de obrigado, com o botão “Avaliar no Google”. No Google Maps: abra a sua empresa, toque em “Compartilhar” e copie o link de avaliação. Deixe em branco para não mostrar.">
+            {(id) => <Input id={id} value={google} onChange={(e) => setGoogle(e.target.value)} inputMode="url" placeholder="https://g.page/r/..." maxLength={300} autoComplete="off" spellCheck={false} />}
+          </Field>
+        )}
         {error && <ErrorBox message={error} />}
         <div className="flex justify-end"><Button type="submit" variant="primary" loading={busy}>Salvar ajustes</Button></div>
       </form>
+    </Card>
+  )
+}
+
+/** Logo e banner da loja: aparecem na tela inicial do cardápio. Cada imagem é reduzida no aparelho antes de subir e conta no espaço do plano. */
+function BrandCard() {
+  const toast = useToast()
+  const brand = useLoad(() => api<{ brand: Brand }>('/tenant/admin/brand'), [])
+  const [busy, setBusy] = useState<'logo' | 'banner' | null>(null)
+  const logoInput = useRef<HTMLInputElement>(null)
+  const bannerInput = useRef<HTMLInputElement>(null)
+  const b = brand.data?.brand
+
+  async function upload(kind: 'logo' | 'banner', files: FileList | null) {
+    const file = files?.[0]
+    if (!file) return
+    setBusy(kind)
+    try {
+      const blob = await prepareImage(file, kind === 'logo' ? { square: true, maxSide: 512, format: 'png' } : { maxSide: 1600 })
+      await apiUpload(`/tenant/admin/brand/${kind}`, blob)
+      await brand.reload()
+      toast(kind === 'logo' ? 'Logo atualizado.' : 'Banner atualizado.')
+    } catch (e) {
+      toast(errMsg(e), 'bad')
+    } finally {
+      setBusy(null)
+      if (logoInput.current) logoInput.current.value = ''
+      if (bannerInput.current) bannerInput.current.value = ''
+    }
+  }
+  async function remove(kind: 'logo' | 'banner') {
+    setBusy(kind)
+    try {
+      await api(`/tenant/admin/brand/${kind}`, { method: 'DELETE' })
+      await brand.reload()
+    } catch (e) {
+      toast(errMsg(e), 'bad')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const pick = (kind: 'logo' | 'banner') => (kind === 'logo' ? logoInput : bannerInput).current?.click()
+  const row = (kind: 'logo' | 'banner', title: string, hint: string, img: { url: string; bytes: number } | null) => (
+    <div className="flex flex-wrap items-center gap-4">
+      {img ? (
+        <img src={img.url} alt={`${title} atual`} className={kind === 'logo' ? 'size-20 rounded-full border border-line object-cover' : 'h-20 w-40 rounded-xl border border-line object-cover'} />
+      ) : (
+        <div className={cx('grid place-items-center border-2 border-dashed border-line text-muted', kind === 'logo' ? 'size-20 rounded-full' : 'h-20 w-40 rounded-xl')} aria-hidden><ImagePlus className="size-6" /></div>
+      )}
+      <div className="min-w-0 flex-1 space-y-2">
+        <div>
+          <p className="text-sm font-medium">{title}</p>
+          <p className="text-xs text-muted">{hint}{img ? ` · ocupa ${bytesLabel(img.bytes)}` : ''}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button small onClick={() => pick(kind)} disabled={!!busy}>
+            {busy === kind ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <ImagePlus className="size-4" aria-hidden />} {img ? 'Trocar' : 'Enviar'}
+          </Button>
+          {img && <Button small variant="ghost" onClick={() => void remove(kind)} disabled={!!busy}><Trash2 className="size-4" aria-hidden /> Remover</Button>}
+        </div>
+      </div>
+    </div>
+  )
+
+  return (
+    <Card>
+      <h2 className="font-display text-xl font-semibold">Marca da loja</h2>
+      <p className="mb-4 mt-1 text-sm text-muted">Aparecem na tela inicial do cardápio, a que tem o botão “Cardápio”, o sino e o Wi-Fi. Sem imagem, o cliente vê o nome da loja.</p>
+      {brand.loading && !b ? <Spinner /> : brand.error && !b ? <ErrorBox message={brand.error} onRetry={() => void brand.reload()} /> : (
+        <div className="space-y-5">
+          {row('banner', 'Banner', 'Foto larga da casa. Funciona melhor deitada (ex.: 1600 × 800).', b?.banner ?? null)}
+          {row('logo', 'Logo', 'Quadrada: se não for, cortamos o centro.', b?.logo ?? null)}
+          <p className="text-xs text-muted">As imagens contam no espaço de arquivos do seu plano, junto com as fotos dos produtos. A imagem é reduzida no seu aparelho antes de enviar.</p>
+        </div>
+      )}
+      <input ref={bannerInput} type="file" accept="image/*" hidden onChange={(e) => void upload('banner', e.target.files)} />
+      <input ref={logoInput} type="file" accept="image/*" hidden onChange={(e) => void upload('logo', e.target.files)} />
     </Card>
   )
 }
@@ -210,13 +296,14 @@ function MercadoPagoCard() {
 }
 
 export default function SettingsPage() {
-  const s = useLoad(() => api<{ settings: Settings; wifiAvailable: boolean }>('/tenant/admin/settings'), [])
+  const s = useLoad(() => api<{ settings: Settings; wifiAvailable: boolean; reviewsAvailable: boolean }>('/tenant/admin/settings'), [])
   return (
     <>
       <PageHeader title="Ajustes" subtitle="Como a casa cobra e atende. Só o dono mexe aqui." />
       {s.loading && !s.data ? <Spinner /> : s.error && !s.data ? <ErrorBox message={s.error} onRetry={() => void s.reload()} /> : s.data && (
         <div className="space-y-5">
-          <HouseSettings key={JSON.stringify(s.data.settings)} initial={s.data.settings} wifiAvailable={s.data.wifiAvailable} onSaved={() => void s.reload()} />
+          <HouseSettings key={JSON.stringify(s.data.settings)} initial={s.data.settings} wifiAvailable={s.data.wifiAvailable} reviewsAvailable={s.data.reviewsAvailable} onSaved={() => void s.reload()} />
+          <BrandCard />
           <MercadoPagoCard />
         </div>
       )}

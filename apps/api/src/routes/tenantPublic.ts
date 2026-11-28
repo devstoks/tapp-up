@@ -1,8 +1,11 @@
 /** O que o CLIENTE do restaurante vê, sem login: cardápio, mesa (pelo QR/NFC) e as fotos (/api/tenant/menu, /table, /media). */
 import { Router } from 'express'
 import { HttpError } from '../lib/errors.js'
+import { loadBrand } from '../lib/brand.js'
 import { FILE_NAME_RE, MIME_BY_EXT, companyDir } from '../lib/files.js'
 import { FailLimiter } from '../lib/limiter.js'
+import { loadSettings } from '../lib/tabs.js'
+import { productsLeft } from '../lib/stock.js'
 import { mediaUrl } from './tenantMenu.js'
 import type { Ctx } from '../app.js'
 
@@ -22,20 +25,31 @@ export function tenantPublicRoutes({ db, cfg }: Ctx) {
           where: { active: true, companyId: t.id },
           orderBy: { name: 'asc' },
           include: {
-            files: { orderBy: { position: 'asc' } },
+            files: { where: { kind: 'PRODUCT_IMAGE' }, orderBy: { position: 'asc' } },
             // só as opções LIGADAS; grupo que ficou sem nenhuma opção ligada nem aparece
-            optionGroups: { orderBy: { position: 'asc' }, include: { choices: { where: { active: true }, orderBy: { position: 'asc' } } } },
+            optionGroups: { orderBy: { position: 'asc' }, include: { choices: { where: { active: true }, orderBy: { position: 'asc' }, include: { file: { select: { fileName: true } } } } } },
           },
         },
       },
     })
+    const [brand, settings] = await Promise.all([loadBrand(db, t.id), loadSettings(db, t.id)])
+    // "Esgotado": só com o módulo de estoque ligado e só para produto com ficha técnica cujo insumo livre acabou.
+    const left = t.features.includes('stock') ? await productsLeft(db, t.id) : new Map<string, number>()
     res.setHeader('Cache-Control', 'no-cache')
     res.json({
-      company: { name: t.name },
+      company: {
+        name: t.name,
+        logoUrl: brand.logo ? mediaUrl(brand.logo.fileName) : null,
+        bannerUrl: brand.banner ? mediaUrl(brand.banner.fileName) : null,
+        googleReviewUrl: t.features.includes('reviews') ? settings.googleReviewUrl : null,
+        // Só o que muda a tela do CLIENTE (a tela inicial com atalhos aparece quando algum deles está ligado).
+        features: t.features.filter((f) => f === 'waiter_bell' || f === 'wifi' || f === 'reviews'),
+      },
       categories: cats.map((c) => ({
-        id: c.id, name: c.name,
+        id: c.id, name: c.name, featured: c.featured,
         products: c.products.map((p) => ({
           id: p.id, name: p.name, description: p.description, priceCents: p.priceCents,
+          soldOut: (left.get(p.id) ?? 1) <= 0,
           prep: p.prepMinMinutes != null && p.prepMaxMinutes != null ? { min: p.prepMinMinutes, max: p.prepMaxMinutes } : null,
           serves: p.servesMin != null && p.servesMax != null ? { min: p.servesMin, max: p.servesMax } : null,
           images: p.files.map((f) => mediaUrl(f.fileName)),
@@ -43,7 +57,7 @@ export function tenantPublicRoutes({ db, cfg }: Ctx) {
             .filter((g) => g.choices.length > 0)
             .map((g) => ({
               id: g.id, name: g.name, minSelect: g.minSelect, maxSelect: g.maxSelect,
-              choices: g.choices.map((c) => ({ id: c.id, name: c.name, priceDeltaCents: c.priceDeltaCents })),
+              choices: g.choices.map((c) => ({ id: c.id, name: c.name, priceDeltaCents: c.priceDeltaCents, imageUrl: c.file ? mediaUrl(c.file.fileName) : null })),
             })),
         })),
       })),

@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { api } from '../../../lib/api'
 import { brl, timeAgo } from '../../../lib/format'
 import { Badge, Button, Empty, ErrorBox, PageHeader, Spinner, cx } from '../../../panel/ui'
+import { billChoiceLabel } from '../../customer/billLabels'
 import type { TenantInfo } from '../../types'
 import Calls from './Calls'
 import { useLiveLoad } from './live'
@@ -24,6 +25,7 @@ export function TabCard({ t, onOpen }: { t: TabRow; onOpen: () => void }) {
         {t.partySize && <span className="inline-flex items-center gap-1"><Users className="size-3.5" aria-hidden /> {t.partySize}</span>}
         <span>{closed ? timeAgo(t.paidAt ?? t.canceledAt ?? t.openedAt) : `aberta ${timeAgo(t.openedAt)}`}</span>
         {t.pendingOrders > 0 && <span className="font-medium text-warn">{t.pendingOrders} na cozinha</span>}
+        {t.status === 'BILL_REQUESTED' && billChoiceLabel(t.billMethod, t.billScope) && <span className="font-medium text-warn">{billChoiceLabel(t.billMethod, t.billScope)}</span>}
       </p>
       <div className="mt-3 flex items-baseline justify-between gap-2">
         <span className="font-display text-2xl font-semibold tabular-nums">{brl(t.totalCents)}</span>

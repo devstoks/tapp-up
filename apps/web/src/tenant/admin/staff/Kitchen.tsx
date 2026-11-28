@@ -44,7 +44,7 @@ function OrderCard({ o, now, busy, onMove, onCancel }: { o: StaffOrder; now: num
       <ul className="mt-3 space-y-2">
         {o.items.map((i) => (
           <li key={i.id} className="text-sm">
-            <p className="font-medium"><span className="tabular-nums">{i.quantity}×</span> {i.name}</p>
+            <p className="font-medium"><span className="tabular-nums">{i.quantity}×</span> {i.name}{i.dinerName && <span className="ml-2 rounded-full bg-brand-soft px-2 py-0.5 align-middle text-xs font-semibold text-brand">para {i.dinerName}</span>}</p>
             {i.choices.length > 0 && <p className="text-muted">{choicesLine(i.choices)}</p>}
             {i.note && <p className="italic text-muted">“{i.note}”</p>}
           </li>
@@ -98,7 +98,9 @@ export default function Kitchen() {
   async function move(o: StaffOrder, to: OrderStatus) {
     setBusyId(o.id)
     try {
-      await api(`/tenant/admin/orders/${o.id}/status`, { method: 'POST', body: { status: to } })
+      const r = await api<{ stockWarning?: string }>(`/tenant/admin/orders/${o.id}/status`, { method: 'POST', body: { status: to } })
+      // Faltou insumo: a cozinha não trava, mas a casa precisa saber (o estoque foi a zero).
+      if (r?.stockWarning) toast(r.stockWarning, 'bad')
       await reload()
     } catch (e) {
       toast(errMsg(e), 'bad')

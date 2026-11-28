@@ -1,6 +1,7 @@
 export type TenantInfo = { slug: string; name: string; status: 'ONBOARDING' | 'ACTIVE' | 'SUSPENDED' | 'CANCELED'; features: string[] }
 
-export type OptionChoice = { id: string; name: string; priceDeltaCents: number }
+/** `imageUrl`: a foto da opção (o cartão da opção aparece com foto quando existe). */
+export type OptionChoice = { id: string; name: string; priceDeltaCents: number; imageUrl?: string | null }
 /** Grupo de opções do produto (ex.: "Tamanho": escolha 1; "Adicionais": até 2). `minSelect` ≥ 1 = obrigatório. */
 export type OptionGroup = { id: string; name: string; minSelect: number; maxSelect: number; choices: OptionChoice[] }
 
@@ -8,11 +9,24 @@ export type MenuProduct = {
   id: string; name: string; description: string | null; priceCents: number
   prep: { min: number; max: number } | null; serves: { min: number; max: number } | null; images: string[]
   options: OptionGroup[]
+  /** Acabou (ou o último já está reservado pela fila). Vem do cardápio e é renovado ao vivo pelo estado da mesa. */
+  soldOut?: boolean
 }
-export type MenuCategory = { id: string; name: string; products: MenuProduct[] }
-export type Menu = { company: { name: string }; categories: MenuCategory[] }
+/** `featured`: a categoria de destaque, por onde o Feed começa. */
+export type MenuCategory = { id: string; name: string; featured?: boolean; products: MenuProduct[] }
+export type Menu = {
+  company: {
+    name: string
+    logoUrl: string | null
+    bannerUrl: string | null
+    googleReviewUrl: string | null
+    /** Só os recursos que mudam a tela do cliente (waiter_bell, wifi, reviews). */
+    features: string[]
+  }
+  categories: MenuCategory[]
+}
 
-export type Category = { id: string; name: string; productCount: number }
+export type Category = { id: string; name: string; productCount: number; featured: boolean }
 export type Image = { id: string; url: string; bytes: number }
 export type Product = {
   id: string; name: string; description: string | null; categoryId: string; categoryName: string; priceCents: number; active: boolean

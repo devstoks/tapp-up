@@ -1,13 +1,14 @@
 import { Suspense, lazy, useEffect } from 'react'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { Spinner } from '../panel/ui'
-import PublicMenu from './PublicMenu'
 import type { TenantInfo } from './types'
 
 export type { TenantInfo }
 
 // O painel do restaurante (cozinha, comandas, ajustes...) só é baixado por quem abre /admin. Quem lê o QR da mesa baixa só o cardápio.
 const AdminApp = lazy(() => import('./admin/AdminApp'))
+// O cardápio do cliente (Feed, animações, tutorial) é outro pedaço separado: o painel do restaurante não baixa nada disso.
+const PublicMenu = lazy(() => import('./PublicMenu'))
 
 /**
  * Lado do restaurante. O endereço decide a tela:
@@ -30,8 +31,8 @@ export default function TenantApp({ tenant }: { tenant: TenantInfo }) {
     <BrowserRouter>
       <Routes>
         <Route path="/admin/*" element={<Suspense fallback={<Spinner />}><AdminApp tenant={tenant} /></Suspense>} />
-        <Route path="/m/:code" element={<PublicMenu tenant={tenant} />} />
-        <Route path="*" element={<PublicMenu tenant={tenant} />} />
+        <Route path="/m/:code" element={<Suspense fallback={<Spinner />}><PublicMenu tenant={tenant} /></Suspense>} />
+        <Route path="*" element={<Suspense fallback={<Spinner />}><PublicMenu tenant={tenant} /></Suspense>} />
       </Routes>
     </BrowserRouter>
   )

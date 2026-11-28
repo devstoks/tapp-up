@@ -388,6 +388,38 @@ describe('pedidos do cliente (Postgres real)', { skip }, () => {
       assert.equal(await h.db.order.count({ where: { tabId } }), 1)
     })
 
+    it('"Como você quer pagar?": a forma e quem paga ficam na comanda, o atendente vê, dá para mudar de ideia e reabrir limpa', async () => {
+      const t = await nextTable()
+      const { p, tabId } = await openTab(t.qrCode)
+      const r = await p.bill({ method: 'PIX', scope: 'INDIVIDUAL' })
+      assert.equal(r.status, 200, JSON.stringify(r.body))
+      assert.deepEqual([(await dbTab(tabId)).billMethod, (await dbTab(tabId)).billScope], ['PIX', 'INDIVIDUAL'])
+      const mine = (await p.tab()).body.tab
+      assert.deepEqual([mine.billMethod, mine.billScope], ['PIX', 'INDIVIDUAL'], 'o celular também enxerga o que escolheu')
+      const row = (await h.adm(A, 'GET', '/tabs')).body.tabs.find((x: any) => x.id === tabId)
+      assert.deepEqual([row.billMethod, row.billScope], ['PIX', 'INDIVIDUAL'], 'a lista de comandas do atendente mostra')
+      const seen: any[] = []
+      const off = h.ctx.events.subscribe(A.id, (e) => seen.push(e))
+      assert.equal((await p.bill({ method: 'CASH', scope: 'TABLE' })).status, 200, 'mudar de ideia antes da cobrança')
+      assert.deepEqual([(await dbTab(tabId)).billMethod, (await dbTab(tabId)).billScope], ['CASH', 'TABLE'])
+      assert.equal((await p.bill({ method: 'CASH', scope: 'TABLE' })).status, 200)
+      off()
+      assert.equal(seen.length, 1, 'avisa o atendente só quando a escolha mudou de verdade')
+      assert.equal((await p.reopen()).body.phase, 'OPEN')
+      assert.deepEqual([(await dbTab(tabId)).billMethod, (await dbTab(tabId)).billScope], [null, null], 'reabrir apaga a escolha')
+    })
+
+    it('"decidir com o atendente" (sem forma) continua valendo; forma inválida é 400 e não pede a conta', async () => {
+      const t = await nextTable()
+      const { p, tabId } = await openTab(t.qrCode)
+      const bad = await p.bill({ method: 'BITCOIN' })
+      assert.equal(bad.status, 400, JSON.stringify(bad.body))
+      assert.equal((await dbTab(tabId)).status, 'OPEN', 'a conta não foi pedida')
+      assert.equal((await p.bill({ scope: 'GRUPO' })).status, 400)
+      assert.equal((await p.bill()).body.phase, 'BILL_REQUESTED')
+      assert.deepEqual([(await dbTab(tabId)).billMethod, (await dbTab(tabId)).billScope], [null, null])
+    })
+
     it('reabrir ("Quero pedir mais") volta ao cardápio e libera pedidos; reler o QR sozinho NÃO reabre', async () => {
       const t = await nextTable()
       const { p, tabId } = await openTab(t.qrCode)
@@ -582,6 +614,7 @@ describe('pedidos do cliente (Postgres real)', { skip }, () => {
       const get = (await h.adm(A, 'GET', '/settings')).body
       assert.equal(get.settings.serviceFeeBps, 1000)
       assert.equal(get.wifiAvailable, true)
+      assert.equal(typeof get.reviewsAvailable, 'boolean')
       // empresa B não tem o recurso Wi-Fi
       const b = await h.adm(B, 'PUT', '/settings', { body: { wifiName: 'Rede' } })
       assert.equal(b.status, 403)
@@ -589,6 +622,49 @@ describe('pedidos do cliente (Postgres real)', { skip }, () => {
       assert.equal((await h.adm(B, 'PUT', '/settings', { body: { serviceFeeBps: 1200 } })).status, 200)
       assert.equal((await h.adm(B, 'GET', '/settings')).body.settings.serviceFeeBps, 1200)
       assert.equal((await h.adm(A, 'GET', '/settings')).body.settings.serviceFeeBps, 1000, 'a empresa A não mudou')
+    })
+  })
+
+  describe('"para quem?" (duas pessoas no mesmo celular)', () => {
+    it('o nome de quem vai consumir viaja com o item e aparece na comanda e para a cozinha; sem nome fica vazio', async () => {
+      const t = await nextTable()
+      const p = phone(A, t.qrCode)
+      await p.enter()
+      const r = await p.order({
+        tabId: null, partySize: 2,
+        items: [
+          { productId: pao, quantity: 1, choices: [], dinerName: '  Maria ' },
+          { productId: pao, quantity: 1, choices: [], dinerName: 'Matheus' },
+          { productId: pao, quantity: 1, choices: [] },
+        ],
+      })
+      assert.equal(r.status, 201, JSON.stringify(r.body))
+      const tab = (await p.tab()).body.tab
+      assert.deepEqual(tab.orders[0].items.map((i: any) => i.dinerName ?? '-').sort(), ['-', 'Maria', 'Matheus'], 'a comanda do cliente mostra para quem é cada item')
+      const row = (await h.adm(A, 'GET', '/orders')).body.orders.find((o: any) => o.id === r.body.order.id)
+      assert.deepEqual(row.items.map((i: any) => i.dinerName ?? '-').sort(), ['-', 'Maria', 'Matheus'], 'a cozinha vê o nome')
+      const saved = await h.db.orderItem.findMany({ where: { orderId: r.body.order.id } })
+      assert.ok(saved.every((i) => i.dinerName === null || i.dinerName === i.dinerName.trim()), 'espaços das pontas saem')
+    })
+
+    it('nome vazio ou grande demais é recusado (400) e o pedido não entra', async () => {
+      const t = await nextTable()
+      const p = phone(A, t.qrCode)
+      await p.enter()
+      const long = await p.order({ tabId: null, partySize: 2, items: [{ productId: pao, quantity: 1, choices: [], dinerName: 'x'.repeat(41) }] })
+      assert.equal(long.status, 400, JSON.stringify(long.body))
+      const blank = await p.order({ tabId: null, partySize: 2, items: [{ productId: pao, quantity: 1, choices: [], dinerName: '   ' }] })
+      assert.equal(blank.status, 400, JSON.stringify(blank.body))
+      assert.equal((await p.tab()).body.tab, null, 'nenhuma comanda foi aberta')
+    })
+
+    it('o atendente também pode anotar para quem é o item', async () => {
+      const t = await nextTable()
+      const { tabId } = await openTab(t.qrCode)
+      const r = await h.adm(A, 'POST', `/tabs/${tabId}/orders`, { body: { idempotencyKey: randomUUID(), items: [{ productId: pao, quantity: 1, choices: [], dinerName: 'Joana' }] } })
+      assert.equal(r.status, 201, JSON.stringify(r.body))
+      const row = (await h.adm(A, 'GET', '/orders')).body.orders.find((o: any) => o.id === r.body.order.id)
+      assert.deepEqual(row.items.map((i: any) => i.dinerName), ['Joana'])
     })
   })
 

@@ -304,7 +304,7 @@ describe('restaurante (Postgres real)', { skip }, () => {
       assert.equal(m.company.name, 'Empresa cafe-menu')
       assert.deepEqual(m.categories.map((c: any) => c.name), ['Doces'])
       assert.deepEqual(m.categories[0].products.map((p: any) => p.name), ['Bolo', 'Brownie'])
-      assert.deepEqual(m.categories[0].products[0], { id: bolo, name: 'Bolo', description: 'Fatia grande', priceCents: 1890, prep: { min: 5, max: 10 }, serves: { min: 1, max: 1 }, images: [], options: [] })
+      assert.deepEqual(m.categories[0].products[0], { id: bolo, name: 'Bolo', description: 'Fatia grande', priceCents: 1890, soldOut: false, prep: { min: 5, max: 10 }, serves: { min: 1, max: 1 }, images: [], options: [] })
       assert.ok(!JSON.stringify(m).includes('Escondido') && !JSON.stringify(m).includes(vazia))
       // desativar tira do cardápio, mas o admin continua vendo
       await adm(C, 'PATCH', `/products/${bolo}`, { body: { active: false } })
@@ -590,6 +590,7 @@ describe('restaurante (Postgres real)', { skip }, () => {
       assert.ok(!r.raw.toString('utf8').includes('passwordHash'))
       assert.ok(!/\$2[aby]\$/.test(r.raw.toString('utf8'))) // nenhum hash de senha (bcrypt) no arquivo
       assert.ok(!b.pendingModules.includes('cardapio') && !b.pendingModules.includes('mesas') && !b.pendingModules.includes('midias'))
+      assert.deepEqual([b.stockItems, b.recipeLines, b.stockMovements], [[], [], []], 'estoque vazio, mas as seções existem')
       // dados de OUTRA empresa não entram
       assert.ok(!JSON.stringify(b).includes('Só da A'))
     })

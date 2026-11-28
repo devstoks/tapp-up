@@ -18,10 +18,14 @@ import { z } from 'zod'
 import { HttpError, parse, uuidParam } from '../lib/errors.js'
 import { itemsSchema, orderNoteSchema, placeOrder } from '../lib/placeOrder.js'
 import { lockCompany } from '../lib/storageUsage.js'
-import { ACTIVE_TAB_STATUSES, loadSettings, loadTabTotals, loadTabView, settleIfPaid } from '../lib/tabs.js'
+import { ACTIVE_TAB_STATUSES, deviceDisplay, loadSettings, loadTabTotals, loadTabView, settleIfPaid } from '../lib/tabs.js'
 import { tabTotals } from '../lib/orders.js'
 import { requireFeature } from '../lib/tenant.js'
+import { consumeForOrderDetailed, qtyLabel, type StockShort } from '../lib/stock.js'
+import { loyaltyBlockForStaff } from '../lib/loyalty.js'
+import { loadMembers } from '../lib/members.js'
 import type { Ctx } from '../app.js'
+import type { Tx } from '../db.js'
 
 const MAX_STREAMS_PER_COMPANY = 30
 const MAX_STREAM_MS = 30 * 60e3 // a cada 30 min a conexão é refeita: confere de novo o login (a pessoa pode ter sido desligada) e a empresa (pode ter sido suspensa)
@@ -76,17 +80,17 @@ export function tenantStaffRoutes({ db, events }: Ctx) {
   const orderDto = (o: {
     id: string; number: number; status: string; note: string | null; totalCents: number; createdAt: Date
     preparingAt: Date | null; readyAt: Date | null; deliveredAt: Date | null; canceledAt: Date | null; cancelReason: string | null
-    tabId: string; device: { label: string } | null; tab: { status: string; table: { number: string } }
-    items: { id: string; name: string; quantity: number; unitPriceCents: number; note: string | null; choices: unknown }[]
+    tabId: string; device: { label: string; name: string | null } | null; tab: { status: string; table: { number: string } }
+    items: { id: string; name: string; quantity: number; unitPriceCents: number; note: string | null; dinerName: string | null; choices: unknown }[]
   }) => ({
     id: o.id, number: o.number, status: o.status, note: o.note, totalCents: o.totalCents, createdAt: o.createdAt,
     preparingAt: o.preparingAt, readyAt: o.readyAt, deliveredAt: o.deliveredAt, canceledAt: o.canceledAt, cancelReason: o.cancelReason,
-    tabId: o.tabId, tabStatus: o.tab.status, tableNumber: o.tab.table.number, deviceLabel: o.device?.label ?? 'Atendente',
-    items: o.items.map((i) => ({ id: i.id, name: i.name, quantity: i.quantity, unitPriceCents: i.unitPriceCents, note: i.note, choices: i.choices as { group: string; name: string; priceDeltaCents: number }[] })),
+    tabId: o.tabId, tabStatus: o.tab.status, tableNumber: o.tab.table.number, deviceLabel: deviceDisplay(o.device),
+    items: o.items.map((i) => ({ id: i.id, name: i.name, quantity: i.quantity, unitPriceCents: i.unitPriceCents, note: i.note, dinerName: i.dinerName, choices: i.choices as { group: string; name: string; priceDeltaCents: number }[] })),
   })
   const orderInclude = {
     items: { orderBy: { id: 'asc' as const } },
-    device: { select: { label: true } },
+    device: { select: { label: true, name: true } },
     tab: { select: { status: true, table: { select: { number: true } } } },
   }
 
@@ -116,6 +120,7 @@ export function tenantStaffRoutes({ db, events }: Ctx) {
     if (!order) throw new HttpError(404, 'Pedido não encontrado.', 'NOT_FOUND')
     if (order.status === 'CANCELED') throw new HttpError(409, 'Este pedido foi cancelado.', 'ORDER_CANCELED')
     const from = order.status as Flow
+    let short: StockShort[] = []
     if (from !== to) {
       const iFrom = ORDER_FLOW.indexOf(from)
       const iTo = ORDER_FLOW.indexOf(to)
@@ -129,12 +134,32 @@ export function tenantStaffRoutes({ db, events }: Ctx) {
         if (idx > iTo) data[col] = null // voltou: este estado ainda não aconteceu
       }
       // "só muda se ainda estiver como eu li": se outro atendente mexeu no meio tempo, este toque é recusado.
-      const { count } = await db.order.updateMany({ where: { id, companyId, status: from }, data })
-      if (count !== 1) throw new HttpError(409, 'Outra pessoa acabou de mudar este pedido. A tela foi atualizada.', 'CONFLICT')
+      const move = async (c: Tx) => {
+        const { count } = await c.order.updateMany({ where: { id, companyId, status: from }, data })
+        if (count !== 1) throw new HttpError(409, 'Outra pessoa acabou de mudar este pedido. A tela foi atualizada.', 'CONFLICT')
+      }
+      // Estoque ligado + o pedido saiu de "Recebido" (a cozinha começou): muda o pedido E baixa o estoque na MESMA transação.
+      // Se a baixa falhar, o pedido também não muda (e vice-versa): o saldo nunca discorda do que a cozinha fez.
+      let consumed = 0
+      if (from === 'RECEIVED' && req.tenant!.features.includes('stock')) {
+        const user = req.companyUser!
+        const r = await db.$transaction(async (tx) => {
+          await lockCompany(tx, companyId)
+          await move(tx)
+          return consumeForOrderDetailed(tx, companyId, id, { id: user.id, name: user.name })
+        })
+        consumed = r.count
+        short = r.short
+      } else {
+        await move(db)
+      }
       events.publish(companyId, { type: 'order.updated', orderId: id, status: to, tabId: order.tabId })
+      if (consumed > 0) events.publish(companyId, { type: 'stock.updated' })
     }
     const fresh = await db.order.findFirstOrThrow({ where: { id, companyId }, include: orderInclude })
-    res.json({ order: orderDto(fresh) })
+    // A baixa nunca negativa o saldo: se algo mudou depois do pedido entrar na fila, baixou só o que havia e a tela da cozinha avisa.
+    const stockWarning = short.length > 0 ? `Estoque insuficiente: ${short.map((x) => `faltaram ${qtyLabel(x.qty, x.unit)} de ${x.name}`).join('; ')}. A baixa foi parcial; confira o estoque.` : null
+    res.json({ order: orderDto(fresh), ...(stockWarning ? { stockWarning } : {}) })
   })
 
   r.post('/orders/:id/cancel', async (req, res) => {
@@ -153,7 +178,7 @@ export function tenantStaffRoutes({ db, events }: Ctx) {
         throw new HttpError(409, 'Já foi pago mais do que a conta ficaria sem este pedido. Resolva os pagamentos antes.', 'OVERPAID')
       }
       await tx.order.update({ where: { id_companyId: { id, companyId } }, data: { status: 'CANCELED', canceledAt: new Date(), cancelReason: reason } })
-      const settled = await settleIfPaid(tx, companyId, order.tabId)
+      const settled = await settleIfPaid(tx, companyId, order.tabId, req.tenant!.features)
       return { tabId: order.tabId, settled }
     })
     events.publish(companyId, { type: 'order.updated', orderId: id, status: 'CANCELED', tabId: out.tabId })
@@ -164,13 +189,13 @@ export function tenantStaffRoutes({ db, events }: Ctx) {
 
   // ───────────── Comandas ─────────────
   const tabRow = (t: {
-    id: string; status: string; partySize: number | null; openedAt: Date; billRequestedAt: Date | null; paidAt: Date | null; canceledAt: Date | null
+    id: string; status: string; partySize: number | null; openedAt: Date; billRequestedAt: Date | null; billMethod: string | null; billScope: string | null; paidAt: Date | null; canceledAt: Date | null
     serviceFeeBps: number; table: { number: string }
     orders: { status: string; totalCents: number }[]; payments: { status: string; amountCents: number }[]; _count: { devices: number }
   }) => {
     const totals = tabTotals({ orders: t.orders, payments: t.payments, serviceFeeBps: t.serviceFeeBps })
     return {
-      id: t.id, status: t.status, tableNumber: t.table.number, partySize: t.partySize, openedAt: t.openedAt, billRequestedAt: t.billRequestedAt,
+      id: t.id, status: t.status, tableNumber: t.table.number, partySize: t.partySize, openedAt: t.openedAt, billRequestedAt: t.billRequestedAt, billMethod: t.billMethod, billScope: t.billScope,
       paidAt: t.paidAt, canceledAt: t.canceledAt, devices: t._count.devices, serviceFeeBps: t.serviceFeeBps,
       orders: t.orders.filter((o) => o.status !== 'CANCELED').length,
       pendingOrders: t.orders.filter((o) => o.status === 'RECEIVED' || o.status === 'PREPARING').length,
@@ -208,13 +233,15 @@ export function tenantStaffRoutes({ db, events }: Ctx) {
       where: { id, companyId },
       select: {
         cancelReason: true, openedByUserId: true,
-        devices: { orderBy: { createdAt: 'asc' }, select: { label: true, createdAt: true } },
+        devices: { orderBy: { createdAt: 'asc' }, select: { label: true, name: true, createdAt: true } },
         payments: { orderBy: { createdAt: 'asc' }, select: { id: true, method: true, status: true, amountCents: true, note: true, createdAt: true, approvedAt: true } },
       },
     })
     const openedBy = extra.openedByUserId ? await db.companyUser.findFirst({ where: { id: extra.openedByUserId, companyId }, select: { name: true } }) : null
     res.setHeader('Cache-Control', 'no-store')
-    res.json({ tab: { ...view, cancelReason: extra.cancelReason, openedBy: openedBy?.name ?? null, devices: extra.devices, payments: extra.payments } })
+    const loyalty = await loyaltyBlockForStaff(db, companyId, id, req.tenant!.features)
+    const people = await loadMembers(db, companyId, id, req.tenant!.features)
+    res.json({ tab: { ...view, cancelReason: extra.cancelReason, openedBy: openedBy?.name ?? null, devices: extra.devices.map((d) => ({ label: deviceDisplay(d), createdAt: d.createdAt })), payments: extra.payments, loyalty, members: people?.members ?? [], looseCard: people?.looseCard ?? null } })
   })
 
   /** O atendente abre a mesa (sempre pode, mesmo que o cliente também possa). */
@@ -254,11 +281,12 @@ export function tenantStaffRoutes({ db, events }: Ctx) {
       if (tab.status === 'PAID' || tab.status === 'CANCELED') throw new HttpError(409, 'A comanda já foi encerrada.', 'TAB_CLOSED')
       const order = await placeOrder(tx, {
         companyId, tabId, deviceId: null, idempotencyKey: body.idempotencyKey, note: body.note, expectedTotalCents: body.expectedTotalCents,
-        items: body.items.map((i) => ({ productId: i.productId, quantity: i.quantity, note: i.note ?? null, choices: i.choices })), capPending: false,
+        items: body.items.map((i) => ({ productId: i.productId, quantity: i.quantity, note: i.note ?? null, choices: i.choices, dinerName: i.dinerName ?? null })), capPending: false,
+        stock: req.tenant!.features.includes('stock'),
       })
       // Pedido novo muda a conta que o cliente tinha pedido: a comanda volta a ficar aberta.
       const reopened = tab.status === 'BILL_REQUESTED'
-      if (reopened) await tx.tab.update({ where: { id_companyId: { id: tabId, companyId } }, data: { status: 'OPEN', billRequestedAt: null } })
+      if (reopened) await tx.tab.update({ where: { id_companyId: { id: tabId, companyId } }, data: { status: 'OPEN', billRequestedAt: null, billMethod: null, billScope: null } })
       return { order, replay: false as const, reopened, tableNumber: tab.table.number }
     })
     if (!done.replay) {
@@ -291,7 +319,7 @@ export function tenantStaffRoutes({ db, events }: Ctx) {
         if (after && after.paidCents > after.totalCents) throw new HttpError(409, 'Já foi pago mais do que a conta ficaria sem a taxa. Resolva os pagamentos antes.', 'OVERPAID')
       }
       await tx.tab.update({ where: { id_companyId: { id, companyId } }, data })
-      return { tableNumber: tab.table.number, settled: await settleIfPaid(tx, companyId, id) }
+      return { tableNumber: tab.table.number, settled: await settleIfPaid(tx, companyId, id, req.tenant!.features) }
     })
     events.publish(companyId, { type: 'tab.updated', tabId: id, tableNumber: out.tableNumber })
     if (out.settled) events.publish(companyId, { type: 'tab.paid', tabId: id })
@@ -341,7 +369,7 @@ export function tenantStaffRoutes({ db, events }: Ctx) {
         throw new HttpError(409, 'Há uma cobrança aguardando na maquininha. Cancele essa cobrança primeiro.', 'POINT_PENDING')
       }
       await tx.payment.updateMany({ where: { companyId, tabId: id, status: 'PENDING' }, data: { status: 'CANCELED' } })
-      await tx.tab.update({ where: { id_companyId: { id, companyId } }, data: { status: 'OPEN', billRequestedAt: null } })
+      await tx.tab.update({ where: { id_companyId: { id, companyId } }, data: { status: 'OPEN', billRequestedAt: null, billMethod: null, billScope: null } })
       return { changed: true, tableNumber: tab.table.number }
     })
     if (out.changed) events.publish(companyId, { type: 'tab.reopened', tabId: id, tableNumber: out.tableNumber })

@@ -3,7 +3,9 @@
  * Sessão de mesa e comanda são a MESMA linha na tabela `tabs` (ver glossário): "sessão ativa" = comanda OPEN, BILL_REQUESTED ou PAYING.
  */
 import { createHash, randomBytes } from 'node:crypto'
+import { z } from 'zod'
 import type { Db, Tx } from '../db.js'
+import { awardStampIfEligible } from './loyalty.js'
 import { tabTotals } from './orders.js'
 
 export const ACTIVE_TAB_STATUSES = ['OPEN', 'BILL_REQUESTED', 'PAYING'] as const
@@ -21,6 +23,19 @@ export const newDeviceToken = () => randomBytes(24).toString('base64url')
 export const hashDeviceToken = (token: string) => createHash('sha256').update(token).digest('hex')
 export const validDeviceToken = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{32}$/.test(v)
 
+// ───────────── Nome do aparelho ─────────────
+/** Como o atendente enxerga quem pediu: o nome que o cliente digitou ("Ana") ou, se não digitou, "Celular 2". Sem aparelho = pedido do atendente. */
+export const deviceDisplay = (d: { name: string | null; label: string } | null | undefined) => (d ? (d.name ?? d.label) : 'Atendente')
+
+/** Nome que o cliente digita ao sentar. Sem caracteres de controle (quebra de linha, nulo) e de 1 a 40 letras. */
+export const customerNameSchema = z
+  .string()
+  .trim()
+  .min(1, 'Informe seu nome.')
+  .max(40, 'Nome: no máximo 40 letras.')
+  // eslint-disable-next-line no-control-regex
+  .refine((s) => !/[\u0000-\u001f\u007f]/.test(s), 'Nome inválido.')
+
 // ───────────── Ajustes da empresa ─────────────
 export async function loadSettings(db: Q, companyId: string) {
   const s = await db.companySettings.findUnique({ where: { companyId } })
@@ -29,6 +44,7 @@ export async function loadSettings(db: Q, companyId: string) {
     staffOpensTables: s?.staffOpensTables ?? false,
     wifiName: s?.wifiName ?? null,
     wifiPassword: s?.wifiPassword ?? null,
+    googleReviewUrl: s?.googleReviewUrl ?? null,
   }
 }
 
@@ -39,7 +55,7 @@ export async function loadTabView(db: Q, companyId: string, tabId: string, viewe
     where: { id: tabId, companyId },
     include: {
       table: { select: { number: true } },
-      orders: { orderBy: { number: 'asc' }, include: { items: { orderBy: { id: 'asc' } }, device: { select: { label: true } } } },
+      orders: { orderBy: { number: 'asc' }, include: { items: { orderBy: { id: 'asc' } }, device: { select: { label: true, name: true } } } },
       payments: { where: { status: 'APPROVED' }, orderBy: { createdAt: 'asc' } },
     },
   })
@@ -53,13 +69,15 @@ export async function loadTabView(db: Q, companyId: string, tabId: string, viewe
     serviceFeeBps: tab.serviceFeeBps,
     openedAt: tab.openedAt,
     billRequestedAt: tab.billRequestedAt,
+    billMethod: tab.billMethod,
+    billScope: tab.billScope,
     paidAt: tab.paidAt,
     ...totals,
     orders: tab.orders.map((o) => ({
       id: o.id, number: o.number, status: o.status, totalCents: o.totalCents, note: o.note, createdAt: o.createdAt,
       mine: viewerDeviceId != null && o.deviceId === viewerDeviceId,
-      deviceLabel: o.device?.label ?? 'Atendente',
-      items: o.items.map((i) => ({ id: i.id, name: i.name, quantity: i.quantity, unitPriceCents: i.unitPriceCents, note: i.note, choices: i.choices as { group: string; name: string; priceDeltaCents: number }[] })),
+      deviceLabel: deviceDisplay(o.device),
+      items: o.items.map((i) => ({ id: i.id, productId: i.productId, name: i.name, quantity: i.quantity, unitPriceCents: i.unitPriceCents, note: i.note, dinerName: i.dinerName, choices: i.choices as { group: string; name: string; priceDeltaCents: number }[] })),
     })),
     payments: tab.payments.map((p) => ({ id: p.id, method: p.method, amountCents: p.amountCents, approvedAt: p.approvedAt })),
   }
@@ -87,12 +105,16 @@ export async function loadTabTotals(q: Q, companyId: string, tabId: string, what
  * Regra D3: a comanda "Em pagamento" vira PAGA quando os pagamentos aprovados cobrem o total.
  * Chamar depois de qualquer coisa que mude o total ou os pagamentos (aprovar pagamento, cancelar pedido, tirar a taxa).
  * Devolve true se acabou de virar paga. Chamar com `lockCompany` ativo.
+ *
+ * `features` são os recursos ligados da empresa: quando a comanda fecha e o recurso "loyalty" está ligado, o carimbo da fidelidade
+ * entra AQUI, na mesma transação (lib/loyalty.ts). É obrigatório de propósito: assim nenhum caminho que fecha comanda esquece do carimbo.
  */
-export async function settleIfPaid(tx: Tx, companyId: string, tabId: string): Promise<boolean> {
+export async function settleIfPaid(tx: Tx, companyId: string, tabId: string, features: readonly string[]): Promise<boolean> {
   const t = await loadTabTotals(tx, companyId, tabId)
   if (!t || t.tab.status !== 'PAYING') return false
   if (t.totalCents > 0 && t.paidCents >= t.totalCents) {
     await tx.tab.update({ where: { id_companyId: { id: tabId, companyId } }, data: { status: 'PAID', paidAt: new Date() } })
+    await awardStampIfEligible(tx, companyId, tabId, features)
     return true
   }
   return false

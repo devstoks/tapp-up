@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Menu, MenuProduct } from '../types'
 
 /** Uma linha do pedido em montagem. Linhas iguais (mesmo produto, mesmas opções, mesma observação) são somadas. */
-export type CartLine = { key: string; productId: string; quantity: number; choices: string[]; note: string }
+export type CartLine = { key: string; productId: string; quantity: number; choices: string[]; note: string; /** Para quem é (só quando há 2+ pessoas no celular). */ dinerName?: string }
 
 /** Identificador aleatório. `crypto.randomUUID` só existe em páginas seguras (https/localhost); em http (teste na rede local) usamos o plano B. */
 export function uuid(): string {
@@ -15,7 +15,7 @@ export function uuid(): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`
 }
 
-export const lineKey = (productId: string, choices: string[], note: string) => `${productId}|${[...choices].sort().join(',')}|${note.trim()}`
+export const lineKey = (productId: string, choices: string[], note: string, dinerName = '') => `${productId}|${[...choices].sort().join(',')}|${note.trim()}|${dinerName.trim()}`
 
 /** Preço de UMA unidade: base + opções escolhidas. É só para mostrar; quem manda no preço é o servidor (que confere o total enviado). */
 export function unitPrice(p: MenuProduct, choices: string[]): number {
@@ -45,7 +45,12 @@ export function useCart(storageKey: string, menu: Menu | null) {
   const [lines, setLines] = useState<CartLine[]>(() => {
     try {
       const raw = JSON.parse(localStorage.getItem(storageKey) ?? '[]')
-      return Array.isArray(raw) ? (raw as CartLine[]).filter((l) => l && typeof l.productId === 'string' && Number.isInteger(l.quantity) && l.quantity > 0) : []
+      return Array.isArray(raw)
+        ? (raw as CartLine[])
+            .filter((l) => l && typeof l.productId === 'string' && Number.isInteger(l.quantity) && l.quantity > 0)
+            // a chave inclui a pessoa; pedidos guardados por versões antigas ganham a chave nova
+            .map((l) => ({ ...l, key: lineKey(l.productId, l.choices ?? [], l.note ?? '', l.dinerName) }))
+        : []
     } catch {
       return []
     }
@@ -56,15 +61,28 @@ export function useCart(storageKey: string, menu: Menu | null) {
 
   const products = useMemo(() => productIndex(menu), [menu])
 
-  const add = useCallback((productId: string, quantity: number, choices: string[], note: string) => {
-    const key = lineKey(productId, choices, note)
+  const add = useCallback((productId: string, quantity: number, choices: string[], note: string, dinerName = '') => {
+    const key = lineKey(productId, choices, note, dinerName)
     setLines((l) => {
       const hit = l.find((x) => x.key === key)
-      return hit ? l.map((x) => (x === hit ? { ...x, quantity: Math.min(99, x.quantity + quantity) } : x)) : [...l, { key, productId, quantity, choices, note: note.trim() }]
+      const who = dinerName.trim()
+      return hit ? l.map((x) => (x === hit ? { ...x, quantity: Math.min(99, x.quantity + quantity) } : x)) : [...l, { key, productId, quantity, choices, note: note.trim(), ...(who ? { dinerName: who } : {}) }]
     })
   }, [])
   const setQty = useCallback((key: string, quantity: number) => setLines((l) => (quantity <= 0 ? l.filter((x) => x.key !== key) : l.map((x) => (x.key === key ? { ...x, quantity: Math.min(99, quantity) } : x)))), [])
   const clear = useCallback(() => setLines([]), [])
+  /** Muda a observação de uma linha. Se ficar igual a outra linha (mesmo produto e opções), as duas viram uma só. */
+  const setNote = useCallback((key: string, note: string) => {
+    setLines((l) => {
+      const me = l.find((x) => x.key === key)
+      if (!me) return l
+      const clean = note.trim().slice(0, 200)
+      const nextKey = lineKey(me.productId, me.choices, clean, me.dinerName)
+      const twin = nextKey === key ? undefined : l.find((x) => x.key === nextKey)
+      if (twin) return l.filter((x) => x !== me).map((x) => (x === twin ? { ...x, quantity: Math.min(99, x.quantity + me.quantity) } : x))
+      return l.map((x) => (x === me ? { ...x, key: nextKey, note: clean } : x))
+    })
+  }, [])
 
   const priced = useMemo(
     () => lines.map((l) => { const p = products.get(l.productId); return { line: l, product: p ?? null, unitCents: p ? unitPrice(p, l.choices) : 0 } }),
@@ -95,6 +113,19 @@ export function useCart(storageKey: string, menu: Menu | null) {
   }
   const resetAttempt = () => { attempt.current = null }
 
-  return { lines, priced, totalCents, count, add, setQty, clear, reconcile, attemptKey, resetAttempt }
+  /** Troca para quem é uma linha. Se ficar igual a outra (mesmo produto, opções, observação e pessoa), as duas viram uma só. */
+  const setDiner = useCallback((key: string, dinerName: string) => {
+    setLines((l) => {
+      const me = l.find((x) => x.key === key)
+      if (!me) return l
+      const who = dinerName.trim()
+      const nextKey = lineKey(me.productId, me.choices, me.note, who)
+      const twin = nextKey === key ? undefined : l.find((x) => x.key === nextKey)
+      if (twin) return l.filter((x) => x !== me).map((x) => (x === twin ? { ...x, quantity: Math.min(99, x.quantity + me.quantity) } : x))
+      return l.map((x) => (x === me ? { ...x, key: nextKey, dinerName: who || undefined } : x))
+    })
+  }, [])
+
+  return { lines, priced, totalCents, count, add, setQty, setNote, setDiner, clear, reconcile, attemptKey, resetAttempt }
 }
 export type Cart = ReturnType<typeof useCart>

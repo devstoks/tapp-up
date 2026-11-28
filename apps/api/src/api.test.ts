@@ -179,12 +179,20 @@ describe('API da plataforma (Postgres real)', { skip }, () => {
       const log = await call('GET', '/api/platform/audit?limit=5', { cookie })
       const hit = log.body.items.find((i: any) => i.action === 'feature.enabled')
       assert.ok(hit)
-      assert.equal(hit.summary, '@lara ligou o recurso Clube de fidelidade na empresa Café Teste (recurso ainda não pronto: só registra a contratação)')
+      assert.equal(hit.summary, '@lara ligou o recurso Clube de fidelidade na empresa Café Teste') // a fidelidade já está pronta: sem aviso
       assert.equal(hit.companySlug, 'cafe-teste')
       // repetir o mesmo estado não gera ruído no log
       await call('PUT', `/api/platform/companies/${companyId}/features/loyalty`, { cookie, body: { enabled: true } })
       const again = await call('GET', '/api/platform/audit?limit=50', { cookie })
       assert.equal(again.body.items.filter((i: any) => i.action === 'feature.enabled').length, 1)
+    })
+
+    it('recurso que ainda não está pronto avisa no log que só registra a contratação', async () => {
+      assert.equal((await call('PUT', `/api/platform/companies/${companyId}/features/branches`, { cookie, body: { enabled: true } })).status, 200)
+      const log = await call('GET', '/api/platform/audit?limit=5', { cookie })
+      const hit = log.body.items.find((i: any) => i.action === 'feature.enabled' && /Filiais/.test(i.summary))
+      assert.equal(hit.summary, '@lara ligou o recurso Filiais na empresa Café Teste (recurso ainda não pronto: só registra a contratação)')
+      assert.equal((await call('PUT', `/api/platform/companies/${companyId}/features/branches`, { cookie, body: { enabled: false } })).status, 200)
     })
 
     it('recurso desconhecido = 404', async () => {

@@ -97,18 +97,18 @@ Contas do restaurante são separadas das do painel (outra tabela, outro cookie `
 
 | Chave | Nome | Preço/mês | Estado |
 |---|---|---|---|
-| `waiter_bell` | Sino do garçom | incluso | em construção |
-| `wifi` | Wi-Fi na tela | incluso | em construção |
-| `reviews` | Avaliações | incluso | em construção |
-| `staff_panel` | Painel do funcionário | incluso | em construção |
-| `loyalty` | Clube de fidelidade | R$ 229,90 | em construção |
+| `waiter_bell` | Sino do garçom | incluso | pronto |
+| `wifi` | Wi-Fi na tela | incluso | pronto |
+| `reviews` | Avaliações | incluso | pronto |
+| `staff_panel` | Painel do funcionário | incluso | pronto |
+| `loyalty` | Clube de fidelidade | R$ 229,90 | pronto (`12-fidelidade.md`) |
 | `delivery` | Delivery próprio | R$ 169,90 | em construção |
 | `ai` | Pacote IA | R$ 100,00 | em construção |
-| `stock` | Estoque | **a definir** | em construção |
+| `stock` | Estoque | **a definir** | pronto (`11-estoque.md`) |
 | `branches` | Filiais | **a definir** | em construção |
 
 "Em construção" = ligar só **registra a contratação** (e o painel pede confirmação). Quando o recurso ficar pronto, troca-se `ready: false` para `true` no catálogo.
-Preços de estoque e filiais não foram definidos por você ainda: ficam fora da mensalidade até lá.
+Preços de estoque e filiais não foram definidos por você ainda: ficam fora da mensalidade até lá (o estoque já funciona; falta só o preço).
 
 ## Banco de dados
 

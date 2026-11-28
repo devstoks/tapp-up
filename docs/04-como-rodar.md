@@ -7,13 +7,13 @@
 | API: 309 testes automáticos (incl. banco PostgreSQL real, log imutável, suspensão, permissões, cobrança, exportação, vários servidores, login do restaurante, cardápio, fotos, cota, mesas, **pedidos, opções, cozinha, comandas, pagamentos, segredos do Mercado Pago, recursos extras**) | ✔ passam |
 | Build compilado da API (`node dist/server.js`) em modo produção, rodando com o papel limitado do banco | ✔ testado |
 | Papel `upvo_app` (não consegue alterar/apagar o log nem mudar a estrutura) | ✔ testado contra PostgreSQL real |
-| Backup/restauração do banco (`pg_dump` / `pg_restore`) | ✔ testado manualmente (os scripts em si dependem do Docker) |
 | Painel no navegador, celular e desktop | ✔ conferido com capturas de tela |
 | Lado do restaurante (ativar conta, cardápio, upload de foto, mesas, impressão de QR) e página do cliente, num navegador de verdade (Chrome automatizado, ponta a ponta) | ✔ conferido, sem erros no console |
 | Painel do restaurante (Cozinha, Comandas, Salão, Ajustes, opções) e cardápio do cliente, ao vivo, celular e desktop, incluindo queda e volta da API e sessão vencida | ✔ conferido no Chrome automatizado, sem erros no console |
 | **Mercado Pago real** (Point, webhook, assinatura) | ✘ **não testado** — só contra um Mercado Pago de mentira; roteiro em `07-dia-3-pedidos.md` (seção 12) |
-| **Docker (build das imagens e `docker compose up`)** | ✘ **não testado** — não havia Docker no ambiente onde foi escrito |
-| **Nginx** (`infra/nginx/default.conf`), **incluindo o bloco do tempo real (SSE)** | ✘ **não testado** |
+| **Docker (build das imagens e `docker compose up`)** | ✘ **não testado** — o ambiente onde foi escrito não baixa imagens do Docker |
+| **Nginx** (`infra/nginx/default.conf`), **incluindo o bloco do tempo real (SSE)** | ✔ testado com um Nginx de verdade, fora do Docker (só o `resolver` do Docker ficou de fora); detalhes em `09-dia-4-subir-na-vps.md` |
+| Backup → restauração do banco (mesmos comandos dos scripts), API com o papel `upvo_app`, **migração entre servidores** (`infra/migrar.sh`) | ✔ testado contra PostgreSQL real (`09-dia-4-subir-na-vps.md`) |
 | `prisma migrate deploy` | ✘ não testado (migrations foram escritas à mão e aplicadas por SQL nos testes) |
 | HTTPS, Cloudflare, backup com cópia externa | ✘ não testado |
 
@@ -67,7 +67,7 @@ cd apps/api && npm run user:create -- --handle matt --name "Matheus" --email voc
 cd apps/api && npm run seed:demo -- --handle matt
 ```
 
-Ele imprime os endereços e as senhas: painel do dono, painel de um atendente e o link de cada mesa (`/m/<código>`, o que o QR abriria). Ele usa as mesmas rotas do painel, então também serve de teste: se algo estiver quebrado, mostra qual passo falhou. Rodar de novo com a mesma empresa avisa que ela já existe; use `--slug cafe-demo2` para criar outra. Só funciona em desenvolvimento (`BASE_DOMAIN=localhost`).
+Ele imprime os endereços e as senhas: painel do dono, painel de um atendente e o link de cada mesa (`/m/<código>`, o que o QR abriria). Para ver a **tela inicial** com banner e logo, envie as duas imagens em `/admin/ajustes` → **Marca da loja** (o seed não envia imagens; sem elas a tela usa o nome da loja). Ele usa as mesmas rotas do painel, então também serve de teste: se algo estiver quebrado, mostra qual passo falhou. Rodar de novo com a mesma empresa avisa que ela já existe; use `--slug cafe-demo2` para criar outra. Só funciona em desenvolvimento (`BASE_DOMAIN=localhost`).
 
 ### "Este site não pode ser acessado" (ou "não foi possível conectar")
 
@@ -86,6 +86,8 @@ TEST_DATABASE_URL=postgresql://upvo:upvo_dev_senha@localhost:5432/postgres npm t
 ```
 
 ## 2. Produção (VPS com Docker)
+
+**Atalho:** `./instalar.sh` faz os passos 1 a 3 sozinho (instala o Docker, gera o `.env` com senhas aleatórias, cria a pasta de fotos e sobe tudo). O passo a passo completo está em `09-dia-4-subir-na-vps.md`. Os passos abaixo são o jeito manual.
 
 1. Contrate a VPS (Ubuntu 24.04), instale Docker e Docker Compose, copie este projeto para `/opt/upvo`.
 2. `cp .env.example .env` e preencha com valores gerados (`openssl rand -hex 32` para cada segredo). **Use só letras e números nas senhas do banco.** Crie a pasta das fotos: `mkdir -p data/uploads && chown 1000:1000 data/uploads` (o container roda como usuário 1000; sem isso o upload de fotos falha com "permissão negada").

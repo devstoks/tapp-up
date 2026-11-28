@@ -1,16 +1,20 @@
 /**
- * Ajustes do restaurante (admin): taxa de serviço, quem abre a mesa, Wi-Fi.
+ * Ajustes do restaurante (admin): taxa de serviço, quem abre a mesa, Wi-Fi, link de avaliação no Google, logo e banner da loja.
  * Ler: qualquer pessoa da equipe. Mudar: só o dono (a taxa mexe no dinheiro que o cliente paga).
  *
  * A taxa NÃO retroage: cada comanda grava a taxa vigente quando é aberta (tabs.serviceFeeBps). Mudar o ajuste vale para as comandas
  * novas, e uma conta que já está aberta não muda de valor no meio do jantar.
  */
-import { Router } from 'express'
+import express, { Router } from 'express'
 import { z } from 'zod'
+import { BRAND_KINDS, deleteBrandImage, isBrandKind, loadBrand, saveBrandImage } from '../lib/brand.js'
 import { requireOwner } from '../lib/companyAuth.js'
 import { HttpError, parse } from '../lib/errors.js'
+import { IMAGE_TYPES, MAX_IMAGE_BYTES, removeFiles } from '../lib/files.js'
+import { refreshLocalUsage } from '../lib/storageUsage.js'
 import { loadSettings } from '../lib/tabs.js'
 import type { Ctx } from '../app.js'
+import { mediaUrl } from './tenantMenu.js'
 
 /** Texto opcional: vazio vira "sem valor" (null). */
 const optionalText = (max: number, label: string) =>
@@ -21,13 +25,26 @@ const putSchema = z.object({
   staffOpensTables: z.boolean().optional(),
   wifiName: optionalText(32, 'Nome do Wi-Fi').optional(),
   wifiPassword: optionalText(63, 'Senha do Wi-Fi').optional(),
+  googleReviewUrl: z
+    .union([z.string().trim().max(300, 'Link do Google: no máximo 300 caracteres.'), z.null()])
+    .transform((v) => (v ? v : null))
+    .refine((v) => v === null || /^https:\/\/[^\s]+$/i.test(v), 'O link do Google precisa começar com https://')
+    .optional(),
 })
 
-export function tenantSettingsRoutes({ db }: Ctx) {
+export function tenantSettingsRoutes({ db, cfg }: Ctx) {
   const r = Router()
+  const syncUsage = async (companyId: string) => {
+    if (cfg.role !== 'main') return
+    try {
+      await refreshLocalUsage(db, companyId)
+    } catch (err) {
+      console.error('[espaço] não consegui atualizar o uso:', err)
+    }
+  }
 
   r.get('/settings', async (req, res) => {
-    res.json({ settings: await loadSettings(db, req.tenant!.id), wifiAvailable: req.tenant!.features.includes('wifi') })
+    res.json({ settings: await loadSettings(db, req.tenant!.id), wifiAvailable: req.tenant!.features.includes('wifi'), reviewsAvailable: req.tenant!.features.includes('reviews') })
   })
 
   r.put('/settings', requireOwner, async (req, res) => {
@@ -47,9 +64,43 @@ export function tenantSettingsRoutes({ db }: Ctx) {
       ...(body.staffOpensTables !== undefined ? { staffOpensTables: body.staffOpensTables } : {}),
       ...(body.wifiName !== undefined ? { wifiName: body.wifiName } : {}),
       ...(body.wifiPassword !== undefined ? { wifiPassword: body.wifiPassword } : {}),
+      ...(body.googleReviewUrl !== undefined ? { googleReviewUrl: body.googleReviewUrl } : {}),
     }
     await db.companySettings.upsert({ where: { companyId }, create: { companyId, ...data }, update: data })
     res.json({ settings: await loadSettings(db, companyId) })
+  })
+
+  // ───────────── Logo e banner da loja ─────────────
+  const brandDto = async (companyId: string) => {
+    const b = await loadBrand(db, companyId)
+    return { logo: b.logo ? { url: mediaUrl(b.logo.fileName), bytes: b.logo.bytes } : null, banner: b.banner ? { url: mediaUrl(b.banner.fileName), bytes: b.banner.bytes } : null }
+  }
+  const brandKind = (v: unknown) => {
+    if (!isBrandKind(v)) throw new HttpError(404, 'Use "logo" ou "banner".', 'NOT_FOUND')
+    return v
+  }
+
+  r.get('/brand', async (req, res) => {
+    res.json({ brand: await brandDto(req.tenant!.id) })
+  })
+
+  /** O corpo é a IMAGEM CRUA (como nas fotos de produto). A tela reduz e recomprime antes de enviar. */
+  r.post('/brand/:kind', requireOwner, express.raw({ type: IMAGE_TYPES, limit: MAX_IMAGE_BYTES }), async (req, res) => {
+    const kind = brandKind(req.params.kind)
+    const data = req.body
+    if (!Buffer.isBuffer(data) || data.length === 0) throw new HttpError(415, 'Envie a imagem como JPEG, PNG ou WebP.', 'UNSUPPORTED_MEDIA')
+    const { replaced } = await saveBrandImage(db, cfg, req.tenant!, kind, data)
+    if (replaced) await removeFiles(cfg, req.tenant!.id, [replaced])
+    await syncUsage(req.tenant!.id)
+    res.status(201).json({ brand: await brandDto(req.tenant!.id) })
+  })
+
+  r.delete('/brand/:kind', requireOwner, async (req, res) => {
+    const kind = brandKind(req.params.kind)
+    const name = await deleteBrandImage(db, req.tenant!.id, kind)
+    if (name) await removeFiles(cfg, req.tenant!.id, [name])
+    await syncUsage(req.tenant!.id)
+    res.json({ brand: await brandDto(req.tenant!.id) })
   })
 
   return r

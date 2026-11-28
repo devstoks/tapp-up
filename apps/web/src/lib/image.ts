@@ -7,7 +7,16 @@
  */
 const MAX_SIDE = 1600
 
-export async function prepareImage(file: File): Promise<Blob> {
+type Prepare = {
+  /** Lado maior, em px (padrão 1600). */
+  maxSide?: number
+  /** Corta o centro em quadrado (logo). */
+  square?: boolean
+  /** PNG mantém a transparência (logo); JPEG é menor (fotos). */
+  format?: 'jpeg' | 'png'
+}
+
+export async function prepareImage(file: File, opts: Prepare = {}): Promise<Blob> {
   if (!/^image\//.test(file.type) && !/\.(jpe?g|png|webp|heic|heif)$/i.test(file.name)) throw new Error('Escolha um arquivo de imagem (JPEG, PNG ou WebP).')
   let bitmap: ImageBitmap
   try {
@@ -15,19 +24,29 @@ export async function prepareImage(file: File): Promise<Blob> {
   } catch {
     throw new Error('Não consegui abrir essa foto. Tente uma em JPEG, PNG ou WebP.')
   }
-  const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height))
-  const w = Math.max(1, Math.round(bitmap.width * scale))
-  const h = Math.max(1, Math.round(bitmap.height * scale))
+  const maxSide = opts.maxSide ?? MAX_SIDE
+  const png = opts.format === 'png'
+  // Quadrado: corta a maior fatia central; senão usa a imagem inteira.
+  const side = Math.min(bitmap.width, bitmap.height)
+  const sx = opts.square ? Math.round((bitmap.width - side) / 2) : 0
+  const sy = opts.square ? Math.round((bitmap.height - side) / 2) : 0
+  const sw = opts.square ? side : bitmap.width
+  const sh = opts.square ? side : bitmap.height
+  const scale = Math.min(1, maxSide / Math.max(sw, sh))
+  const w = Math.max(1, Math.round(sw * scale))
+  const h = Math.max(1, Math.round(sh * scale))
   const canvas = document.createElement('canvas')
   canvas.width = w
   canvas.height = h
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('Seu navegador não conseguiu preparar a foto.')
-  ctx.fillStyle = '#fff' // PNG com fundo transparente vira fundo branco (JPEG não tem transparência)
-  ctx.fillRect(0, 0, w, h)
-  ctx.drawImage(bitmap, 0, 0, w, h)
+  if (!png) {
+    ctx.fillStyle = '#fff' // PNG com fundo transparente vira fundo branco (JPEG não tem transparência)
+    ctx.fillRect(0, 0, w, h)
+  }
+  ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, w, h)
   bitmap.close()
-  const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, 'image/jpeg', 0.85))
+  const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, png ? 'image/png' : 'image/jpeg', 0.85))
   if (!blob) throw new Error('Não consegui preparar a foto. Tente outra.')
   return blob
 }

@@ -6,8 +6,8 @@
 // todas com `companyId` (é isso que separa uma empresa da outra: multi-tenant).
 
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
   // Sem isto o código gerado importa "./internal/class" (sem extensão) e o Node, depois do build, não acha o arquivo.
   importFileExtension = "js"
 }
@@ -70,29 +70,29 @@ model PlatformUser {
 
 /// Cada restaurante/cafeteria cliente. O `slug` vira o endereço: <slug>.seudominio.com.br
 model Company {
-  id             String        @id @default(uuid()) @db.Uuid
-  slug           String        @unique
-  name           String
-  status         CompanyStatus @default(ONBOARDING)
-  statusReason   String?
-  contactName    String?
-  contactPhone   String?
-  contactEmail   String?
-  tablesCount    Int           @default(0)
-  contractMonths Int? // 6 ou 12
-  basePriceCents Int           @default(7990) // mensalidade do pacote base
-  billingDay     Int           @default(10) // dia do vencimento (1 a 28)
-  storageQuotaMb Int           @default(5120) // 5 GB de mídia por empresa
+  id                 String        @id @default(uuid()) @db.Uuid
+  slug               String        @unique
+  name               String
+  status             CompanyStatus @default(ONBOARDING)
+  statusReason       String?
+  contactName        String?
+  contactPhone       String?
+  contactEmail       String?
+  tablesCount        Int           @default(0)
+  contractMonths     Int? // 6 ou 12
+  basePriceCents     Int           @default(7990) // mensalidade do pacote base
+  billingDay         Int           @default(10) // dia do vencimento (1 a 28)
+  storageQuotaMb     Int           @default(5120) // 5 GB de mídia por empresa
   /// Espaço usado, REPORTADO pelo servidor onde a empresa mora (a cada ~1 min). O número exato e ao vivo está no admin da empresa.
-  storageUsedBytes   BigInt    @default(0)
-  storageFiles       Int       @default(0)
+  storageUsedBytes   BigInt        @default(0)
+  storageFiles       Int           @default(0)
   storageReportedAt  DateTime?
   /// Link de ativação do dono (só o hash; vale por tempo limitado e uma única vez). Ver lib/setup.ts.
   setupCodeHash      String?
   setupCodeExpiresAt DateTime?
-  notes          String?
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
+  notes              String?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
 
   /// Em qual servidor (VPS) a empresa mora. É por aqui que o painel único gerencia empresas espalhadas.
   serverId String @db.Uuid
@@ -188,7 +188,6 @@ model AuditLog {
   @@map("audit_logs")
 }
 
-
 // ══════════════════════════════════════════════════════════════════════════════════════════════════
 // LADO DO RESTAURANTE (Dia 2). Estas tabelas moram no servidor onde a empresa é atendida.
 // REGRA: `companyId` é um UUID simples, SEM relação com Company (no servidor secundário `companies` está vazia).
@@ -202,6 +201,9 @@ enum CompanyRole {
 
 enum StoredFileKind {
   PRODUCT_IMAGE
+  OPTION_IMAGE
+  BRAND_LOGO
+  BRAND_BANNER
 }
 
 /// Quem entra no admin do restaurante (empresa.dominio/admin). Separado das contas da UPVO.
@@ -227,6 +229,8 @@ model Category {
   id        String   @id @default(uuid()) @db.Uuid
   companyId String   @db.Uuid
   name      String
+  /// Categoria de destaque: é por onde o Feed do cliente começa. No máximo uma por empresa (índice parcial no banco).
+  featured  Boolean  @default(false)
   createdAt DateTime @default(now())
 
   products Product[]
@@ -254,6 +258,7 @@ model Product {
   category     Category      @relation(fields: [categoryId, companyId], references: [id, companyId], onDelete: Restrict)
   files        StoredFile[]
   optionGroups OptionGroup[]
+  recipeLines  RecipeLine[]
 
   @@unique([id, companyId])
   @@index([companyId, active])
@@ -268,12 +273,16 @@ model StoredFile {
   fileName  String         @unique // nome aleatório gerado pelo servidor (nunca o nome que veio do cliente)
   mime      String
   bytes     Int
-  productId String         @db.Uuid
+  productId String?        @db.Uuid
+  /// Só OPTION_IMAGE: a opção (ex.: "Grande") a que a foto pertence. Uma foto por opção. O produto continua em `productId`.
+  choiceId  String?        @unique @db.Uuid
   position  Int            @default(0)
   createdAt DateTime       @default(now())
 
-  product Product @relation(fields: [productId, companyId], references: [id, companyId], onDelete: Cascade)
+  product Product?      @relation(fields: [productId, companyId], references: [id, companyId], onDelete: Cascade)
+  choice  OptionChoice? @relation(fields: [choiceId, companyId], references: [id, companyId], onDelete: Cascade)
 
+  @@unique([choiceId, companyId])
   @@index([companyId])
   @@index([productId])
   @@map("stored_files")
@@ -315,12 +324,27 @@ enum OrderStatus {
   CANCELED
 }
 
+/// Como o cliente diz que prefere pagar ao pedir a conta (é só um aviso para o atendente; o pagamento de verdade é registrado por ele).
+enum BillMethod {
+  PIX
+  DEBIT
+  CREDIT
+  CASH
+}
+
+/// Quem paga: a mesa toda numa conta só, ou cada pessoa a sua parte.
+enum BillScope {
+  TABLE
+  INDIVIDUAL
+}
+
 enum PaymentMethod {
   CASH
   PIX
   CARD // maquininha do próprio restaurante, registrada pelo atendente
   MP_POINT // Mercado Pago Point (confirmado por webhook)
   OTHER
+  REWARD // prêmio da fidelidade: desconto na comanda, NÃO é dinheiro (não entra no caixa nem no "recebido")
 }
 
 enum PaymentStatus {
@@ -338,6 +362,8 @@ model CompanySettings {
   staffOpensTables Boolean  @default(false)
   wifiName         String?
   wifiPassword     String?
+  /// Link para o cliente avaliar a loja no Google (opcional).
+  googleReviewUrl  String?
   updatedAt        DateTime @updatedAt
 
   @@map("company_settings")
@@ -372,7 +398,9 @@ model OptionChoice {
   createdAt       DateTime @default(now())
 
   group OptionGroup @relation(fields: [groupId, companyId], references: [id, companyId], onDelete: Cascade)
+  file  StoredFile?
 
+  @@unique([id, companyId])
   @@index([groupId])
   @@map("option_choices")
 }
@@ -388,18 +416,27 @@ model Tab {
   openedByUserId  String?   @db.Uuid
   openedAt        DateTime  @default(now())
   billRequestedAt DateTime?
+  /// O que o cliente escolheu na tela "Como você quer pagar?" (vazio = deixou para o atendente). Some quando a comanda é reaberta.
+  billMethod      BillMethod?
+  billScope       BillScope?
   paidAt          DateTime?
   canceledAt      DateTime?
   cancelReason    String?
+  /// Cartão de fidelidade ligado a esta comanda (o carimbo vai para ele quando a comanda for paga). Vazio = sem cartão.
+  customerId      String?   @db.Uuid
 
-  table    CafeTable   @relation(fields: [tableId, companyId], references: [id, companyId], onDelete: Restrict)
+  table    CafeTable        @relation(fields: [tableId, companyId], references: [id, companyId], onDelete: Restrict)
+  customer LoyaltyCustomer? @relation(fields: [customerId, companyId], references: [id, companyId], onDelete: Restrict)
+  memberCards TabMemberCard[]
   orders   Order[]
   payments Payment[]
   devices  TabDevice[]
+  loyalty  LoyaltyLedger[]
 
   @@unique([id, companyId])
   @@index([companyId, status])
   @@index([companyId, openedAt])
+  @@index([customerId])
   @@map("tabs")
 }
 
@@ -409,6 +446,8 @@ model TabDevice {
   tabId     String   @db.Uuid
   tokenHash String
   label     String
+  /// Nome que o cliente digitou ao sentar (opcional). Quando existe, o atendente vê este nome no lugar de "Celular N".
+  name      String?
   createdAt DateTime @default(now())
 
   tab    Tab     @relation(fields: [tabId, companyId], references: [id, companyId], onDelete: Restrict)
@@ -436,9 +475,10 @@ model Order {
   canceledAt     DateTime?
   cancelReason   String?
 
-  tab    Tab        @relation(fields: [tabId, companyId], references: [id, companyId], onDelete: Restrict)
-  device TabDevice? @relation(fields: [deviceId, companyId], references: [id, companyId], onDelete: Restrict)
-  items  OrderItem[]
+  tab            Tab             @relation(fields: [tabId, companyId], references: [id, companyId], onDelete: Restrict)
+  device         TabDevice?      @relation(fields: [deviceId, companyId], references: [id, companyId], onDelete: Restrict)
+  items          OrderItem[]
+  stockMovements StockMovement[]
 
   @@unique([id, companyId])
   @@unique([companyId, number])
@@ -457,6 +497,8 @@ model OrderItem {
   unitPriceCents Int
   quantity       Int
   note           String?
+  /// Para quem é o item, quando duas ou mais pessoas pedem pelo mesmo celular ("Maria", "Matheus"). Vazio = pedido de quem está no celular.
+  dinerName      String?
   choices        Json    @default("[]")
 
   order Order @relation(fields: [orderId, companyId], references: [id, companyId], onDelete: Cascade)
@@ -480,8 +522,10 @@ model Payment {
   createdAt       DateTime      @default(now())
   approvedAt      DateTime?
 
-  tab Tab @relation(fields: [tabId, companyId], references: [id, companyId], onDelete: Restrict)
+  tab           Tab             @relation(fields: [tabId, companyId], references: [id, companyId], onDelete: Restrict)
+  loyaltyLedger LoyaltyLedger[]
 
+  @@unique([id, companyId])
   @@unique([companyId, idempotencyKey])
   @@index([tabId])
   @@map("payments")
@@ -527,4 +571,183 @@ model PaymentAccount {
   updatedAt        DateTime @updatedAt
 
   @@map("payment_accounts")
+}
+
+/// Fechamento de caixa por turno (somente inserção: gatilhos no banco). Cobre os pagamentos aprovados depois do fechamento anterior.
+/// `expected` e `counted` são mapas método → { count, cents } e método → cents; `differences` = contado − esperado por método.
+model CashClosing {
+  id                 String    @id @default(uuid()) @db.Uuid
+  companyId          String    @db.Uuid
+  closedAt           DateTime  @default(now())
+  periodStart        DateTime?
+  closedByUserId     String?   @db.Uuid
+  closedByName       String
+  expected           Json
+  counted            Json
+  differences        Json
+  expectedTotalCents Int
+  countedTotalCents  Int
+  differenceCents    Int
+  note               String?
+
+  @@index([companyId, closedAt(sort: Desc)])
+  @@map("cash_closings")
+}
+
+enum StockUnit {
+  G
+  ML
+  UN
+}
+
+enum StockMovementKind {
+  ENTRY // entrada (compra)
+  LOSS // perda (vencido, quebrou, queimou...)
+  COUNT // contagem de inventário: grava a diferença encontrada
+  CONSUMPTION // baixa automática de um pedido
+}
+
+/// Insumo: o que a casa compra e gasta. Quantidades sempre em inteiros na unidade-base (g, ml ou un).
+model StockItem {
+  id        String    @id @default(uuid()) @db.Uuid
+  companyId String    @db.Uuid
+  name      String
+  unit      StockUnit
+  minQty    Int       @default(0)
+  active    Boolean   @default(true)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  recipeLines RecipeLine[]
+  movements   StockMovement[]
+
+  @@unique([id, companyId])
+  @@map("stock_items")
+}
+
+/// Ficha técnica: quanto de cada insumo UMA unidade do produto gasta.
+model RecipeLine {
+  id        String @id @default(uuid()) @db.Uuid
+  companyId String @db.Uuid
+  productId String @db.Uuid
+  itemId    String @db.Uuid
+  qty       Int
+
+  product Product   @relation(fields: [productId, companyId], references: [id, companyId], onDelete: Cascade)
+  item    StockItem @relation(fields: [itemId, companyId], references: [id, companyId], onDelete: Restrict)
+
+  @@unique([productId, itemId])
+  @@index([itemId])
+  @@map("recipe_lines")
+}
+
+/// Livro do estoque: somente de inserção. O saldo de um insumo é a SOMA de `qty` das suas linhas (não existe saldo guardado).
+model StockMovement {
+  id              String            @id @default(uuid()) @db.Uuid
+  companyId       String            @db.Uuid
+  itemId          String            @db.Uuid
+  kind            StockMovementKind
+  qty             Int
+  orderId         String?           @db.Uuid
+  note            String?
+  createdByUserId String?           @db.Uuid
+  createdByName   String?
+  createdAt       DateTime          @default(now())
+
+  item  StockItem @relation(fields: [itemId, companyId], references: [id, companyId], onDelete: Restrict)
+  order Order?    @relation(fields: [orderId, companyId], references: [id, companyId], onDelete: Restrict)
+
+  @@index([companyId, itemId, createdAt(sort: Desc)])
+  @@map("stock_movements")
+}
+
+// ───────────────────────── Fidelidade por carimbos ─────────────────────────
+
+enum LoyaltyKind {
+  STAMP // +1: a comanda ligada ao cartão foi paga
+  REDEEM // −N: carimbos trocados por um prêmio (vira um pagamento REWARD na comanda)
+  REVERSAL // +N: o prêmio foi desfeito antes de a comanda ser paga
+  ADJUST // ±: correção feita pelo dono, com motivo escrito
+}
+
+/// Regras do programa. Uma linha por empresa. Mudar as regras não mexe nos saldos já ganhos.
+model LoyaltyProgram {
+  id               String   @id @default(uuid()) @db.Uuid
+  companyId        String   @unique @db.Uuid
+  active           Boolean  @default(false)
+  stampsNeeded     Int      @default(10)
+  rewardLabel      String   @default("Café grátis")
+  rewardCents      Int      @default(1000)
+  minPurchaseCents Int      @default(0)
+  updatedAt        DateTime @updatedAt
+
+  @@map("loyalty_programs")
+}
+
+/// Cliente do cartão. Só existe com consentimento (LGPD). `phone` é só dígitos com DDD; apagar = anonimizar (phone e tokenHash viram nulos).
+model LoyaltyCustomer {
+  id             String    @id @default(uuid()) @db.Uuid
+  companyId      String    @db.Uuid
+  name           String
+  phone          String?
+  tokenHash      String?
+  claimUntil     DateTime?
+  consentAt      DateTime  @default(now())
+  consentVersion String
+  createdAt      DateTime  @default(now())
+  anonymizedAt   DateTime?
+
+  tabs   Tab[]
+  ledger LoyaltyLedger[]
+  memberCards TabMemberCard[]
+
+  @@unique([id, companyId])
+  @@unique([companyId, phone])
+  @@unique([companyId, tokenHash])
+  @@map("loyalty_customers")
+}
+
+/// Cartão de fidelidade de uma PESSOA da mesa. A comanda pode ter vários (um por pessoa); `tabs.customerId` continua sendo o primeiro cartão ligado.
+/// A pessoa não é uma tabela: ela aparece dos nomes dos celulares e do "para quem" dos itens. `memberKey` é o nome sem acento/maiúscula ("maria")
+/// ou "d:<id do celular>" quando a pessoa não deu nome.
+model TabMemberCard {
+  id            String   @id @default(uuid()) @db.Uuid
+  companyId     String   @db.Uuid
+  tabId         String   @db.Uuid
+  memberKey     String
+  memberName    String
+  customerId    String   @db.Uuid
+  createdByName String?
+  createdAt     DateTime @default(now())
+
+  tab      Tab             @relation(fields: [tabId, companyId], references: [id, companyId], onDelete: Restrict)
+  customer LoyaltyCustomer @relation(fields: [customerId, companyId], references: [id, companyId], onDelete: Restrict)
+
+  @@unique([companyId, tabId, memberKey])
+  @@unique([companyId, tabId, customerId])
+  @@index([customerId])
+  @@map("tab_member_cards")
+}
+
+/// Livro da fidelidade: somente de inserção. O saldo de carimbos de um cliente é a SOMA de `qty` das suas linhas.
+model LoyaltyLedger {
+  id              String      @id @default(uuid()) @db.Uuid
+  companyId       String      @db.Uuid
+  customerId      String      @db.Uuid
+  kind            LoyaltyKind
+  qty             Int
+  tabId           String?     @db.Uuid
+  paymentId       String?     @db.Uuid
+  note            String?
+  createdByUserId String?     @db.Uuid
+  createdByName   String?
+  createdAt       DateTime    @default(now())
+
+  customer LoyaltyCustomer @relation(fields: [customerId, companyId], references: [id, companyId], onDelete: Restrict)
+  tab      Tab?            @relation(fields: [tabId, companyId], references: [id, companyId], onDelete: Restrict)
+  payment  Payment?        @relation(fields: [paymentId, companyId], references: [id, companyId], onDelete: Restrict)
+
+  @@index([companyId, customerId, createdAt(sort: Desc)])
+  @@index([companyId, createdAt(sort: Desc)])
+  @@map("loyalty_ledger")
 }

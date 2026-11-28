@@ -10,7 +10,7 @@ export const ORDER_TONE: Record<OrderStatus, 'brand' | 'warn' | 'ok' | 'neutral'
 export const TAB_LABEL: Record<TabStatus, string> = { OPEN: 'Aberta', BILL_REQUESTED: 'Pediu a conta', PAYING: 'Em pagamento', PAID: 'Paga', CANCELED: 'Cancelada' }
 export const TAB_TONE: Record<TabStatus, 'brand' | 'warn' | 'ok' | 'neutral' | 'bad'> = { OPEN: 'neutral', BILL_REQUESTED: 'warn', PAYING: 'brand', PAID: 'ok', CANCELED: 'bad' }
 
-export const METHOD_LABEL: Record<PaymentMethod, string> = { CASH: 'Dinheiro', PIX: 'Pix', CARD: 'Cartão (maquininha da casa)', MP_POINT: 'Maquininha Mercado Pago', OTHER: 'Outro' }
+export const METHOD_LABEL: Record<PaymentMethod, string> = { CASH: 'Dinheiro', PIX: 'Pix', CARD: 'Cartão (maquininha da casa)', MP_POINT: 'Maquininha Mercado Pago', OTHER: 'Outro', REWARD: 'Prêmio da fidelidade' }
 export const PAYMENT_LABEL: Record<PaymentStatus, string> = { PENDING: 'Aguardando', APPROVED: 'Aprovado', REJECTED: 'Recusado', CANCELED: 'Cancelado', REFUNDED: 'Estornado' }
 export const PAYMENT_TONE: Record<PaymentStatus, 'brand' | 'warn' | 'ok' | 'neutral' | 'bad'> = { PENDING: 'warn', APPROVED: 'ok', REJECTED: 'bad', CANCELED: 'neutral', REFUNDED: 'bad' }
 

@@ -73,10 +73,10 @@ export const FEATURE_CATALOG: FeatureDef[] = [
   { key: 'wifi', label: 'Wi-Fi na tela', description: 'Mostra o nome e a senha do Wi-Fi com botão de copiar.', priceCents: 0, ready: true },
   { key: 'reviews', label: 'Avaliações', description: 'Nota e comentário do cliente, com alerta para a gerência em nota baixa.', priceCents: 0, ready: true },
   { key: 'staff_panel', label: 'Painel do funcionário', description: 'Mesas, pedidos prontos e chamados nos tablets e celulares da equipe.', priceCents: 0, ready: true },
-  { key: 'loyalty', label: 'Clube de fidelidade', description: 'Pontos, prêmios, níveis, indicação, ranking e cartão na carteira do celular.', priceCents: 22990, ready: false },
+  { key: 'loyalty', label: 'Clube de fidelidade', description: 'Cartão de carimbos: o cliente cria o cartão no celular, cada comanda paga vale um carimbo e o atendente troca os carimbos por desconto. (Níveis, indicação e carteira do celular ainda não existem.)', priceCents: 22990, ready: true },
   { key: 'delivery', label: 'Delivery próprio', description: 'Pedidos para entrega com taxa por distância, cozinha e acompanhamento.', priceCents: 16990, ready: false },
   { key: 'ai', label: 'Pacote IA', description: '650 créditos por mês: respostas a avaliações, chat do cardápio, prato em 3D e vídeo.', priceCents: 10000, ready: false },
-  { key: 'stock', label: 'Estoque', description: 'Ficha técnica por produto e baixa automática a cada venda. (Preço ainda não definido.)', priceCents: null, ready: false },
+  { key: 'stock', label: 'Estoque', description: 'Ficha técnica por produto e baixa automática de estoque quando a cozinha começa a preparar. (Preço ainda não definido.)', priceCents: null, ready: true },
   { key: 'branches', label: 'Filiais', description: 'Visão do dono sobre todas as unidades da rede. (Preço ainda não definido.)', priceCents: null, ready: false },
 ]
 

@@ -1,14 +1,18 @@
-import { CreditCard, Minus, Plus, Receipt, Undo2 } from 'lucide-react'
+import { CreditCard, Gift, Minus, Plus, Receipt, Undo2 } from 'lucide-react'
 import { useState } from 'react'
 import { api, errMsg } from '../../../lib/api'
 import { brl, dateTime, timeAgo } from '../../../lib/format'
 import { useLoad } from '../../../lib/hooks'
-import { Badge, Button, ErrorBox, Modal, Spinner, cx, useToast } from '../../../panel/ui'
+import { Badge, Button, ErrorBox, Modal, ModalClose, Spinner, cx, useToast } from '../../../panel/ui'
+import { uuid } from '../../customer/cart'
 import AddOrder from './AddOrder'
+import { billChoiceLabel } from '../../customer/billLabels'
 import { useLiveLoad } from './live'
+import { LinkCustomerModal, stampWord } from './LoyaltyDialogs'
 import { METHOD_LABEL, PAYMENT_LABEL, PAYMENT_TONE, ReasonModal, StatusBadge, TAB_LABEL, TAB_TONE, choicesLine } from './parts'
 import { PayManual, PayPoint } from './PayForms'
-import type { MpAccount, TabDetailData, TabPayment } from './types'
+import { MemberCard } from './TabMembers'
+import type { MemberCardInfo, MpAccount, TabDetailData, TabPayment } from './types'
 
 type Top =
   | { kind: 'add' }
@@ -18,6 +22,7 @@ type Top =
   | { kind: 'cancelPayment'; payment: TabPayment }
   | { kind: 'confirm'; title: string; text: string; label: string; run: () => Promise<void> }
   | { kind: 'party' }
+  | { kind: 'linkCustomer'; member?: { key: string; name: string } }
 
 function Row({ label, value, strong, tone }: { label: string; value: string; strong?: boolean; tone?: 'ok' | 'warn' }) {
   return <div className={cx('flex items-baseline justify-between gap-3', strong ? 'text-base font-semibold' : 'text-sm', tone === 'ok' && 'text-ok', tone === 'warn' && 'text-warn')}><dt className={strong ? '' : 'text-muted'}>{label}</dt><dd className="tabular-nums">{value}</dd></div>
@@ -56,6 +61,8 @@ export default function TabDetail({ id, onClose, onChanged }: { id: string; onCl
   const paying = tab.status === 'PAYING'
   const pendingPoint = tab.payments.filter((p) => p.method === 'MP_POINT' && p.status === 'PENDING').reduce((s, p) => s + p.amountCents, 0)
   const feeWaived = tab.serviceFeeBps === 0
+  const loyalty = tab.loyalty
+  const rewardPaid = loyalty?.reward?.amountCents ?? 0
 
   // ───────── Ações em andamento (uma janela de cada vez) ─────────
   if (top?.kind === 'add') return <AddOrder tabId={tab.id} tableNumber={tab.tableNumber} onClose={back} onDone={() => { back(); void refresh() }} />
@@ -105,108 +112,185 @@ export default function TabDetail({ id, onClose, onChanged }: { id: string; onCl
       </Modal>
     )
   }
+  if (top?.kind === 'linkCustomer') return <LinkCustomerModal tabId={tab.id} member={top.member} onClose={back} onLinked={() => { back(); void refresh() }} />
   if (top?.kind === 'party') {
     return <PartyModal current={tab.partySize} onClose={back} onSave={async (n) => { await api(`/tenant/admin/tabs/${tab.id}`, { method: 'PATCH', body: { partySize: n } }); back(); await refresh() }} />
   }
 
+  // ───────── Fidelidade ─────────
+  // A chave nasce quando a janela de confirmação abre: tocar de novo (a internet caiu) repete a MESMA tentativa e o servidor não cobra os carimbos duas vezes.
+  const askRedeem = (card: MemberCardInfo) => {
+    if (!loyalty) return
+    const key = uuid()
+    setTop({
+      kind: 'confirm', title: 'Aplicar o prêmio', label: 'Aplicar prêmio',
+      text: `Troca ${loyalty.stampsNeeded} ${stampWord(loyalty.stampsNeeded)} de ${card.name} por “${loyalty.rewardLabel}”: a conta cai ${brl(Math.min(loyalty.rewardCents, tab.remainingCents))}${loyalty.rewardCents > tab.remainingCents ? ' (o que falta pagar)' : ''}. Os carimbos saem agora. ${card.name} não ganha carimbo novo nesta comanda; os outros cartões da mesa ganham normalmente.`,
+      run: async () => {
+        const r = await api<{ tabSettled: boolean }>(`/tenant/admin/tabs/${tab.id}/loyalty/redeem`, { method: 'POST', body: { idempotencyKey: key, customerId: card.customerId } })
+        toast(r.tabSettled ? 'Prêmio aplicado. Comanda paga.' : 'Prêmio aplicado.')
+      },
+    })
+  }
+  const rewardOwner = [...tab.members.map((m) => m.card), tab.looseCard].find((c) => c && c.customerId === loyalty?.reward?.customerId)?.name
+  const askUndoReward = () => setTop({
+    kind: 'confirm', title: 'Desfazer o prêmio', label: 'Desfazer prêmio',
+    text: `O desconto de ${brl(rewardPaid)} sai da conta e os ${loyalty?.stampsNeeded ?? ''} ${stampWord(loyalty?.stampsNeeded ?? 2)} voltam para ${rewardOwner ?? 'o cliente'}.`,
+    run: async () => { await api(`/tenant/admin/tabs/${tab.id}/loyalty/undo`, { method: 'POST', body: {} }); toast('Prêmio desfeito. Os carimbos voltaram.') },
+  })
+  const unlinkCard = (memberKey: string | null) => void act('unlink', async () => {
+    await api(`/tenant/admin/tabs/${tab.id}/loyalty/link${memberKey ? `?memberKey=${encodeURIComponent(memberKey)}` : ''}`, { method: 'DELETE' })
+    toast('Cartão desligado.')
+  })
+
   // ───────── Janela principal ─────────
   const orders = tab.orders
   const live = orders.filter((o) => o.status !== 'CANCELED')
+  const members = tab.members
+  const rewardNote = tab.paidCents - rewardPaid
   return (
-    <Modal title={`Mesa ${tab.tableNumber}`} onClose={onClose} wide>
-      <div className="space-y-5">
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge tone={TAB_TONE[tab.status]}>{TAB_LABEL[tab.status]}</Badge>
-          <button onClick={() => !closed && setTop({ kind: 'party' })} disabled={closed} className="rounded-full bg-soft px-2.5 py-0.5 text-xs font-medium text-muted enabled:hover:bg-line" title="Alterar o número de pessoas">
-            {tab.partySize ? `${tab.partySize} pessoa${tab.partySize > 1 ? 's' : ''}` : 'Pessoas: informar'}
-          </button>
-          <span className="text-xs text-muted">aberta {timeAgo(tab.openedAt)}{tab.openedBy ? ` por ${tab.openedBy}` : ''}</span>
-        </div>
+    <Modal title={`Mesa ${tab.tableNumber}`} onClose={onClose} bare>
+      <section className="@container flex max-h-[calc(100dvh-1.5rem)] flex-col overflow-hidden rounded-3xl bg-card shadow-2xl">
+        <header className="border-b border-line px-5 pb-3.5 pt-4 md:px-7 md:pt-5">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <h2 className="font-display text-2xl font-semibold md:text-3xl">Mesa {tab.tableNumber}</h2>
+              <Badge tone={TAB_TONE[tab.status]}>{TAB_LABEL[tab.status]}</Badge>
+              <button onClick={() => !closed && setTop({ kind: 'party' })} disabled={closed} className="rounded-full bg-soft px-3 py-1 text-sm font-medium text-muted enabled:hover:bg-line" title="Alterar o número de pessoas">
+                {tab.partySize ? `${tab.partySize} pessoa${tab.partySize > 1 ? 's' : ''}` : 'Pessoas: informar'}
+              </button>
+              <span className="text-sm text-muted">aberta {timeAgo(tab.openedAt)}{tab.openedBy ? ` por ${tab.openedBy}` : ''}</span>
+            </div>
+            <ModalClose className="-mr-2 -mt-1" />
+          </div>
+          {tab.status === 'BILL_REQUESTED' && tab.billRequestedAt && <p className="mt-3 rounded-xl bg-warn-soft px-3.5 py-2.5 text-[15px] text-warn"><Receipt className="mr-1 inline size-4" aria-hidden /> A mesa pediu a conta {timeAgo(tab.billRequestedAt)}.{billChoiceLabel(tab.billMethod, tab.billScope) && <> Quer pagar: <strong>{billChoiceLabel(tab.billMethod, tab.billScope)}</strong>.</>}</p>}
+          {tab.status === 'CANCELED' && <p className="mt-3 rounded-xl bg-bad-soft px-3.5 py-2.5 text-[15px] text-bad">Comanda cancelada{tab.cancelReason ? `: ${tab.cancelReason}` : '.'}</p>}
+          {tab.status === 'PAID' && tab.paidAt && <p className="mt-3 rounded-xl bg-ok-soft px-3.5 py-2.5 text-[15px] text-ok">Comanda paga em {dateTime(tab.paidAt)}.</p>}
+          {paying && <p className="mt-3 rounded-xl bg-brand-soft px-3.5 py-2.5 text-[15px] text-brand-dark">Em cobrança: a mesa vê “Aguardando pagamento” e não pede mais nada. Para pedir mais, use “Voltar a aceitar pedidos”.</p>}
+        </header>
 
-        {tab.status === 'BILL_REQUESTED' && tab.billRequestedAt && <p className="rounded-xl bg-warn-soft px-3 py-2 text-sm text-warn"><Receipt className="mr-1 inline size-4" aria-hidden /> A mesa pediu a conta {timeAgo(tab.billRequestedAt)}.</p>}
-        {tab.status === 'CANCELED' && <p className="rounded-xl bg-bad-soft px-3 py-2 text-sm text-bad">Comanda cancelada{tab.cancelReason ? `: ${tab.cancelReason}` : '.'}</p>}
-        {tab.status === 'PAID' && tab.paidAt && <p className="rounded-xl bg-ok-soft px-3 py-2 text-sm text-ok">Comanda paga em {dateTime(tab.paidAt)}.</p>}
-        {paying && <p className="rounded-xl bg-brand-soft px-3 py-2 text-sm text-brand-dark">Em cobrança: a mesa vê “Aguardando pagamento” e não pede mais nada. Para pedir mais, use “Voltar a aceitar pedidos”.</p>}
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="grid gap-6 p-5 md:p-7 lg:grid-cols-[minmax(0,1fr)_23rem]">
+            {/* ───── Membros da mesa ───── */}
+            <section aria-label="Membros da mesa" className="@container min-w-0">
+              <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
+                <div>
+                  <h3 className="font-display text-xl font-semibold">Membros da mesa{members.length > 0 && <span className="ml-2 text-base font-normal text-muted">{members.length}</span>}</h3>
+                  <p className="text-sm text-muted">Quem pediu o quê e quanto cada um deve. A taxa de serviço é dividida na proporção do que cada um pediu.</p>
+                </div>
+              </div>
 
-        <section aria-label="Pedidos">
-          <h3 className="mb-2 font-display text-lg font-semibold">Pedidos</h3>
-          {orders.length === 0 ? <p className="rounded-xl border border-dashed border-line px-3 py-5 text-center text-sm text-muted">Nenhum pedido ainda.</p> : (
-            <ul className="space-y-2">
-              {orders.map((o) => (
-                <li key={o.id} className={cx('rounded-xl border border-line p-3', o.status === 'CANCELED' && 'bg-soft/60 text-muted')}>
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-sm font-medium">Pedido {o.number} <span className="font-normal text-muted">· {o.deviceLabel}</span></p>
-                    <StatusBadge status={o.status} />
+              {tab.looseCard && loyalty && (
+                <div className="mb-4 rounded-2xl border border-ok/30 bg-ok-soft/50 p-4">
+                  <p className="text-sm"><b className="font-semibold text-ok">Cartão ligado à comanda:</b> {tab.looseCard.name}{tab.looseCard.phone ? ` · ${tab.looseCard.phone}` : ''} · <span className="tabular-nums">{tab.looseCard.stamps} de {loyalty.stampsNeeded} {stampWord(loyalty.stampsNeeded)}</span></p>
+                  <p className="mt-0.5 text-sm text-muted">Não é de nenhuma pessoa da lista abaixo. Ele ganha o carimbo quando a comanda for paga.</p>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    {tab.looseCard.redeemed ? <span className="text-sm font-medium text-ok">Prêmio aplicado: {loyalty.rewardLabel}.</span> : tab.looseCard.canRedeem && <Button small variant="primary" disabled={!!busy} onClick={() => askRedeem(tab.looseCard!)}><Gift className="size-4" aria-hidden /> Aplicar prêmio · {loyalty.rewardLabel}</Button>}
+                    {loyalty.canLink && <button disabled={!!busy} onClick={() => unlinkCard(null)} className="rounded-lg px-2.5 py-1.5 text-sm font-medium text-muted hover:bg-bad-soft hover:text-bad disabled:opacity-50">Desligar da comanda</button>}
                   </div>
-                  <ul className={cx('mt-1.5 space-y-1 text-sm', o.status === 'CANCELED' && 'line-through')}>
-                    {o.items.map((i) => (
-                      <li key={i.id} className="flex justify-between gap-3">
-                        <span><span className="tabular-nums">{i.quantity}×</span> {i.name}{i.choices.length > 0 && <span className="text-muted"> · {choicesLine(i.choices)}</span>}{i.note && <span className="italic text-muted"> “{i.note}”</span>}</span>
-                        <span className="tabular-nums">{brl(i.unitPriceCents * i.quantity)}</span>
+                </div>
+              )}
+
+              {members.length === 0 ? (
+                <p className="rounded-2xl border border-dashed border-edge px-4 py-10 text-center text-[15px] text-muted">Ninguém pediu ainda.{!closed && !paying && ' Toque em “Anotar pedido” para lançar o primeiro.'}</p>
+              ) : (
+                <div className="grid gap-4 @min-[44rem]:grid-cols-2">
+                  {members.map((m) => (
+                    <MemberCard
+                      key={m.key} m={m} loyalty={loyalty} tabClosed={closed} paying={paying} busy={!!busy}
+                      onLink={() => setTop({ kind: 'linkCustomer', member: { key: m.key, name: m.name } })}
+                      onUnlink={() => unlinkCard(m.key)}
+                      onRedeem={askRedeem}
+                    />
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {/* ───── Conta, pagamentos e pedidos ───── */}
+            <aside className="min-w-0 space-y-5 lg:sticky lg:top-0 lg:self-start">
+              <section aria-label="Total da mesa" className="rounded-2xl bg-soft p-5">
+                <h3 className="mb-3 font-display text-lg font-semibold">Total da mesa</h3>
+                <dl className="space-y-2">
+                  <Row label="Itens" value={brl(tab.subtotalCents)} />
+                  <Row label={feeWaived ? 'Taxa de serviço (retirada)' : `Taxa de serviço (${tab.serviceFeeBps / 100}%)`} value={brl(tab.serviceFeeCents)} />
+                  <div className="my-2 border-t border-edge/40" />
+                  <div className="flex items-baseline justify-between gap-3"><dt className="text-base font-semibold">Total</dt><dd className="font-display text-3xl font-semibold tabular-nums">{brl(tab.totalCents)}</dd></div>
+                  {rewardPaid > 0 && <Row label="Prêmio da fidelidade" value={`− ${brl(rewardPaid)}`} tone="ok" />}
+                  {rewardNote > 0 && <Row label="Já pago" value={`− ${brl(rewardNote)}`} tone="ok" />}
+                  {pendingPoint > 0 && <Row label="Aguardando na maquininha" value={brl(pendingPoint)} tone="warn" />}
+                  {!closed && <div className="flex items-baseline justify-between gap-3 rounded-xl bg-card px-3 py-2.5"><dt className="text-base font-semibold">Falta pagar</dt><dd className="font-display text-2xl font-semibold tabular-nums text-brand-dark">{brl(tab.remainingCents)}</dd></div>}
+                </dl>
+                {!closed && live.length > 0 && (
+                  <div className="mt-3 text-right">
+                    {feeWaived
+                      ? <button disabled={!!busy} onClick={() => void act('fee', async () => { await api(`/tenant/admin/tabs/${tab.id}`, { method: 'PATCH', body: { waiveServiceFee: false } }); toast('Taxa de serviço devolvida à conta.') })} className="rounded-lg px-2 py-1.5 text-sm font-medium text-brand-dark hover:underline disabled:opacity-50">Devolver a taxa de serviço</button>
+                      : tab.serviceFeeBps > 0 && <button disabled={!!busy} onClick={() => setTop({ kind: 'confirm', title: 'Tirar a taxa de serviço', text: `O cliente pediu para não pagar a taxa. A conta cai ${brl(tab.serviceFeeCents)}. Só vale para esta comanda.`, label: 'Tirar a taxa', run: async () => { await api(`/tenant/admin/tabs/${tab.id}`, { method: 'PATCH', body: { waiveServiceFee: true } }); toast('Taxa de serviço retirada desta comanda.') } })} className="rounded-lg px-2 py-1.5 text-sm font-medium text-brand-dark hover:underline disabled:opacity-50">Tirar a taxa de serviço</button>}
+                  </div>
+                )}
+              </section>
+
+              {tab.payments.length > 0 && (
+                <section aria-label="Pagamentos">
+                  <h3 className="mb-2 font-display text-lg font-semibold">Pagamentos</h3>
+                  <ul className="space-y-2">
+                    {tab.payments.map((p) => {
+                      const undoable = (p.method !== 'MP_POINT' && p.method !== 'REWARD' && p.status === 'APPROVED' && paying) || (p.method === 'MP_POINT' && p.status === 'PENDING')
+                      return (
+                        <li key={p.id} className="rounded-xl border border-line p-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className={cx('text-[15px] font-medium', (p.status === 'CANCELED' || p.status === 'REJECTED') && 'text-muted line-through')}>{METHOD_LABEL[p.method]} · {brl(p.amountCents)}</p>
+                            <Badge tone={PAYMENT_TONE[p.status]}>{PAYMENT_LABEL[p.status]}</Badge>
+                          </div>
+                          <p className="text-sm text-muted">{dateTime(p.approvedAt ?? p.createdAt)}{p.note ? ` · ${p.note}` : ''}</p>
+                          {p.method === 'MP_POINT' && p.status === 'APPROVED' && <p className="mt-1 text-sm text-muted">Para devolver este dinheiro, faça o estorno no app do Mercado Pago.</p>}
+                          {p.method === 'REWARD' && p.status === 'APPROVED' && paying && <div className="mt-1 text-right"><button onClick={() => askUndoReward()} className="rounded-lg px-2 py-1.5 text-sm text-bad hover:bg-bad-soft">Desfazer prêmio</button></div>}
+                          {undoable && <div className="mt-1 text-right"><button onClick={() => setTop({ kind: 'cancelPayment', payment: p })} className="rounded-lg px-2 py-1.5 text-sm text-bad hover:bg-bad-soft">{p.method === 'MP_POINT' ? 'Cancelar cobrança' : 'Desfazer'}</button></div>}
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </section>
+              )}
+
+              <section aria-label="Pedidos">
+                <h3 className="mb-2 font-display text-lg font-semibold">Pedidos{orders.length > 0 && <span className="ml-2 text-base font-normal text-muted">{orders.length}</span>}</h3>
+                {orders.length === 0 ? <p className="rounded-xl border border-dashed border-edge px-3 py-5 text-center text-[15px] text-muted">Nenhum pedido ainda.</p> : (
+                  <ul className="space-y-2">
+                    {orders.map((o) => (
+                      <li key={o.id} className={cx('rounded-xl border border-line p-3', o.status === 'CANCELED' && 'bg-soft/60 text-muted')}>
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-[15px] font-medium">Pedido {o.number} <span className="font-normal text-muted">· {o.deviceLabel}</span></p>
+                          <StatusBadge status={o.status} />
+                        </div>
+                        <p className={cx('mt-1 text-sm text-muted', o.status === 'CANCELED' && 'line-through')}>{o.items.map((i) => `${i.quantity}× ${i.name}${i.dinerName ? ` (${i.dinerName})` : ''}`).join(', ')}</p>
+                        {o.note && <p className="mt-1 text-sm text-muted">Recado: {o.note}</p>}
+                        <div className="mt-1 flex items-center justify-between gap-2">
+                          <span className="text-[15px] font-medium tabular-nums">{brl(o.totalCents)}</span>
+                          {!closed && o.status !== 'CANCELED' && <button onClick={() => setTop({ kind: 'cancelOrder', id: o.id, number: o.number })} className="rounded-lg px-2 py-1.5 text-sm text-bad hover:bg-bad-soft">Cancelar pedido</button>}
+                        </div>
                       </li>
                     ))}
                   </ul>
-                  {o.note && <p className="mt-1 text-xs text-muted">Recado: {o.note}</p>}
-                  {!closed && o.status !== 'CANCELED' && <div className="mt-1 text-right"><button onClick={() => setTop({ kind: 'cancelOrder', id: o.id, number: o.number })} className="rounded-lg px-2 py-1 text-xs text-bad hover:bg-bad-soft">Cancelar pedido</button></div>}
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <section aria-label="Conta" className="rounded-2xl bg-soft p-4">
-          <dl className="space-y-1.5">
-            <Row label="Itens" value={brl(tab.subtotalCents)} />
-            <Row label={feeWaived ? 'Taxa de serviço (retirada)' : `Taxa de serviço (${tab.serviceFeeBps / 100}%)`} value={brl(tab.serviceFeeCents)} />
-            <div className="my-2 border-t border-line" />
-            <Row label="Total da mesa" value={brl(tab.totalCents)} strong />
-            {tab.paidCents > 0 && <Row label="Já pago" value={`− ${brl(tab.paidCents)}`} tone="ok" />}
-            {pendingPoint > 0 && <Row label="Aguardando na maquininha" value={brl(pendingPoint)} tone="warn" />}
-            {!closed && <Row label="Falta pagar" value={brl(tab.remainingCents)} strong />}
-          </dl>
-          {!closed && live.length > 0 && (
-            <div className="mt-3 text-right">
-              {feeWaived
-                ? <button disabled={!!busy} onClick={() => void act('fee', async () => { await api(`/tenant/admin/tabs/${tab.id}`, { method: 'PATCH', body: { waiveServiceFee: false } }); toast('Taxa de serviço devolvida à conta.') })} className="text-sm font-medium text-brand hover:underline disabled:opacity-50">Devolver a taxa de serviço</button>
-                : tab.serviceFeeBps > 0 && <button disabled={!!busy} onClick={() => setTop({ kind: 'confirm', title: 'Tirar a taxa de serviço', text: `O cliente pediu para não pagar a taxa. A conta cai ${brl(tab.serviceFeeCents)}. Só vale para esta comanda.`, label: 'Tirar a taxa', run: async () => { await api(`/tenant/admin/tabs/${tab.id}`, { method: 'PATCH', body: { waiveServiceFee: true } }); toast('Taxa de serviço retirada desta comanda.') } })} className="text-sm font-medium text-brand hover:underline disabled:opacity-50">Tirar a taxa de serviço</button>}
-            </div>
-          )}
-        </section>
-
-        {tab.payments.length > 0 && (
-          <section aria-label="Pagamentos">
-            <h3 className="mb-2 font-display text-lg font-semibold">Pagamentos</h3>
-            <ul className="space-y-2">
-              {tab.payments.map((p) => {
-                const undoable = (p.method !== 'MP_POINT' && p.status === 'APPROVED' && paying) || (p.method === 'MP_POINT' && p.status === 'PENDING')
-                return (
-                  <li key={p.id} className="rounded-xl border border-line p-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className={cx('text-sm font-medium', (p.status === 'CANCELED' || p.status === 'REJECTED') && 'text-muted line-through')}>{METHOD_LABEL[p.method]} · {brl(p.amountCents)}</p>
-                      <Badge tone={PAYMENT_TONE[p.status]}>{PAYMENT_LABEL[p.status]}</Badge>
-                    </div>
-                    <p className="text-xs text-muted">{dateTime(p.approvedAt ?? p.createdAt)}{p.note ? ` · ${p.note}` : ''}</p>
-                    {p.method === 'MP_POINT' && p.status === 'APPROVED' && <p className="mt-1 text-xs text-muted">Para devolver este dinheiro, faça o estorno no app do Mercado Pago.</p>}
-                    {undoable && <div className="mt-1 text-right"><button onClick={() => setTop({ kind: 'cancelPayment', payment: p })} className="rounded-lg px-2 py-1 text-xs text-bad hover:bg-bad-soft">{p.method === 'MP_POINT' ? 'Cancelar cobrança' : 'Desfazer'}</button></div>}
-                  </li>
-                )
-              })}
-            </ul>
-          </section>
-        )}
+                )}
+              </section>
+            </aside>
+          </div>
+        </div>
 
         {!closed && (
-          <div className="flex flex-wrap gap-2 border-t border-line pt-4">
-            {!paying && <Button className="min-h-11" onClick={() => setTop({ kind: 'add' })}><Plus className="size-4" aria-hidden /> Anotar pedido</Button>}
-            {!paying && <Button variant="primary" className="min-h-11" disabled={tab.totalCents <= 0} loading={busy === 'charge'} onClick={() => void act('charge', async () => { await api(`/tenant/admin/tabs/${tab.id}/charge`, { method: 'POST' }); toast('Cobrança iniciada.') })}><CreditCard className="size-4" aria-hidden /> Cobrar a conta</Button>}
-            {paying && <Button variant="primary" className="min-h-11" disabled={tab.remainingCents - pendingPoint <= 0} onClick={() => setTop({ kind: 'pay', mode: 'manual' })}><CreditCard className="size-4" aria-hidden /> Registrar pagamento</Button>}
-            {paying && mp.data?.pointReady && <Button className="min-h-11" disabled={pendingPoint > 0 || tab.remainingCents <= 0} onClick={() => setTop({ kind: 'pay', mode: 'point' })} title={pendingPoint > 0 ? 'Já há uma cobrança aguardando na maquininha' : undefined}>Cobrar na maquininha</Button>}
-            {paying && <Button className="min-h-11" disabled={pendingPoint > 0} onClick={() => setTop({ kind: 'confirm', title: 'Voltar a aceitar pedidos', text: 'A mesa volta a poder pedir. Pagamentos já aprovados continuam valendo; cobranças ainda não aprovadas são canceladas.', label: 'Reabrir a comanda', run: async () => { await api(`/tenant/admin/tabs/${tab.id}/reopen`, { method: 'POST' }); toast('Comanda reaberta.') } })}><Undo2 className="size-4" aria-hidden /> Voltar a aceitar pedidos</Button>}
-            <button onClick={() => setTop({ kind: 'cancelTab' })} className="ml-auto rounded-lg px-3 py-2 text-sm text-bad hover:bg-bad-soft"><Minus className="mr-1 inline size-3.5" aria-hidden />Cancelar comanda</button>
-          </div>
+          <footer className="border-t border-line bg-card px-5 py-3.5 md:px-7">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+              {!paying && <Button className="min-h-12 flex-1 text-base sm:flex-none" onClick={() => setTop({ kind: 'add' })}><Plus className="size-5" aria-hidden /> Anotar pedido</Button>}
+              {!paying && <Button variant="primary" className="min-h-12 flex-1 text-base sm:flex-none" disabled={tab.totalCents <= 0} loading={busy === 'charge'} onClick={() => void act('charge', async () => { await api(`/tenant/admin/tabs/${tab.id}/charge`, { method: 'POST' }); toast('Cobrança iniciada.') })}><CreditCard className="size-5" aria-hidden /> Cobrar a conta</Button>}
+              {paying && <Button variant="primary" className="min-h-12 flex-1 text-base sm:flex-none" disabled={tab.remainingCents - pendingPoint <= 0} onClick={() => setTop({ kind: 'pay', mode: 'manual' })}><CreditCard className="size-5" aria-hidden /> Registrar pagamento</Button>}
+              {paying && mp.data?.pointReady && <Button className="min-h-12 text-base" disabled={pendingPoint > 0 || tab.remainingCents <= 0} onClick={() => setTop({ kind: 'pay', mode: 'point' })} title={pendingPoint > 0 ? 'Já há uma cobrança aguardando na maquininha' : undefined}>Cobrar na maquininha</Button>}
+              {paying && <Button className="min-h-12 text-base" disabled={pendingPoint > 0} onClick={() => setTop({ kind: 'confirm', title: 'Voltar a aceitar pedidos', text: 'A mesa volta a poder pedir. Pagamentos já aprovados continuam valendo; cobranças ainda não aprovadas são canceladas.', label: 'Reabrir a comanda', run: async () => { await api(`/tenant/admin/tabs/${tab.id}/reopen`, { method: 'POST' }); toast('Comanda reaberta.') } })}><Undo2 className="size-5" aria-hidden /> Voltar a aceitar pedidos</Button>}
+              <button onClick={() => setTop({ kind: 'cancelTab' })} className="w-full rounded-xl px-3 py-2 text-center text-[15px] text-bad hover:bg-bad-soft sm:ml-auto sm:w-auto sm:py-2.5"><Minus className="mr-1 inline size-4" aria-hidden />Cancelar comanda</button>
+            </div>
+            {paying && mp.data && !mp.data.pointReady && <p className="mt-2 text-sm text-muted">Quer cobrar pela maquininha Mercado Pago? O dono liga isso em Ajustes.</p>}
+          </footer>
         )}
-        {paying && mp.data && !mp.data.pointReady && <p className="text-xs text-muted">Quer cobrar pela maquininha Mercado Pago? O dono liga isso em Ajustes.</p>}
-      </div>
+      </section>
     </Modal>
   )
 }
