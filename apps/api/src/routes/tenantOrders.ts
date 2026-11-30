@@ -45,7 +45,15 @@ const orderBody = z.object({
 /** Nomes das pessoas que o celular representa (de 1 a 6, sem repetir). Vêm da tela de entrada; o `name` continua sendo o nome do celular. */
 const dinersSchema = z.array(customerNameSchema).max(6, 'No máximo 6 nomes por celular.')
   .transform((list) => { const seen = new Set<string>(); return list.filter((n) => { const k = nameKey(n); if (!k || seen.has(k)) return false; seen.add(k); return true }) })
-const enterBody = z.object({ name: customerNameSchema.optional(), diners: dinersSchema.optional() })
+/**
+ * `partySize` + `name` com a mesa livre ABREM a comanda na hora (a mesa passa a "Aberta" no painel do atendente sem esperar o 1º pedido).
+ * Sem nome ou sem número de pessoas, entrar não abre nada (como sempre foi).
+ */
+const enterBody = z.object({
+  name: customerNameSchema.optional(),
+  diners: dinersSchema.optional(),
+  partySize: z.number().int('Informe quantas pessoas.').min(1, 'Informe quantas pessoas (de 1 a 50).').max(50, 'Informe quantas pessoas (de 1 a 50).').optional(),
+})
 /** "Como você quer pagar?": tudo opcional (quem não escolhe deixa para o atendente). */
 const billChoiceSchema = z.object({
   method: z.enum(['PIX', 'DEBIT', 'CREDIT', 'CASH'], { message: 'Forma de pagamento inválida.' }).optional(),
@@ -175,7 +183,7 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
     if (enterHits.blockedFor(ip) > 0) throw new HttpError(429, 'Muitas tentativas. Aguarde alguns minutos.', 'RATE_LIMITED')
     enterHits.fail(ip)
     const table = await tableByCode(req)
-    const { name, diners } = parse(enterBody, req.body ?? {})
+    const { name, diners, partySize } = parse(enterBody, req.body ?? {})
     const token = readToken(req) ?? newDeviceToken()
     const hash = hashDeviceToken(token)
 
@@ -183,7 +191,15 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
       await lockCompany(tx, companyId) // dois celulares entrando juntos não furam o limite de aparelhos nem repetem o "Celular 2"
       const settings = await loadSettings(tx, companyId)
       const active = await activeTab(tx, companyId, table.id)
-      if (!active) return { phase: (settings.staffOpensTables ? 'AWAITING_STAFF' : 'FREE') as Phase, tabId: null, deviceId: null }
+      if (!active) {
+        // Alguém deu o nome e disse quantas pessoas estão na mesa: a comanda já nasce aberta (e o painel mostra a mesa como "Aberta").
+        if (!settings.staffOpensTables && name && partySize) {
+          const tab = await tx.tab.create({ data: { companyId, tableId: table.id, serviceFeeBps: settings.serviceFeeBps, partySize } })
+          const first = await tx.tabDevice.create({ data: { companyId, tabId: tab.id, tokenHash: hash, label: 'Celular 1', name, diners: diners ?? [] } })
+          return { phase: 'OPEN' as Phase, tabId: tab.id, deviceId: first.id, opened: true }
+        }
+        return { phase: (settings.staffOpensTables ? 'AWAITING_STAFF' : 'FREE') as Phase, tabId: null, deviceId: null, opened: false }
+      }
 
       let dev = await deviceOn(tx, companyId, active.id, token)
       // Em pagamento ninguém novo entra (D5). Quem já estava na comanda continua vendo o "Aguardando pagamento".
@@ -194,9 +210,10 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
       } else if (dev && ((name && dev.name !== name) || diners)) {
         dev = await tx.tabDevice.update({ where: { id: dev.id }, data: { ...(name ? { name } : {}), ...(diners ? { diners } : {}) } })
       }
-      return { phase: active.status as Phase, tabId: dev ? active.id : null, deviceId: dev?.id ?? null }
+      return { phase: active.status as Phase, tabId: dev ? active.id : null, deviceId: dev?.id ?? null, opened: false }
     })
 
+    if (out.opened) events.publish(companyId, { type: 'tab.opened', tabId: out.tabId!, tableNumber: table.number })
     res.cookie(DEVICE_COOKIE, token, cookieOpts)
     noStore(res)
     res.json(await statePayload(req, table, out))

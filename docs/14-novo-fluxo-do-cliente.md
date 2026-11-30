@@ -6,7 +6,7 @@ Redesenho da jornada de quem lê a plaquinha da mesa. Base: o HTML/PDF "MeetCoff
 
 1. **Plaquinha (QR/NFC)** — é a peça física impressa; abre `/m/<código>`. Não existe tela para ela no app.
 2. **Entrada — é a TELA 1** (uma vez por visita, antes de qualquer outra coisa):
-   - **Mesa livre** (ninguém abriu a comanda): "Quantas pessoas estão na mesa?" → o nome de cada uma (2 a 6) ou só o seu. O número vira o "nº de pessoas" da comanda.
+   - **Mesa livre** (ninguém abriu a comanda): "Quantas pessoas estão na mesa?" → o nome de cada uma (2 a 6) ou só o seu. O número vira o "nº de pessoas" da comanda. **Ao concluir, a comanda já é aberta** (v13c): o painel do atendente passa a mostrar a mesa como **Aberta** sem esperar o 1º pedido.
    - **Mesa já aberta e com gente com nome** (quem chega depois, sem nada guardado no celular): **"Você é uma destas pessoas da mesa?"** com um botão por pessoa. Tocou no próprio nome → entra como ela. **"Sou uma pessoa nova"** → "Quantas pessoas vão pedir por este celular?" → nomes. Nome novo que já existe na mesa é recusado ("se é você, volte e toque no seu nome; se é outra pessoa, acrescente uma letra").
    - Se a página for reaberta e o celular esqueceu quem era, mas o servidor ainda sabe, a 1ª opção é **"Continuar como Ana"**.
    - **Mesa aberta e ninguém deu nome ainda**: cai direto em "quantas pessoas vão pedir por este celular?".
@@ -53,3 +53,21 @@ Arquivos que **não são mais usados** pelo cliente e ficaram no disco: `FeedVie
 ## Testar no celular
 
 Ver `04-como-rodar.md` → "Testar no celular".
+
+## Mesa aberta ao dar o nome + cores do painel (v13c)
+
+- **Quando a mesa vira "Aberta"**: no instante em que a Entrada termina numa mesa livre (nome + quantas pessoas), o app chama `POST /api/tenant/table/:code/enter` com `{ name, diners, partySize }` e o servidor cria a comanda (`OPEN`, com o nº de pessoas) e o celular ("Celular 1" já com o nome). Também publica o evento `tab.opened`: o Salão e as Comandas do atendente atualizam sozinhos.
+- **Quando NÃO abre**: entrar só lendo o QR (sem nome/pessoas) continua não criando nada; se a casa usa "só o atendente abre mesas" (`staffOpensTables`), dar o nome não abre; número de pessoas fora de 1 a 50 é recusado (400). Dois celulares dando o nome ao mesmo tempo geram **uma** comanda só.
+- **Segundo celular**: não muda o nº de pessoas da comanda; vê "Você é uma destas pessoas da mesa?".
+- **Mesa aberta e vazia**: se ninguém pedir, a mesa fica "Aberta · Sem pedidos" até o atendente cancelar a comanda (Comandas → abrir → cancelar). Não há expiração automática (ver limites).
+- **Cores no painel do atendente** (`staff/Salon.tsx`, `staff/Tabs.tsx`, `staff/parts.tsx`):
+
+| Estado | Cor | Onde |
+|---|---|---|
+| Livre | tracejado, sem cor | Salão |
+| Aberta | verde (`ok`) | Salão (cartão e legenda) e Comandas (selo e borda) |
+| Pediu a conta | âmbar (`warn`) | idem |
+| Em pagamento | cor da marca (`brand`) | idem |
+
+  O Salão ganhou uma legenda com a **contagem** de cada estado (ex.: "Livre 0 · Aberta 3 · Pediu a conta 1") e cada cartão mostra o estado com bolinha colorida, o nº de pessoas, "Sem pedidos · há 3 min" (ou "N na cozinha") e o valor.
+- **Limites**: quem volta ao celular depois de a conta ser paga (com os nomes ainda guardados por até 12 h) não passa pela Entrada de novo; a mesa abre no 1º pedido, como antes. Mesas abertas e esquecidas dependem do atendente cancelar.

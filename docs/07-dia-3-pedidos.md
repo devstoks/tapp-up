@@ -75,7 +75,7 @@ As cinco decisões do glossário, e onde moram no código:
 
 | | Regra | Onde |
 |---|---|---|
-| **D1** | Ticket médio = total ÷ nº de pessoas; sem atribuir item a pessoa | `partySize` na comanda; perguntado **uma vez**, com um toque, ao enviar o 1º pedido |
+| **D1** | Ticket médio = total ÷ nº de pessoas; sem atribuir item a pessoa | `partySize` na comanda; perguntado **uma vez**, na Entrada (v13c: a comanda já abre aí, quando a pessoa dá o nome; o 1º pedido continua abrindo a comanda se a Entrada não chegou a abri-la) |
 | **D2** | Encerrar comanda **bloqueia novos pedidos** | `POST /table/:code/orders` recusa em `BILL_REQUESTED` |
 | **D3** | Paga = pagamentos **aprovados** ≥ total | `lib/orders.ts: tabTotals` + `settleIfPaid`. Pendente/recusado/cancelado **não contam** |
 | **D4** | Nada é apagado | pedido cancelado fica com motivo; pagamento desfeito vira `CANCELED` (não é apagado); comanda cancelada guarda o motivo |

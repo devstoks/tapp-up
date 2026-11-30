@@ -539,6 +539,88 @@ describe('pedidos do cliente (Postgres real)', { skip }, () => {
     })
   })
 
+  describe('dar o nome já abre a mesa', () => {
+    it('nome + nº de pessoas na entrada criam a comanda ABERTA (sem esperar o 1º pedido), com o celular já nomeado', async () => {
+      const t = await nextTable()
+      const p = phone(A, t.qrCode)
+      const r = await p.enter({ name: 'Ana e Bruno', diners: ['Ana', 'Bruno'], partySize: 3 })
+      assert.equal(r.status, 200, JSON.stringify(r.body))
+      assert.equal(r.body.phase, 'OPEN')
+      assert.equal(r.body.askPartySize, false)
+      assert.equal(r.body.tab.status, 'OPEN')
+      assert.equal(r.body.tab.partySize, 3)
+      assert.deepEqual(r.body.me, { name: 'Ana e Bruno', diners: ['Ana', 'Bruno'] })
+      assert.deepEqual(r.body.people, ['Ana', 'Bruno'])
+      const tab = await h.db.tab.findFirstOrThrow({ where: { tableId: t.id } })
+      assert.equal(tab.status, 'OPEN')
+      assert.equal(tab.partySize, 3)
+      assert.equal(await h.db.tabDevice.count({ where: { tabId: tab.id } }), 1)
+      // o 1º pedido segue pela comanda que já existe (e a mesma pessoa pode pedir de novo sem 409)
+      const o = await p.order({ tabId: tab.id, items: cafeG() })
+      assert.equal(o.status, 201, JSON.stringify(o.body))
+      assert.equal(await h.db.tab.count({ where: { tableId: t.id } }), 1)
+    })
+
+    it('o 2º celular que chega vê a mesa aberta e as pessoas ("você é uma destas pessoas?") e não cria outra comanda', async () => {
+      const t = await nextTable()
+      await phone(A, t.qrCode).enter({ name: 'Ana', diners: ['Ana'], partySize: 2 })
+      const second = phone(A, t.qrCode)
+      const r = await second.enter({ name: 'Diego', diners: ['Diego'], partySize: 9 })
+      assert.equal(r.body.phase, 'OPEN')
+      assert.deepEqual(r.body.people, ['Ana', 'Diego'])
+      assert.equal(r.body.tab.partySize, 2, 'o número de pessoas é o de quem abriu; o 2º celular não muda')
+      assert.equal(await h.db.tab.count({ where: { tableId: t.id } }), 1)
+      assert.equal(await h.db.tabDevice.count({ where: { companyId: A.id, tab: { tableId: t.id } } }), 2)
+    })
+
+    it('sem nome ou sem número de pessoas, entrar não abre nada; número fora de 1 a 50 é recusado', async () => {
+      const t = await nextTable()
+      assert.equal((await phone(A, t.qrCode).enter({ partySize: 2 })).body.phase, 'FREE')
+      assert.equal((await phone(A, t.qrCode).enter({ name: 'Ana' })).body.phase, 'FREE')
+      assert.equal(await h.db.tab.count({ where: { tableId: t.id } }), 0)
+      for (const bad of [0, 51, 1.5, '2']) assert.equal((await phone(A, t.qrCode).enter({ name: 'Ana', partySize: bad })).status, 400, JSON.stringify(bad))
+      assert.equal(await h.db.tab.count({ where: { tableId: t.id } }), 0)
+    })
+
+    it('dois celulares dando o nome ao mesmo tempo: uma comanda só, e os dois entram nela', async () => {
+      const t = await nextTable()
+      const [a, b] = await Promise.all([
+        phone(A, t.qrCode).enter({ name: 'Ana', diners: ['Ana'], partySize: 2 }),
+        phone(A, t.qrCode).enter({ name: 'Bia', diners: ['Bia'], partySize: 2 }),
+      ])
+      assert.equal(a.body.phase, 'OPEN'); assert.equal(b.body.phase, 'OPEN')
+      assert.equal(await h.db.tab.count({ where: { tableId: t.id } }), 1)
+      assert.equal(await h.db.tabDevice.count({ where: { companyId: A.id, tab: { tableId: t.id } } }), 2)
+    })
+
+    it('quando só o atendente abre mesas, o cliente dar o nome não abre nada', async () => {
+      const C = await h.mkCompany('pedidos-nome-staff')
+      assert.equal((await h.adm(C, 'PUT', '/settings', { body: { staffOpensTables: true } })).status, 200)
+      const t = await h.mkTable(C, '1')
+      const r = await phone(C, t.qrCode).enter({ name: 'Ana', diners: ['Ana'], partySize: 2 })
+      assert.equal(r.body.phase, 'AWAITING_STAFF')
+      assert.equal(await h.db.tab.count({ where: { companyId: C.id } }), 0)
+    })
+
+    it('o painel do atendente vê a mesa como Aberta (com o nº de pessoas) assim que o nome é dado, e avisa ao vivo', async () => {
+      const D = await h.mkCompany('pedidos-nome-salao', { features: ['staff_panel'] })
+      const t = await h.mkTable(D, '7')
+      const free = await h.adm(D, 'GET', '/salon')
+      assert.equal(free.status, 200, JSON.stringify(free.body))
+      assert.equal(free.body.tables.find((x: any) => x.number === '7').tab, null)
+      await phone(D, t.qrCode).enter({ name: 'Ana', diners: ['Ana'], partySize: 4 })
+      const salon = (await h.adm(D, 'GET', '/salon')).body.tables.find((x: any) => x.number === '7')
+      assert.equal(salon.tab.status, 'OPEN')
+      assert.equal(salon.tab.partySize, 4)
+      assert.equal(salon.tab.orders, 0)
+      assert.equal(salon.tab.devices, 1)
+      // o atendente consegue cancelar uma comanda aberta que ninguém chegou a usar
+      const c = await h.adm(D, 'POST', `/tabs/${salon.tab.id}/cancel`, { body: { reason: 'Ninguém ficou' } })
+      assert.equal(c.status, 200, JSON.stringify(c.body))
+      assert.equal((await h.adm(D, 'GET', '/salon')).body.tables.find((x: any) => x.number === '7').tab, null)
+    })
+  })
+
   describe('a mesa é aberta pelo atendente (ajuste "staffOpensTables")', () => {
     it('cliente não abre comanda; mesa já aberta pelo atendente funciona normal', async () => {
       const C = await h.mkCompany('pedidos-c')
