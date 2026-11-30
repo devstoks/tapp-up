@@ -27,7 +27,7 @@ tela branca "Comanda encerrada" (+ "Quero pedir mais")  →  "Aguardando pagamen
 | Tela | Arquivo | Observação |
 |---|---|---|
 | Tela inicial | `tenant/customer/Home.tsx` | Só existe se a casa tem algum recurso ligado (`company.features` não vazio). O sino e o Wi-Fi só aparecem com o QR da mesa; "Avaliar no Google" aparece com o link cadastrado. |
-| Entrada | `EntryFlow.tsx` | Nome (guardado no aparelho) + Feed ou Lista (vale 12 h por mesa). Sem QR (cardápio aberto direto) não há entrada: é só vitrine. |
+| Entrada | `EntryFlow.tsx` | (v13b: agora é a tela 1, ver `14-novo-fluxo-do-cliente.md`.) Nome (guardado no aparelho) + Feed ou Lista (vale 12 h por mesa). Sem QR (cardápio aberto direto) não há entrada: é só vitrine. |
 | Feed | `FeedView.tsx`, `FeedSlide.tsx` | Gesto vertical troca de produto, horizontal troca de foto, categorias sobre a foto. Foto horizontal ou muito diferente da tela vira "inteira sobre fundo desfocado" (igual à V1). Produto sem foto mostra a inicial sobre fundo café. |
 | Lista | `ListMenu.tsx`, `ListProductSheet.tsx` | Experiência própria (não é atalho do Feed). |
 | Opções do produto | `OptionsPicker.tsx`, `ProductOptionsSheet.tsx` | Mesma regra de grupos da V2 (mínimo/máximo), em cartões. |

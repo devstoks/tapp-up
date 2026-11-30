@@ -20,6 +20,7 @@ import { FailLimiter } from '../lib/limiter.js'
 import { productsLeft } from '../lib/stock.js'
 import { CUSTOMER_COOKIE, anonymizeCustomer, hashCustomerToken, joinCustomer, loyaltyBlockForCustomer, loadProgram, phoneSchema, useMyCard, validCustomerToken } from '../lib/loyalty.js'
 import { itemsSchema, orderNoteSchema, placeOrder } from '../lib/placeOrder.js'
+import { nameKey } from '../lib/memberKeys.js'
 import { lockCompany } from '../lib/storageUsage.js'
 import {
   ACTIVE_TAB_STATUSES, DEVICE_COOKIE, MAX_DEVICES_PER_TAB, THANKS_WINDOW_MS,
@@ -41,7 +42,10 @@ const orderBody = z.object({
   items: itemsSchema,
 })
 
-const enterBody = z.object({ name: customerNameSchema.optional() })
+/** Nomes das pessoas que o celular representa (de 1 a 6, sem repetir). Vêm da tela de entrada; o `name` continua sendo o nome do celular. */
+const dinersSchema = z.array(customerNameSchema).max(6, 'No máximo 6 nomes por celular.')
+  .transform((list) => { const seen = new Set<string>(); return list.filter((n) => { const k = nameKey(n); if (!k || seen.has(k)) return false; seen.add(k); return true }) })
+const enterBody = z.object({ name: customerNameSchema.optional(), diners: dinersSchema.optional() })
 /** "Como você quer pagar?": tudo opcional (quem não escolhe deixa para o atendente). */
 const billChoiceSchema = z.object({
   method: z.enum(['PIX', 'DEBIT', 'CREDIT', 'CASH'], { message: 'Forma de pagamento inválida.' }).optional(),
@@ -101,6 +105,26 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
   const deviceOn = (q: Pick<Db, 'tabDevice'>, companyId: string, tabId: string, token: string) =>
     q.tabDevice.findUnique({ where: { companyId_tabId_tokenHash: { companyId, tabId, tokenHash: hashDeviceToken(token) } } })
 
+  /** As pessoas da mesa, pelos nomes que os celulares disseram e pelo "para quem" dos itens. Uma por nome (sem acento/maiúscula), na ordem em que chegaram. */
+  async function tablePeople(companyId: string, tabId: string): Promise<string[]> {
+    const devices = await db.tabDevice.findMany({ where: { companyId, tabId }, orderBy: { createdAt: 'asc' }, select: { name: true, diners: true } })
+    const items = await db.orderItem.findMany({
+      where: { companyId, dinerName: { not: null }, order: { tabId, status: { not: 'CANCELED' } } },
+      select: { dinerName: true }, distinct: ['dinerName'], take: 60,
+    })
+    const seen = new Set<string>()
+    const out: string[] = []
+    const add = (raw: string | null | undefined) => {
+      const n = raw?.trim()
+      const k = n ? nameKey(n) : ''
+      if (!n || !k || seen.has(k)) return
+      seen.add(k); out.push(n)
+    }
+    for (const d of devices) { if (d.diners.length > 0) d.diners.forEach(add); else add(d.name) }
+    for (const i of items) add(i.dinerName)
+    return out.slice(0, 30)
+  }
+
   /** A resposta padrão: em que pé está a mesa para ESTE aparelho. É a mesma para entrar, consultar, pedir a conta e reabrir. */
   async function statePayload(req: Request, table: { id: string; number: string }, o: { phase: Phase; tabId?: string | null; deviceId?: string | null }) {
     const companyId = req.tenant!.id
@@ -108,7 +132,8 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
     const tab = o.tabId ? await loadTabView(db, companyId, o.tabId, o.deviceId ?? null) : null
     const joined = o.deviceId != null
     const features = req.tenant!.features
-    const me = o.deviceId ? await db.tabDevice.findFirst({ where: { id: o.deviceId, companyId }, select: { name: true } }) : null
+    const me = o.deviceId ? await db.tabDevice.findFirst({ where: { id: o.deviceId, companyId }, select: { name: true, diners: true } }) : null
+    const people = joined && o.tabId ? await tablePeople(companyId, o.tabId) : []
     // Sino do garçom: o celular mostra "Garçom chamado" enquanto houver um chamado aberto nesta mesa.
     const call = features.includes('waiter_bell') ? await db.waiterCall.findFirst({ where: { companyId, tableId: table.id, resolvedAt: null }, select: { createdAt: true } }) : undefined
     // Avaliação: só depois de paga, uma vez por comanda.
@@ -127,7 +152,9 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
       askPartySize: o.phase === 'FREE',
       serviceFeeBps: tab?.serviceFeeBps ?? settings.serviceFeeBps,
       tab,
-      me: me ? { name: me.name } : null,
+      /** Quem já está à mesa, um nome por pessoa: a tela de entrada pergunta "você é uma destas pessoas, ou é uma nova?". */
+      people,
+      me: me ? { name: me.name, diners: me.diners } : null,
       googleReviewUrl: features.includes('reviews') ? settings.googleReviewUrl : null,
       wifi: joined && features.includes('wifi') && settings.wifiName ? { name: settings.wifiName, password: settings.wifiPassword } : null,
       bell: call === undefined ? null : { open: !!call, since: call?.createdAt ?? null },
@@ -148,7 +175,7 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
     if (enterHits.blockedFor(ip) > 0) throw new HttpError(429, 'Muitas tentativas. Aguarde alguns minutos.', 'RATE_LIMITED')
     enterHits.fail(ip)
     const table = await tableByCode(req)
-    const { name } = parse(enterBody, req.body ?? {})
+    const { name, diners } = parse(enterBody, req.body ?? {})
     const token = readToken(req) ?? newDeviceToken()
     const hash = hashDeviceToken(token)
 
@@ -163,9 +190,9 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
       if (!dev && active.status !== 'PAYING') {
         const n = await tx.tabDevice.count({ where: { companyId, tabId: active.id } })
         if (n >= MAX_DEVICES_PER_TAB) throw new HttpError(429, 'Esta mesa atingiu o limite de aparelhos. Peça ajuda a um atendente.', 'DEVICE_LIMIT')
-        dev = await tx.tabDevice.create({ data: { companyId, tabId: active.id, tokenHash: hash, label: `Celular ${n + 1}`, name: name ?? null } })
-      } else if (dev && name && dev.name !== name) {
-        dev = await tx.tabDevice.update({ where: { id: dev.id }, data: { name } })
+        dev = await tx.tabDevice.create({ data: { companyId, tabId: active.id, tokenHash: hash, label: `Celular ${n + 1}`, name: name ?? null, diners: diners ?? [] } })
+      } else if (dev && ((name && dev.name !== name) || diners)) {
+        dev = await tx.tabDevice.update({ where: { id: dev.id }, data: { ...(name ? { name } : {}), ...(diners ? { diners } : {}) } })
       }
       return { phase: active.status as Phase, tabId: dev ? active.id : null, deviceId: dev?.id ?? null }
     })
@@ -180,11 +207,11 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
     const companyId = req.tenant!.id
     const table = await tableByCode(req)
     const token = requireToken(req)
-    const { name } = parse(z.object({ name: customerNameSchema }), req.body)
+    const { name, diners } = parse(z.object({ name: customerNameSchema, diners: dinersSchema.optional() }), req.body)
     const active = await activeTab(db, companyId, table.id)
     const dev = active ? await deviceOn(db, companyId, active.id, token) : null
     if (!active || !dev) throw new HttpError(409, 'Atualize a página para entrar na comanda.', 'NOT_JOINED')
-    if (dev.name !== name) await db.tabDevice.update({ where: { id: dev.id }, data: { name } })
+    if (dev.name !== name || diners) await db.tabDevice.update({ where: { id: dev.id }, data: { name, ...(diners ? { diners } : {}) } })
     noStore(res)
     res.json(await statePayload(req, table, { phase: active.status as Phase, tabId: active.id, deviceId: dev.id }))
   })

@@ -9,7 +9,7 @@ const POLL_MS = 4000
  * responde em que pé está a mesa) e depois pergunta de tempos em tempos (GET /tab). A resposta usa ETag: o navegador revalida sozinho e,
  * se nada mudou, o servidor responde 304 (quase sem tráfego). Sem `code` (cardápio aberto fora da mesa) não há estado: é só vitrine.
  */
-export function useTable(code: string | undefined, name = '') {
+export function useTable(code: string | undefined, name = '', diners: string[] = []) {
   const [state, setState] = useState<TableState | null>(null)
   const [error, setError] = useState<{ message: string; code?: string } | null>(null)
   const [loading, setLoading] = useState(!!code)
@@ -18,6 +18,8 @@ export function useTable(code: string | undefined, name = '') {
   // O nome mais recente vai junto de cada "entrar" (sem refazer a função a cada letra digitada).
   const nameRef = useRef(name)
   nameRef.current = name
+  const dinersRef = useRef(diners)
+  dinersRef.current = diners
 
   const apply = useCallback((next: TableState) => {
     // Só troca o estado se mudou de fato: evita redesenhar a tela inteira a cada consulta.
@@ -29,7 +31,9 @@ export function useTable(code: string | undefined, name = '') {
     if (!base) return
     const mine = ++seq.current
     try {
-      const s = await api<TableState>(`${base}/enter`, { method: 'POST', ...(nameRef.current.trim() ? { body: { name: nameRef.current.trim() } } : {}) })
+      const nm = nameRef.current.trim()
+      const list = dinersRef.current
+      const s = await api<TableState>(`${base}/enter`, { method: 'POST', ...(nm ? { body: { name: nm, ...(list.length > 0 ? { diners: list } : {}) } } : {}) })
       if (mine === seq.current) apply(s)
       return s
     } catch (e) {
@@ -73,10 +77,13 @@ export function useTable(code: string | undefined, name = '') {
     return s
   }, [base, apply])
 
-  /** Troca o nome na comanda em que este celular já está. Fora de uma comanda não há o que gravar: o nome segue junto do 1º pedido. */
-  const rename = useCallback(async (next: string) => {
+  /**
+   * Troca o nome (e os nomes, um a um) na comanda em que este celular já está. Fora de uma comanda não há o que gravar:
+   * o nome segue junto do 1º pedido e, assim que a comanda existe, os nomes são gravados por aqui.
+   */
+  const rename = useCallback(async (next: string, list?: string[]) => {
     if (!base) return
-    const s = await api<TableState>(`${base}/profile`, { method: 'POST', body: { name: next.trim() } })
+    const s = await api<TableState>(`${base}/profile`, { method: 'POST', body: { name: next.trim(), ...(list && list.length > 0 ? { diners: list } : {}) } })
     apply(s)
   }, [base, apply])
 

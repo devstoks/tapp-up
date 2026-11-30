@@ -448,6 +448,9 @@ model TabDevice {
   label     String
   /// Nome que o cliente digitou ao sentar (opcional). Quando existe, o atendente vê este nome no lugar de "Celular N".
   name      String?
+  /// Os nomes, um a um, das pessoas que este celular disse representar ("Ana", "Bruno"). `name` guarda os mesmos nomes juntos ("Ana e Bruno").
+  /// Serve para a tela de entrada perguntar a quem chega depois: "você é uma destas pessoas da mesa, ou é uma nova?".
+  diners    String[] @default([])
   createdAt DateTime @default(now())
 
   tab    Tab     @relation(fields: [tabId, companyId], references: [id, companyId], onDelete: Restrict)

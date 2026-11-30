@@ -65,7 +65,7 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
   // Duas ou mais pessoas no mesmo celular: o app pergunta "para quem é?" a cada item. O atendente enxerga "Maria e Matheus" no lugar de "Celular 2".
   const dinerNames = diners && diners.names.length >= 2 ? diners.names : []
   const who = diners ? diners.names.join(' e ').slice(0, 40) : name
-  const table = useTable(code, who)
+  const table = useTable(code, who, diners?.names ?? [])
   const cart = useCart(`mc-cart:${slug}:${code ?? '-'}`, menu.data)
 
   const [homeOpen, setHomeOpen] = useState(true)
@@ -133,7 +133,8 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
 
   // Se a comanda ainda vai ser aberta e o celular só tinha respondido "quantos pedem por aqui", pergunta o total da mesa (vira o nº de pessoas da comanda).
   const stale = !!diners && !!state?.askPartySize && diners.opening === false
-  const gated = hasCode && !showHome && !overlay && !!state && (!diners || stale)
+  // A entrada é a 1ª tela da visita: vem ANTES do Início (a pessoa responde quem está na mesa e só depois vê o "Boa tarde, Fulano").
+  const gated = hasCode && !overlay && !!state && (!diners || stale)
 
   const canAdd = hasCode && !!state?.canOrder
   const canComanda = hasCode && !!state
@@ -150,14 +151,20 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
 
   // ───────── efeitos ─────────
 
-  // O nome digitado depois de entrar na comanda também vai para o servidor (o atendente passa a ver "Ana" em vez de "Celular 2").
+  // O nome (e os nomes, um a um) digitado depois de entrar na comanda também vai para o servidor: o atendente passa a ver "Ana" em vez de
+  // "Celular 2", e quem chegar depois vê estas pessoas na pergunta "você é uma destas pessoas da mesa?".
   const renamed = useRef('')
+  const dinerList = diners?.names ?? []
   useEffect(() => {
     const me = state?.me
-    if (!who || !me || me.name === who || renamed.current === who) return
-    renamed.current = who
-    table.rename(who).catch(() => { renamed.current = '' })
-  }, [who, state?.me]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (!who || !me) return
+    const sameList = dinerList.length === 0 || (me.diners ?? []).join('\u0001') === dinerList.join('\u0001')
+    if (me.name === who && sameList) return
+    const sig = `${who}\u0002${dinerList.join('\u0001')}`
+    if (renamed.current === sig) return
+    renamed.current = sig
+    table.rename(who, dinerList).catch(() => { renamed.current = '' })
+  }, [who, dinerList.join('\u0001'), state?.me]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Pedido guardado de uma visita anterior: tira o que saiu do cardápio (uma vez, assim que o cardápio chega).
   const reconciled = useRef(false)
@@ -431,6 +438,31 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
     return <div className="h-dvh bg-[#0F0E0D]"><CoffeeLoader fill tone="dark" label="Abrindo a sua mesa" /></div>
   }
 
+  // Entrada na mesa (1ª tela da visita): quantas pessoas e quem são; para quem chega depois, "você é uma destas pessoas, ou é uma nova?".
+  // Fica por cima do Início e do cardápio, então é a mesma peça nos dois.
+  const entry = (
+    <AnimatePresence>
+      {gated && (
+        <EntryFlow
+          key="entry"
+          businessName={company.name}
+          tableNumber={state?.table.number ?? null}
+          openingTab={!!state?.askPartySize}
+          savedName={name}
+          people={state?.people ?? []}
+          meDiners={state?.me?.diners ?? []}
+          onComplete={({ diners: d }) => {
+            const next = { ...d, opening: !!state?.askPartySize }
+            saveName(slug, d.names[0]!)
+            setName(d.names[0]!)
+            saveDiners(slug, code, next)
+            setDiners(next)
+          }}
+        />
+      )}
+    </AnimatePresence>
+  )
+
   if (showHome) {
     return (
       <>
@@ -441,6 +473,7 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
         />
         {overlays}
         {toasts}
+        {entry}
       </>
     )
   }
@@ -601,25 +634,7 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
         {toasts}
         {overlays}
 
-        {/* Entrada: nome (se faltar) → "Como deseja visualizar nosso cardápio?" — uma vez por visita */}
-        <AnimatePresence>
-          {gated && (
-            <EntryFlow
-              key="entry"
-              businessName={company.name}
-              tableNumber={state?.table.number ?? null}
-              openingTab={!!state?.askPartySize}
-              savedName={name}
-              onComplete={({ diners: d }) => {
-                const next = { ...d, opening: !!state?.askPartySize }
-                saveName(slug, d.names[0]!)
-                setName(d.names[0]!)
-                saveDiners(slug, code, next)
-                setDiners(next)
-              }}
-            />
-          )}
-        </AnimatePresence>
+        {entry}
       </div>
     </div>
   )

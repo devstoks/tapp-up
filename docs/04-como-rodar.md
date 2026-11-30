@@ -73,7 +73,7 @@ Ele imprime os endereços e as senhas: painel do dono, painel de um atendente e 
 
 O celular **não resolve `*.localhost`** (isso só funciona no computador). Para abrir o cardápio nele, o Vite precisa dizer qual empresa é, e o celular abre o **IP do computador**:
 
-1. Suba a API como sempre (`apps/api`: `npm run dev`). **Reinicie a API** se ela já estava rodando (a v13 mudou um detalhe de `/api/public/surface`; não precisa de migração nem de `npm install`).
+1. Suba a API como sempre (`apps/api`: `npm run dev`). **Reinicie a API** se ela já estava rodando (a v13 mudou um detalhe de `/api/public/surface`). A v13b (Entrada como tela 1) **tem migração**: em `apps/api` rode `npm run db:generate` e `npm run db:deploy` antes de reiniciar (ela aplica também a `cartao_por_pessoa` da v12, se ainda estiver pendente). Não precisa de `npm install`.
 2. Em `apps/web`, informe a empresa e suba o front:
    ```bash
    DEV_TENANT=cafe-demo npm run dev        # troque cafe-demo pelo código da sua empresa

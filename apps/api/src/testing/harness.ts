@@ -145,7 +145,7 @@ export async function createHarness(adminUrl: string, deps: Deps = {}) {
       loyaltyUse: () => go('POST', '/loyalty/use'),
       loyaltyForget: () => go('DELETE', '/loyalty/me'),
       enter: (body?: Record<string, unknown>) => go('POST', '/enter', body),
-      profile: (name: unknown) => go('POST', '/profile', { name }),
+      profile: (name: unknown, diners?: unknown) => go('POST', '/profile', diners === undefined ? { name } : { name, diners }),
       tab: (etag?: string) => go('GET', '/tab', undefined, etag ? { 'if-none-match': etag } : {}),
       bill: (body?: Record<string, unknown>) => go('POST', '/bill', body),
       reopen: () => go('POST', '/reopen'),

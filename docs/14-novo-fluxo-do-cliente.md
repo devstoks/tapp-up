@@ -1,12 +1,16 @@
 # Novo fluxo do cliente (v13)
 
-Redesenho da jornada de quem lê a plaquinha da mesa. Base: o HTML/PDF "MeetCoffe — Fluxo do cardápio (redesign)" e a imagem de referência (app de receitas escuro, laranja, cartões grandes). Só **front-end** (sem migração, sem dependência nova, API intacta, exceto um cabeçalho de teste em desenvolvimento, ver "Testar no celular").
+Redesenho da jornada de quem lê a plaquinha da mesa. Base: o HTML/PDF "MeetCoffe — Fluxo do cardápio (redesign)" e a imagem de referência (app de receitas escuro, laranja, cartões grandes). Foi quase só **front-end**; a única mudança de banco é a da "Entrada" (v13b, ver abaixo): a coluna `tab_devices.diners`.
 
 ## O caminho do cliente
 
 1. **Plaquinha (QR/NFC)** — é a peça física impressa; abre `/m/<código>`. Não existe tela para ela no app.
-2. **Início** — banner da loja (ou degradê), "Aberto agora", logo, "Boa tarde, Ana", cartão de carimbos (se a casa liga a fidelidade), botão laranja **Ver cardápio**, atalhos **Chamar garçom** e **Wi-Fi** e as linhas de avaliação.
-3. **Entrada (uma vez por visita)** — quantas pessoas na mesa e o nome de cada uma (2 a 6) ou só o seu. Serve para o "Para quem é?" e para a conta ficar certa.
+2. **Entrada — é a TELA 1** (uma vez por visita, antes de qualquer outra coisa):
+   - **Mesa livre** (ninguém abriu a comanda): "Quantas pessoas estão na mesa?" → o nome de cada uma (2 a 6) ou só o seu. O número vira o "nº de pessoas" da comanda.
+   - **Mesa já aberta e com gente com nome** (quem chega depois, sem nada guardado no celular): **"Você é uma destas pessoas da mesa?"** com um botão por pessoa. Tocou no próprio nome → entra como ela. **"Sou uma pessoa nova"** → "Quantas pessoas vão pedir por este celular?" → nomes. Nome novo que já existe na mesa é recusado ("se é você, volte e toque no seu nome; se é outra pessoa, acrescente uma letra").
+   - Se a página for reaberta e o celular esqueceu quem era, mas o servidor ainda sabe, a 1ª opção é **"Continuar como Ana"**.
+   - **Mesa aberta e ninguém deu nome ainda**: cai direto em "quantas pessoas vão pedir por este celular?".
+3. **Início** — banner da loja (ou degradê), "Aberto agora", logo, "Boa tarde, Ana", cartão de carimbos (se a casa liga a fidelidade), botão laranja **Ver cardápio**, atalhos **Chamar garçom** e **Wi-Fi** e as linhas de avaliação.
 4. **Cardápio em lista** — saudação, busca (ignora acento, procura no nome e na descrição), chips de categoria, **Destaques da casa** (cartões grandes), **Cardápio completo** (linhas com foto pequena, nome, descrição, preço) e barra de baixo **Início · Cardápio · Comanda · Garçom**.
 5. **Feed do produto** (toque no produto) — fotos em tela cheia que passam sozinhas (4 s); toque na esquerda/direita volta/avança; segurar pausa; **arrastar para baixo (ou cima) ou X volta à lista**. Mostra categoria, nome, descrição, tempo de preparo e o botão **Adicionar à comanda**.
 6. **Escolhas** (só produto com opções) — grupos obrigatórios/opcionais, observação, quantidade e **Revisar escolhas  R$ total**.
@@ -23,9 +27,9 @@ Fundo `#0F0E0D` (lista `#0B0A09`), cartões `#1A1816`, borda `#2A2724`, laranja 
 
 | Arquivo | O que é |
 |---|---|
-| `PublicMenu.tsx` | Maestro: liga Início → Entrada → Cardápio → Feed do produto → Escolhas/Revisão → Comanda e as telas de fase |
+| `PublicMenu.tsx` | Maestro: liga Entrada → Início → Cardápio → Feed do produto → Escolhas/Revisão → Comanda e as telas de fase |
 | `customer/Home.tsx` | Início |
-| `customer/EntryFlow.tsx` | Entrada (pessoas e nomes). Não existe mais a escolha "Feed ou Lista" |
+| `customer/EntryFlow.tsx` | Entrada, a tela 1 ("você é uma destas pessoas?", quantas pessoas, nomes). Não existe mais a escolha "Feed ou Lista" |
 | `customer/Cardapio.tsx` | Lista, busca, chips, Destaques, barra de baixo |
 | `customer/ProductStory.tsx` | Feed do produto |
 | `customer/ProductFlow.tsx` | Escolhas → Revisão |
@@ -42,6 +46,9 @@ Arquivos que **não são mais usados** pelo cliente e ficaram no disco: `FeedVie
 - **Feed sem vídeo**: só fotos. Foto muito diferente da tela (ex.: paisagem) aparece inteira sobre um fundo desfocado da própria foto, em vez de cortada.
 - **Tela "Pedido enviado" do desenho** não existe como tela própria: adicionar mostra um aviso "adicionado · Ver comanda"; o envio à cozinha continua no "Enviar pedido" da comanda, que já mostra "Pedido enviado!" com o número.
 - A entrada continua perguntando pessoas/nomes (o desenho não tinha essa etapa; ela alimenta ticket médio por pessoa e o "Para quem é?").
+- **Pessoas da mesa (v13b)**: a API devolve `people` (um nome por pessoa, sem repetir por acento/maiúscula) e `me.diners` (os nomes que ESTE celular declarou). Os nomes vêm dos celulares (`tab_devices.diners`, ou `name` nos celulares antigos) e do "para quem" dos itens. Só quem já está na comanda recebe a lista; mesa livre e outras mesas não vazam nomes. Migração: `20261204000100_nomes_da_mesa`.
+- Quem toca num nome escolhe **uma** pessoa. Um celular não assume duas pessoas que já estão na mesa de uma vez: cada um toca no próprio nome no próprio celular. (Pedir "para outra pessoa" já cadastrada segue possível pelo "Para quem é?" de quem tem 2 ou mais nomes no celular.)
+- Quem nunca digitou nome (mesa aberta pelo atendente, celular sem nome) não aparece na lista: não há o que mostrar.
 
 ## Testar no celular
 

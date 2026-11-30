@@ -28,8 +28,10 @@ export type TableState = {
   askPartySize: boolean
   serviceFeeBps: number
   tab: TabView | null
-  /** Quem é este celular na comanda (null = ainda não entrou numa). */
-  me: { name: string | null } | null
+  /** Quem é este celular na comanda (null = ainda não entrou numa). `diners` = os nomes, um a um, que este celular declarou. */
+  me: { name: string | null; diners?: string[] } | null
+  /** Quem já está à mesa, um nome por pessoa (vazio se ninguém deu nome ainda ou se este celular não está numa comanda). */
+  people?: string[]
   googleReviewUrl: string | null
   wifi: { name: string; password: string | null } | null
   /** null = recurso desligado */

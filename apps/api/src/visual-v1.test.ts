@@ -91,6 +91,59 @@ describe('visual da V1: nome na mesa, marca da loja e link do Google (Postgres r
       assert.deepEqual(await staffNames(tabId), ['Ana'])
     })
 
+    it('pessoas da mesa: o 2º celular recebe os nomes um a um (sem repetir, sem acento/maiúscula) para perguntar "você é uma destas pessoas?"', async () => {
+      const t = await h.mkTable(A, String(++n))
+      const first = h.phone(A, t.qrCode)
+      await first.enter()
+      const opened = await first.order({ tabId: null, partySize: 3, name: 'Ana e Bruno', items: [{ productId: prod, quantity: 1, choices: [], dinerName: 'Carla' }] })
+      assert.equal(opened.status, 201, JSON.stringify(opened.body))
+      const named = await first.profile('Ana e Bruno', ['Ana', 'Bruno'])
+      assert.equal(named.status, 200, JSON.stringify(named.body))
+      assert.deepEqual(named.body.me.diners, ['Ana', 'Bruno'])
+      assert.deepEqual(named.body.people, ['Ana', 'Bruno', 'Carla'], 'nomes dos celulares + "para quem" dos itens, na ordem em que apareceram')
+
+      const second = h.phone(A, t.qrCode)
+      const entered = await second.enter()
+      assert.equal(entered.status, 200, JSON.stringify(entered.body))
+      assert.deepEqual(entered.body.people, ['Ana', 'Bruno', 'Carla'])
+      assert.deepEqual(entered.body.me.diners, [])
+      // o 2º celular diz que é a "ana" (outra grafia): a lista não duplica e o celular guarda o nome dele
+      const same = await second.enter({ name: 'ana', diners: ['ana'] })
+      assert.deepEqual(same.body.people, ['Ana', 'Bruno', 'Carla'], 'mesma pessoa, uma vez só')
+      assert.deepEqual(same.body.me, { name: 'ana', diners: ['ana'] })
+      // e uma pessoa nova entra na lista para os próximos celulares
+      const third = h.phone(A, t.qrCode)
+      const nova = await third.enter({ name: 'Diego', diners: ['Diego'] })
+      assert.deepEqual(nova.body.people, ['Ana', 'Bruno', 'Diego', 'Carla'], 'celulares primeiro, depois o "para quem" dos itens')
+    })
+
+    it('nomes por celular: repetidos somem, mais de 6 ou nome inválido é recusado, e quem não manda a lista não perde a que tinha', async () => {
+      const { p, tabId } = await openTab('Ana')
+      const dup = await p.profile('Ana e Bruno', ['Ana', ' ANA ', 'Bruno'])
+      assert.deepEqual(dup.body.me.diners, ['Ana', 'Bruno'])
+      assert.equal((await p.profile('x', ['a', 'b', 'c', 'd', 'e', 'f', 'g'])).status, 400)
+      assert.equal((await p.profile('x', ['Ana', ''])).status, 400)
+      assert.equal((await p.profile('x', ['Ana\nBruno'])).status, 400)
+      assert.equal((await p.profile('x', 'Ana' as unknown as string[])).status, 400)
+      const keep = await p.profile('Ana e Bruno')
+      assert.deepEqual(keep.body.me.diners, ['Ana', 'Bruno'], 'sem a lista no corpo, a lista continua')
+      assert.deepEqual(await staffNames(tabId), ['Ana e Bruno'], 'o atendente continua vendo o nome do celular')
+    })
+
+    it('a lista de pessoas só aparece para quem está na comanda, e mesa livre ou outra mesa não vaza nomes', async () => {
+      const { t } = await openTab('Ana')
+      const free = await h.mkTable(A, String(++n))
+      const p = h.phone(A, free.qrCode)
+      const st = await p.enter()
+      assert.deepEqual(st.body.people, [])
+      const other = await h.mkTable(A, String(++n))
+      const q = h.phone(A, other.qrCode)
+      await q.enter()
+      await q.order({ tabId: null, partySize: 1, name: 'Zé', items: [{ productId: prod, quantity: 1, choices: [] }] })
+      const joined = await h.phone(A, t.qrCode).enter()
+      assert.deepEqual(joined.body.people, ['Ana'], 'só quem está nesta mesa')
+    })
+
     it('/profile exige estar numa comanda: celular de fora e mesa livre levam 409', async () => {
       const { t } = await openTab('Ana')
       const stranger = h.phone(A, t.qrCode)
