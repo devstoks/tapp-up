@@ -69,6 +69,23 @@ cd apps/api && npm run seed:demo -- --handle matt
 
 Ele imprime os endereços e as senhas: painel do dono, painel de um atendente e o link de cada mesa (`/m/<código>`, o que o QR abriria). Para ver a **tela inicial** com banner e logo, envie as duas imagens em `/admin/ajustes` → **Marca da loja** (o seed não envia imagens; sem elas a tela usa o nome da loja). Ele usa as mesmas rotas do painel, então também serve de teste: se algo estiver quebrado, mostra qual passo falhou. Rodar de novo com a mesma empresa avisa que ela já existe; use `--slug cafe-demo2` para criar outra. Só funciona em desenvolvimento (`BASE_DOMAIN=localhost`).
 
+### Testar no celular (mesma Wi-Fi ou túnel)
+
+O celular **não resolve `*.localhost`** (isso só funciona no computador). Para abrir o cardápio nele, o Vite precisa dizer qual empresa é, e o celular abre o **IP do computador**:
+
+1. Suba a API como sempre (`apps/api`: `npm run dev`). **Reinicie a API** se ela já estava rodando (a v13 mudou um detalhe de `/api/public/surface`; não precisa de migração nem de `npm install`).
+2. Em `apps/web`, informe a empresa e suba o front:
+   ```bash
+   DEV_TENANT=cafe-demo npm run dev        # troque cafe-demo pelo código da sua empresa
+   ```
+   O Vite imprime algo como `Network: http://192.168.0.23:5173/`.
+3. No celular, **na mesma rede Wi-Fi do computador**, abra `http://192.168.0.23:5173/m/<código da mesa>` (o código é o do QR da mesa, em Mesas, ou o que o `seed:demo` imprime).
+4. Se o celular não abrir: Mac → Ajustes → Rede → Firewall; confira a mesma rede (sem "isolamento de clientes" no roteador).
+
+Com **Tailscale Funnel** ou túnel Cloudflare (endereço `*.ts.net` / `*.trycloudflare.com`, já liberados no Vite): aponte o túnel para `localhost:5173`, deixe `DEV_TENANT` ligado e abra `https://<seu-endereço>/m/<código da mesa>`.
+
+`DEV_TENANT` só vale em desenvolvimento: a API ignora o cabeçalho `x-tenant-slug` em produção, onde a empresa vem sempre do endereço (`empresa.dominio`).
+
 ### "Este site não pode ser acessado" (ou "não foi possível conectar")
 
 Confira nesta ordem:

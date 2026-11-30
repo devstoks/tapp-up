@@ -90,7 +90,9 @@ export function createApp(db: Db, cfg: Config, deps: Deps = {}) {
 
   // ── Qual "cara" mostrar: painel da UPVO ou cardápio de uma empresa? (decidido pelo endereço) ──
   app.get('/api/public/surface', async (req, res) => {
-    const target = resolveHost(req.get('host'), cfg)
+    // Só em desenvolvimento: o cabeçalho x-tenant-slug (o Vite o coloca com DEV_TENANT) escolhe a empresa quando o celular abre o IP do computador, que não tem subdomínio.
+    const devSlug = cfg.isProd ? null : req.get('x-tenant-slug')?.trim().toLowerCase() || null
+    const target = devSlug ? ({ kind: 'tenant', slug: devSlug } as const) : resolveHost(req.get('host'), cfg)
     const brand = cfg.brand
     // Servidor secundário não tem painel: o painel só existe no principal.
     if (target.kind === 'panel') return res.json({ surface: cfg.role === 'main' ? 'panel' : 'unknown', brand })

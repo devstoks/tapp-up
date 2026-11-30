@@ -12,7 +12,7 @@ import { BTN_GHOST, BTN_PRIMARY, Brand, GLASS, IconBadge, Stage } from './ui/Sta
 const fade = { initial: { opacity: 0, y: 14 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.32, ease: [0.32, 0.72, 0, 1] as const } }
 
 /**
- * Tela branca de espera (como a do "Encerrar comanda" da V1): a conta foi pedida ou o atendente está cobrando.
+ * Tela de espera ("Encerrar comanda"): a conta foi pedida ou o atendente está cobrando.
  * Cobre o cardápio inteiro; quem decide quando ela some é a fase da mesa, que vem do servidor.
  */
 export function WaitingScreen({ kind, tableNumber, totals, payChoice, onReopen, reopening, error }: {
@@ -27,44 +27,44 @@ export function WaitingScreen({ kind, tableNumber, totals, payChoice, onReopen, 
 }) {
   const bill = kind === 'bill'
   return createPortal(
-    <div data-no-swipe role="status" aria-live="polite" className="fixed inset-0 z-[100] bg-white text-[#1f1a14] overflow-y-auto" style={{ touchAction: 'pan-y' }}>
+    <div data-no-swipe role="status" aria-live="polite" className="fixed inset-0 z-[100] bg-[#0F0E0D] text-[#F5F1EC] overflow-y-auto" style={{ touchAction: 'pan-y' }}>
       <div className="mx-auto max-w-[480px] min-h-full flex flex-col px-5 pt-[calc(env(safe-area-inset-top)+14px)] pb-[calc(env(safe-area-inset-bottom)+20px)]">
         <motion.div {...fade} className="flex-1 flex flex-col items-center justify-center text-center">
           <div className="relative w-20 h-20 mb-6">
-            <span className="absolute inset-0 rounded-full border-[3px] border-[#1f1a14]/10" />
-            <span className="absolute inset-0 rounded-full border-[3px] border-transparent border-t-[#1f1a14] animate-spin" />
-            <span className="absolute inset-0 grid place-items-center text-[#1f1a14]">{bill ? <Receipt className="w-7 h-7" strokeWidth={1.5} /> : <Users className="w-7 h-7" strokeWidth={1.5} />}</span>
+            <span className="absolute inset-0 rounded-full border-[3px] border-white/10" />
+            <span className="absolute inset-0 rounded-full border-[3px] border-transparent border-t-[#F2A65A] animate-spin" />
+            <span className="absolute inset-0 grid place-items-center text-[#F2A65A]">{bill ? <Receipt className="w-7 h-7" strokeWidth={1.5} /> : <Users className="w-7 h-7" strokeWidth={1.5} />}</span>
           </div>
           <h2 className="text-[24px] leading-tight font-bold tracking-tight">{bill ? 'Comanda encerrada' : 'Aguardando pagamento'}</h2>
-          <p className="mt-2 text-[13.5px] leading-relaxed text-[#1f1a14]/65 max-w-[300px]">
+          <p className="mt-2 text-[13.5px] leading-relaxed text-[#A39C94] max-w-[300px]">
             {bill ? 'Um atendente vai levar a conta até a sua mesa.' : 'Um atendente está cuidando do pagamento da mesa. Não é preciso fazer nada aqui.'}
           </p>
 
-          <div className="mt-7 w-full max-w-[340px] rounded-[26px] bg-[#F5F1E8] px-5 py-4 text-left">
-            {totals && <div className="flex justify-between text-[13px]"><span className="text-[#1f1a14]/60">Total da mesa</span><strong className="text-[19px] tabular-nums leading-none">{brl(totals.totalCents)}</strong></div>}
+          <div className="mt-7 w-full max-w-[340px] rounded-[26px] bg-[#1A1816] border border-[#2A2724] px-5 py-4 text-left">
+            {totals && <div className="flex justify-between text-[13px]"><span className="text-[#A39C94]">Total da mesa</span><strong className="text-[19px] tabular-nums leading-none">{brl(totals.totalCents)}</strong></div>}
             {totals && totals.paidCents > 0 && (
               <>
-                <div className="mt-2.5 flex justify-between text-[13px]"><span className="text-[#1f1a14]/60">Já pago</span><span className="font-semibold tabular-nums">{brl(totals.paidCents)}</span></div>
-                <div className="mt-2.5 flex justify-between text-[13px]"><span className="text-[#1f1a14]/60">Falta pagar</span><span className="font-semibold tabular-nums">{brl(totals.remainingCents)}</span></div>
+                <div className="mt-2.5 flex justify-between text-[13px]"><span className="text-[#A39C94]">Já pago</span><span className="font-semibold tabular-nums">{brl(totals.paidCents)}</span></div>
+                <div className="mt-2.5 flex justify-between text-[13px]"><span className="text-[#A39C94]">Falta pagar</span><span className="font-semibold tabular-nums">{brl(totals.remainingCents)}</span></div>
               </>
             )}
             <div className="mt-2.5 flex justify-between items-center text-[13px]">
-              <span className="text-[#1f1a14]/60">Status</span>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#fff2d6] text-[#8a5a00] px-2.5 py-1 text-[12px] font-semibold"><span className="w-1.5 h-1.5 rounded-full bg-[#d98e00] animate-pulse" />{bill ? 'Aguardando o atendente' : 'Aguardando pagamento'}</span>
+              <span className="text-[#A39C94]">Status</span>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F2A65A]/15 text-[#F2A65A] px-2.5 py-1 text-[12px] font-semibold"><span className="w-1.5 h-1.5 rounded-full bg-[#F2A65A] animate-pulse" />{bill ? 'Aguardando o atendente' : 'Aguardando pagamento'}</span>
             </div>
-            {payChoice && <div className="mt-2.5 flex justify-between gap-4 text-[13px]"><span className="text-[#1f1a14]/60">Pagamento</span><span className="font-semibold text-right">{payChoice}</span></div>}
-            {tableNumber && <div className="mt-2.5 flex justify-between text-[13px]"><span className="text-[#1f1a14]/60">Mesa</span><span className="font-semibold">{tableNumber}</span></div>}
+            {payChoice && <div className="mt-2.5 flex justify-between gap-4 text-[13px]"><span className="text-[#A39C94]">Pagamento</span><span className="font-semibold text-right">{payChoice}</span></div>}
+            {tableNumber && <div className="mt-2.5 flex justify-between text-[13px]"><span className="text-[#A39C94]">Mesa</span><span className="font-semibold">{tableNumber}</span></div>}
           </div>
-          <p className="mt-4 text-[12px] text-[#1f1a14]/50 max-w-[300px]">Os novos pedidos ficam pausados até o pagamento.</p>
+          <p className="mt-4 text-[12px] text-[#8F887F] max-w-[300px]">Os novos pedidos ficam pausados até o pagamento.</p>
         </motion.div>
 
         {bill && (
           <div className="pt-6">
-            {error && <p role="alert" className="mb-3 text-center text-[13px] text-[#b3261e]">{error}</p>}
-            <button onClick={onReopen} disabled={reopening} className="w-full h-14 rounded-full border border-[#1f1a14]/25 text-[14.5px] font-semibold flex items-center justify-center gap-2 disabled:opacity-50 active:scale-[0.98] transition">
+            {error && <p role="alert" className="mb-3 text-center text-[13px] text-[#ffb4a8]">{error}</p>}
+            <button onClick={onReopen} disabled={reopening} className="w-full h-[54px] rounded-2xl border border-[#3A352F] text-[15px] font-semibold flex items-center justify-center gap-2 disabled:opacity-50 active:scale-[0.98] transition">
               {reopening ? 'Voltando…' : 'Quero pedir mais'}
             </button>
-            <p className="mt-3 text-center text-[11.5px] text-[#1f1a14]/45">Mudou de ideia? Volte ao cardápio e peça mais antes de pagar.</p>
+            <p className="mt-3 text-center text-[11.5px] text-[#8F887F]">Mudou de ideia? Volte ao cardápio e peça mais antes de pagar.</p>
           </div>
         )}
       </div>
@@ -142,7 +142,7 @@ export function ThankYouScreen({ businessName, tableNumber, paidCents, review, g
                     onClick={() => setRating(star)} onMouseEnter={() => setHover(star)} onMouseLeave={() => setHover(0)}
                     className="p-1 transition active:scale-90"
                   >
-                    <Star className={cn('w-9 h-9 transition', (hover || rating) >= star ? 'fill-[#E8A317] text-[#E8A317]' : 'text-white/25')} strokeWidth={1.5} />
+                    <Star className={cn('w-9 h-9 transition', (hover || rating) >= star ? 'fill-[#F2A65A] text-[#F2A65A]' : 'text-white/25')} strokeWidth={1.5} />
                   </button>
                 ))}
               </div>
@@ -150,7 +150,7 @@ export function ThankYouScreen({ businessName, tableNumber, paidCents, review, g
                 <>
                   <textarea
                     value={comment} onChange={(e) => setComment(e.target.value)} maxLength={500} rows={3} aria-label="Comentário" placeholder="Deixe um comentário (opcional)"
-                    className="w-full mb-4 px-4 py-3 rounded-[18px] border border-white/20 bg-white/[0.06] text-[14px] text-white placeholder:text-white/40 outline-none focus:border-white/50 transition resize-none"
+                    className="w-full mb-4 px-4 py-3 rounded-[18px] border border-[#3A352F] bg-[#131110] text-[14px] text-white placeholder:text-white/40 outline-none focus:border-[#F2A65A] transition resize-none"
                   />
                   {error && <p role="alert" className="mb-3 text-[12.5px] text-[#ffb4a8]">{error}</p>}
                   <button onClick={() => void submit()} disabled={busy} className={BTN_PRIMARY}><Send className="w-4 h-4" />{busy ? 'Enviando…' : 'Enviar avaliação'}</button>

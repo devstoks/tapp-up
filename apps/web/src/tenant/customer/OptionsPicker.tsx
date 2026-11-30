@@ -8,9 +8,16 @@ import { priceBreakdown, ruleText, toggleChoice } from './options'
 import { cn } from './ui/cn'
 
 /** Estilo visual: `dark` combina com o Feed (foto em tela cheia); `light` combina com a Lista (fundo creme). */
-export type Tone = 'dark' | 'light'
+export type Tone = 'dark' | 'light' | 'night'
 
 const T = {
+  /** O redesign do cliente: fundo #0F0E0D, cartões #1A1816 e seleção âmbar. */
+  night: {
+    title: 'text-[#F5F1EC]', sub: 'text-[#A39C94]', badgeReq: 'bg-[#F2A65A] text-[#1A120C]', badgeOpt: 'border border-[#3A352F] text-[#A39C94]',
+    card: 'bg-[#1A1816] border-[#2A2724] text-[#F5F1EC]', cardOn: 'border-[#F2A65A] bg-[#F2A65A]/10 ring-1 ring-[#F2A65A]',
+    check: 'bg-[#F2A65A] text-[#1A120C]', box: 'bg-[#1A1816] border-[#2A2724] text-[#F5F1EC]', line: 'border-[#2A2724]', muted: 'text-[#A39C94]',
+    hoverCard: 'hover:outline-[#F2A65A]', hoverHead: 'hover:bg-white/10',
+  },
   dark: {
     title: 'text-white', sub: 'text-white/60', badgeReq: 'bg-white text-[#1f1a14]', badgeOpt: 'bg-white/12 text-white/80',
     card: 'bg-white/[0.07] border-white/15 text-white', cardOn: 'border-white bg-white/[0.15] ring-2 ring-white',
@@ -150,6 +157,8 @@ function GroupBlock({ g, value, onChange, t, tone, organize, freshId }: GroupBlo
   const chosen = value.filter((v) => g.choices.some((c) => c.id === v))
   const full = g.maxSelect > 1 && chosen.length >= g.maxSelect
   const single = g.maxSelect === 1
+  // Grupo de escolha única com até 3 opções sem foto (ex.: tamanho): três botões lado a lado, como no redesign.
+  const compact = tone === 'night' && single && g.choices.length <= 3 && !g.choices.some((c) => c.imageUrl)
   const newGroup = freshId === g.id
   // -m-2 + p-2 se anulam (nada muda de lugar); só dão espaço para o anel do "grupo novo" aparecer inteiro.
   const cls = cn(freshId !== undefined && '-m-2 rounded-3xl p-2', newGroup && 'fresh-ring', lifted && cn('rounded-3xl shadow-[0_20px_40px_-16px_rgba(0,0,0,.55)] ring-1 ring-black/10', tone === 'dark' ? 'bg-[#1c120a]' : 'bg-[#F5F1E8]'))
@@ -169,7 +178,7 @@ function GroupBlock({ g, value, onChange, t, tone, organize, freshId }: GroupBlo
           {!single && <span className={cn('text-[11.5px] tabular-nums', t.sub)}>{chosen.length}/{g.maxSelect}</span>}
         </div>
       </div>
-      <div role={single ? 'radiogroup' : 'group'} aria-label={g.name} className="mt-3 grid grid-cols-2 gap-3">
+      <div role={single ? 'radiogroup' : 'group'} aria-label={g.name} className={cn('mt-3 grid gap-3', compact ? 'grid-cols-3 gap-2.5' : 'grid-cols-2')}>
         {g.choices.map((c) => {
           const on = chosen.includes(c.id)
           const blocked = full && !on
@@ -189,13 +198,13 @@ function GroupBlock({ g, value, onChange, t, tone, organize, freshId }: GroupBlo
                 'relative text-left rounded-[22px] border min-h-[78px] flex flex-col justify-between gap-1.5 transition disabled:opacity-40 disabled:active:scale-100',
                 organize ? 'w-full cursor-grab select-none outline-2 outline-offset-2 outline-transparent hover:-translate-y-0.5 hover:shadow-[0_16px_28px_-12px_rgba(0,0,0,.5)] active:cursor-grabbing' : 'active:scale-[0.98]',
                 organize && t.hoverCard, organize && blocked && 'opacity-40',
-                c.imageUrl ? 'p-1.5 pb-3' : 'px-3.5 py-3', isNew && 'fresh-ring', on ? t.cardOn : t.card,
+                compact ? 'min-h-0 items-center justify-center gap-1 rounded-2xl px-2 py-3.5 text-center' : c.imageUrl ? 'p-1.5 pb-3' : 'px-3.5 py-3', isNew && 'fresh-ring', on ? t.cardOn : t.card,
               )}
             >
               {isNew && <span aria-hidden className="fresh-tag absolute -top-2.5 left-4 z-20 rounded-full bg-brand px-2.5 py-1 text-[11px] font-bold leading-none text-white shadow">Nova</span>}
               {c.imageUrl && <img src={c.imageUrl} alt="" loading="lazy" draggable={false} className="aspect-[4/3] w-full rounded-[17px] object-cover" />}
-              {on && <span className={cn('absolute right-2.5 top-2.5 w-6 h-6 rounded-full grid place-items-center shadow', t.check)}><Check className="w-3.5 h-3.5" strokeWidth={2.8} /></span>}
-              <span className={cn('block text-[14px] font-semibold leading-tight line-clamp-3 break-words', c.imageUrl ? 'px-2' : 'pr-7')}>{c.name}</span>
+              {on && !compact && <span className={cn('absolute right-2.5 top-2.5 w-6 h-6 rounded-full grid place-items-center shadow', t.check)}><Check className="w-3.5 h-3.5" strokeWidth={2.8} /></span>}
+              <span className={cn('block text-[14px] font-semibold leading-tight line-clamp-3 break-words', compact ? 'text-center' : c.imageUrl ? 'px-2' : 'pr-7')}>{c.name}</span>
               <span className={cn('block text-[12px] font-medium tabular-nums', t.muted, c.imageUrl && 'px-2')}>
                 {c.priceDeltaCents === 0 ? 'Sem custo' : `${c.priceDeltaCents > 0 ? '+ ' : '− '}${brl(Math.abs(c.priceDeltaCents))}`}
               </span>

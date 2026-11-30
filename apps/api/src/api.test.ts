@@ -258,6 +258,16 @@ describe('API da plataforma (Postgres real)', { skip }, () => {
       assert.deepEqual(t.body.features, ['delivery'])
     })
 
+    it('em desenvolvimento, x-tenant-slug escolhe a empresa mesmo abrindo pelo IP (celular na mesma Wi-Fi)', async () => {
+      const ip = { host: `192.168.0.10:${port}` }
+      assert.equal((await call('GET', '/api/public/surface', ip)).body.surface, 'panel') // sem o cabeçalho, IP cai no painel
+      const viaHeader = await call('GET', '/api/public/surface', { ...ip, headers: { 'x-tenant-slug': 'cafe-teste' } })
+      assert.equal(viaHeader.body.surface, 'tenant')
+      assert.equal(viaHeader.body.tenant.slug, 'cafe-teste')
+      assert.equal((await call('GET', '/api/tenant/info', { ...ip, headers: { 'x-tenant-slug': 'cafe-teste' } })).status, 200)
+      assert.equal((await call('GET', '/api/public/surface', { ...ip, headers: { 'x-tenant-slug': 'fantasma' } })).body.surface, 'unknown')
+    })
+
     it('empresa que não existe = 404', async () => {
       assert.equal((await call('GET', '/api/tenant/info', { host: `fantasma.localhost:${port}` })).status, 404)
       const surface = await call('GET', '/api/public/surface', { host: `fantasma.localhost:${port}` })

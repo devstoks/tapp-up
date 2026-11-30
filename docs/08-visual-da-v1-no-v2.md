@@ -1,5 +1,7 @@
 # Visual da V1 dentro da V2 — Feed, Lista, comanda e tela inicial
 
+> **Atualização v13 (30/11):** o cliente agora vê o **novo fluxo noturno** (lista com fotos → Feed do produto → escolhas → revisão): veja `14-novo-fluxo-do-cliente.md`. Este documento descreve o visual da V1, que ficou como referência (a escolha "Feed ou Lista" e o tutorial do Feed não existem mais para o cliente).
+
 Este documento explica **o que mudou, por que mudou e onde mexer**. Nasceu de um pedido seu depois de testar o Dia 3: *"não curti esse layout; quero literalmente manter visualmente a versão antiga"*, com uma exceção: **se a casa ligou algum recurso, a primeira tela é uma tela inicial** (banner da loja, botão Cardápio, sino, Wi-Fi...). Ao tocar em **Cardápio**, tudo volta a ser a V1.
 
 > **O que não mudou:** nenhuma regra de negócio. Comanda única por mesa, taxa de serviço calculada uma vez sobre o total, preço conferido pelo servidor, tempo real, pagamento, tudo do Dia 3 continua igual. Trocamos **o que o cliente vê**; por baixo, a API é a mesma (com três acréscimos pequenos, na seção 4).

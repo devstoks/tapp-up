@@ -71,7 +71,7 @@ type Props = {
   onCloseTab: () => void
 }
 
-const glass = 'bg-white/[0.07] backdrop-blur-xl border border-white/15'
+const glass = 'bg-[#1A1816] border border-[#2A2724]'
 
 function Pill({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
   return (
@@ -80,7 +80,7 @@ function Pill({ active, onClick, children }: { active: boolean; onClick: () => v
       aria-pressed={active}
       className={cn(
         'flex-shrink-0 h-9 px-4 rounded-full border text-[13px] font-medium whitespace-nowrap transition-colors',
-        active ? 'bg-[#F5F1E8] border-[#F5F1E8] text-[#1f1a14]' : 'bg-transparent border-white/35 text-white',
+        active ? 'bg-[#F2A65A] border-[#F2A65A] text-[#1A120C] font-bold' : 'bg-[#171513] border-[#262320] text-[#D8D1C9]',
       )}
     >{children}</button>
   )
@@ -113,7 +113,7 @@ function NoteEditor({ note, onSave }: { note: string; onSave: (n: string) => voi
       autoFocus value={text} maxLength={200} onChange={(e) => setText(e.target.value)} onBlur={done}
       onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); done() } }}
       placeholder="Ex.: sem açúcar" aria-label="Observação do item"
-      className="mt-1.5 w-full h-9 px-3 rounded-full border border-white/30 bg-white/[0.08] text-[13px] text-white placeholder:text-white/40 outline-none focus:border-white/60"
+      className="mt-1.5 w-full h-9 px-3 rounded-full border border-[#3A352F] bg-[#171513] text-[13px] text-white placeholder:text-white/40 outline-none focus:border-[#F2A65A]"
     />
   )
 }
@@ -131,19 +131,14 @@ export function ComandaSheet(p: Props) {
       <Dialog.Portal>
         <Dialog.Content aria-describedby={undefined} className="dlg-full fixed inset-0 z-50 bg-[#0f0e0c] outline-none">
           <div className="relative h-full mx-auto max-w-[480px] overflow-hidden flex flex-col">
-            {/* Fundo: foto real do cardápio, desfocada e escurecida em tom café */}
-            <div aria-hidden className="absolute inset-0">
-              {p.backdropImage && <img src={p.backdropImage} alt="" className="w-full h-full object-cover scale-110 blur-2xl" />}
-              <div className={cn('absolute inset-0', p.backdropImage ? 'bg-[#24160c]/80' : 'bg-[#24160c]')} />
-              <div className="absolute inset-0 bg-gradient-to-b from-black/40 via-transparent to-black/50" />
-            </div>
+            <div aria-hidden className="absolute inset-0 bg-[#0F0E0D]" />
 
             {/* Cabeçalho */}
             <header className="relative z-10 px-5 pt-[calc(env(safe-area-inset-top)+12px)]">
               <Dialog.Close asChild>
                 <button
                   aria-label="Fechar"
-                  className="absolute right-4 top-[calc(env(safe-area-inset-top)+10px)] w-10 h-10 rounded-full border border-white/30 bg-black/25 backdrop-blur-md text-white grid place-items-center active:scale-90 transition"
+                  className="absolute right-4 top-[calc(env(safe-area-inset-top)+10px)] w-10 h-10 rounded-full border border-[#2A2724] bg-[#1A1816] text-white grid place-items-center active:scale-90 transition"
                 ><X className="w-[18px] h-[18px]" strokeWidth={1.8} /></button>
               </Dialog.Close>
               <div className="pr-12 text-[20px] leading-none font-medium tracking-tight text-white">{p.businessName}</div>
@@ -189,7 +184,7 @@ export function ComandaSheet(p: Props) {
                                 <select
                                   value={l.who} aria-label={`Para quem é ${l.name}`}
                                   onChange={(e) => p.onDiner?.(l.key, e.target.value)}
-                                  className="h-7 max-w-[9rem] cursor-pointer truncate rounded-full bg-transparent pr-1 text-[12px] font-semibold text-white outline-none [&>option]:text-[#1f1a14]"
+                                  className="h-7 max-w-[9rem] cursor-pointer truncate rounded-full bg-transparent pr-1 text-[12px] font-semibold text-white outline-none [&>option]:text-[#1A120C]"
                                 >
                                   {p.dinerNames!.map((n) => <option key={n} value={n}>{n}</option>)}
                                 </select>
@@ -198,7 +193,7 @@ export function ComandaSheet(p: Props) {
                             <NoteEditor key={l.key} note={l.note} onSave={(n) => p.onNote(l.key, n)} />
                             <div className="mt-auto pt-1.5 flex items-center justify-between gap-2">
                               <div className="text-[14px] font-semibold text-white whitespace-nowrap tabular-nums">{brl(l.unitCents)}</div>
-                              <div className="inline-flex items-center rounded-full border border-white/30 h-11">
+                              <div className="inline-flex items-center rounded-full border border-[#3A352F] bg-[#171513] h-11">
                                 <button onClick={() => p.onSetQty(l.key, l.qty - 1)} aria-label="Diminuir" className="w-11 h-11 grid place-items-center text-white active:scale-90"><Minus className="w-3.5 h-3.5" strokeWidth={1.6} /></button>
                                 <span className="min-w-4 text-center text-[13px] font-medium text-white tabular-nums">{l.qty}</span>
                                 <button onClick={() => p.onSetQty(l.key, l.qty + 1)} aria-label="Aumentar" className="w-11 h-11 grid place-items-center text-white active:scale-90"><Plus className="w-3.5 h-3.5" strokeWidth={1.6} /></button>
@@ -245,7 +240,7 @@ export function ComandaSheet(p: Props) {
                                 <div className="text-[14px] font-semibold text-white">Pedido {o.number}</div>
                                 <div className="text-[11.5px] text-white/60 truncate">{o.mine ? 'Você' : o.who}</div>
                               </div>
-                              <span className={cn('flex-shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold', o.status === 'READY' ? 'bg-[#7b6a46]/80 text-white' : canceled ? 'bg-white/10 text-white/55' : 'bg-white/15 text-white/90')}>{STATUS_LABEL[o.status]}</span>
+                              <span className={cn('flex-shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold', o.status === 'READY' ? 'bg-[#7BC47F]/20 text-[#7BC47F]' : canceled ? 'bg-white/10 text-white/55' : 'bg-white/15 text-white/90')}>{STATUS_LABEL[o.status]}</span>
                             </div>
                             <ul className={cn('border-t border-white/10', canceled && 'opacity-55')}>
                               {o.items.map((c, i) => (
@@ -281,7 +276,7 @@ export function ComandaSheet(p: Props) {
                       </div>
                       {p.totals.paidCents > 0 && (
                         <>
-                          <div className="flex justify-between text-[#c9d8b8]"><span>Já pago</span><span className="tabular-nums">− {brl(p.totals.paidCents)}</span></div>
+                          <div className="flex justify-between text-[#7BC47F]"><span>Já pago</span><span className="tabular-nums">− {brl(p.totals.paidCents)}</span></div>
                           <div className="flex justify-between font-semibold text-white"><span>Falta pagar</span><span className="tabular-nums">{brl(p.totals.remainingCents)}</span></div>
                         </>
                       )}
@@ -297,7 +292,7 @@ export function ComandaSheet(p: Props) {
                 <button
                   onClick={p.onSend}
                   disabled={p.submitting || !p.canOrder || blocked}
-                  className="w-full h-12 rounded-full bg-[#F5F1E8] text-[#1f1a14] text-[14px] font-semibold flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed active:scale-[0.98] transition"
+                  className="w-full h-[54px] rounded-2xl bg-[#F2A65A] text-[#1A120C] text-[15px] font-bold flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed active:scale-[0.98] transition"
                 >
                   {p.submitting ? 'Enviando…' : blocked ? 'Remova o item esgotado' : 'Enviar pedido'}
                 </button>
@@ -308,7 +303,7 @@ export function ComandaSheet(p: Props) {
                   <button
                     onClick={p.onCloseTab}
                     disabled={hasDraft}
-                    className="w-full h-12 rounded-full bg-[#F5F1E8] text-[#1f1a14] text-[13.5px] font-bold tracking-[0.12em] flex items-center justify-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] transition"
+                    className="w-full h-[54px] rounded-2xl bg-[#F2A65A] text-[#1A120C] text-[13.5px] font-bold tracking-[0.12em] flex items-center justify-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] transition"
                   >
                     <Receipt className="w-4 h-4" strokeWidth={1.8} /> ENCERRAR COMANDA
                   </button>

@@ -48,10 +48,10 @@ export function StampCard({ loyalty, onUse, onForget, className }: {
   }
 
   return (
-    <section aria-label="Cartão de carimbos" className={cn('rounded-[26px] bg-gradient-to-br from-[#3b2616] to-[#1c120a] p-5 text-[#F5F1E8] shadow-[0_18px_36px_-20px_rgba(28,18,10,0.9)]', className)}>
+    <section aria-label="Cartão de carimbos" className={cn('rounded-[22px] bg-[#1A1816] border border-[#2A2724] p-[18px] text-[#F5F1EC]', className)}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-[12.5px] font-medium text-white/60">Cartão de carimbos</p>
+          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#F2A65A]">Cartão de carimbos</p>
           <p className="mt-0.5 text-[20px] font-bold leading-tight break-words">{card.name}</p>
         </div>
         <p className="flex-shrink-0 text-right leading-none" aria-label={`${carimbos(card.stamps)} de ${needed}`}>
@@ -67,7 +67,7 @@ export function StampCard({ loyalty, onUse, onForget, className }: {
             <motion.span
               key={i}
               initial={false} animate={{ scale: on ? 1 : 0.96 }}
-              className={cn('aspect-square rounded-full grid place-items-center border', on ? 'bg-[#F5F1E8] text-[#1f1a14] border-[#F5F1E8]' : 'border-dashed border-white/25 text-white/30')}
+              className={cn('aspect-square rounded-full grid place-items-center border', on ? 'bg-[#F2A65A] text-[#1A120C] border-[#F2A65A]' : last ? 'border-dashed border-[#F2A65A] bg-[#F2A65A]/12 text-[#F2A65A]' : 'border-dashed border-[#4A443E] text-white/30')}
             >
               {last ? <Gift className="w-[46%] h-[46%]" strokeWidth={1.8} aria-hidden /> : on ? <Coffee className="w-[46%] h-[46%]" strokeWidth={1.8} aria-hidden /> : null}
             </motion.span>
@@ -87,7 +87,7 @@ export function StampCard({ loyalty, onUse, onForget, className }: {
       {loyalty.canJoin && (
         <button
           type="button" onClick={() => void run('use', onUse)} disabled={busy !== null}
-          className="mt-4 w-full h-12 rounded-full bg-[#F5F1E8] text-[#1f1a14] text-[14px] font-semibold flex items-center justify-center gap-2 active:scale-[0.98] transition disabled:opacity-60"
+          className="mt-4 w-full h-12 rounded-2xl bg-[#F2A65A] text-[#1A120C] text-[14px] font-bold flex items-center justify-center gap-2 active:scale-[0.98] transition disabled:opacity-60"
         >
           <Check className="w-4 h-4" strokeWidth={2.2} aria-hidden /> {busy === 'use' ? 'Ligando…' : 'Carimbar esta comanda no meu cartão'}
         </button>
@@ -155,44 +155,44 @@ export function JoinSheet({ loyalty, businessName, initialName, onJoin, onClose 
     }
   }
 
-  const field = 'w-full h-14 px-5 rounded-full border border-[#1f1a14]/15 bg-white text-[16px] outline-none focus:border-[#1f1a14] transition'
+  const field = 'w-full h-14 px-5 rounded-2xl border border-[#2A2724] bg-[#1A1816] text-[#F5F1EC] text-[16px] outline-none focus:border-[#F2A65A] transition'
   return createPortal(
     <div
       data-no-swipe role="dialog" aria-modal="true" aria-label="Criar meu cartão de carimbos"
-      className={cn('fixed left-0 right-0 z-[130] bg-white text-[#1f1a14] overflow-y-auto', !keyboard && 'inset-y-0')}
+      className={cn('fixed left-0 right-0 z-[130] bg-[#0F0E0D] text-[#F5F1EC] overflow-y-auto', !keyboard && 'inset-y-0')}
       style={{ touchAction: 'pan-y', ...(keyboard ? { top: keyboard.top, height: keyboard.height } : {}) }}
     >
       <form onSubmit={submit} className={cn('mx-auto max-w-[480px] min-h-full flex flex-col px-5 pt-[calc(env(safe-area-inset-top)+16px)]', keyboard ? 'pb-3' : 'pb-[calc(env(safe-area-inset-bottom)+20px)]')}>
         <div className="flex items-center justify-between h-10">
-          <button type="button" onClick={onClose} className="-ml-1 h-10 pl-1 pr-3 rounded-full text-[13.5px] font-medium text-[#1f1a14]/70 flex items-center gap-1 active:scale-95 transition"><ArrowLeft className="w-5 h-5" strokeWidth={1.7} /> Voltar</button>
+          <button type="button" onClick={onClose} className="-ml-1 h-10 pl-1 pr-3 rounded-full text-[13.5px] font-medium text-[#A39C94] flex items-center gap-1 active:scale-95 transition"><ArrowLeft className="w-5 h-5" strokeWidth={1.7} /> Voltar</button>
           <span className="text-[15px] font-bold tracking-tight truncate max-w-[55%]">{businessName}</span>
         </div>
 
         <div className={keyboard ? 'mt-3' : 'mt-8'}>
           <h1 className="text-[26px] leading-[1.1] font-bold tracking-tight">Crie seu cartão de carimbos</h1>
-          <p className="mt-2 text-[14px] leading-snug text-[#1f1a14]/60">A cada comanda paga você ganha um carimbo (no máximo um por dia). Com <strong className="font-semibold text-[#1f1a14]">{carimbos(loyalty.stampsNeeded)}</strong>, ganha <strong className="font-semibold text-[#1f1a14]">{loyalty.rewardLabel}</strong>.</p>
+          <p className="mt-2 text-[14px] leading-snug text-[#A39C94]">A cada comanda paga você ganha um carimbo (no máximo um por dia). Com <strong className="font-semibold text-[#F5F1EC]">{carimbos(loyalty.stampsNeeded)}</strong>, ganha <strong className="font-semibold text-[#F5F1EC]">{loyalty.rewardLabel}</strong>.</p>
         </div>
 
         <div className="mt-6 space-y-3.5">
           <label className="block">
-            <span className="mb-1.5 block text-[13px] font-medium text-[#1f1a14]/70">Seu nome</span>
+            <span className="mb-1.5 block text-[13px] font-medium text-[#A39C94]">Seu nome</span>
             <input type="text" value={name} onChange={(e) => setName(e.target.value)} maxLength={40} autoComplete="given-name" enterKeyHint="next" className={field} />
           </label>
           <label className="block">
-            <span className="mb-1.5 block text-[13px] font-medium text-[#1f1a14]/70">Seu WhatsApp (com DDD)</span>
+            <span className="mb-1.5 block text-[13px] font-medium text-[#A39C94]">Seu WhatsApp (com DDD)</span>
             <input type="tel" value={phone} onChange={(e) => setPhone(maskPhone(e.target.value))} inputMode="numeric" autoComplete="tel-national" placeholder="(21) 98765-4321" enterKeyHint="done" className={field} />
-            <span className="mt-1.5 flex items-start gap-1.5 text-[12px] leading-snug text-[#1f1a14]/50"><Smartphone className="mt-px w-3.5 h-3.5 flex-shrink-0" aria-hidden /> O número reconhece o seu cartão se você trocar de celular. Ele não aparece para outras pessoas.</span>
+            <span className="mt-1.5 flex items-start gap-1.5 text-[12px] leading-snug text-[#8F887F]"><Smartphone className="mt-px w-3.5 h-3.5 flex-shrink-0" aria-hidden /> O número reconhece o seu cartão se você trocar de celular. Ele não aparece para outras pessoas.</span>
           </label>
 
-          <label className="flex items-start gap-3 rounded-[18px] bg-[#F5F1E8] px-4 py-3.5 text-[13px] leading-snug">
-            <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 h-5 w-5 flex-shrink-0 accent-[#1f1a14]" />
+          <label className="flex items-start gap-3 rounded-[18px] bg-[#1A1816] border border-[#2A2724] px-4 py-3.5 text-[13px] leading-snug">
+            <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 h-5 w-5 flex-shrink-0 accent-[#F2A65A]" />
             <span>Concordo que <strong className="font-semibold">{businessName}</strong> guarde meu nome e WhatsApp para registrar meus carimbos e prêmios. Posso apagar meus dados quando quiser, no próprio cartão.</span>
           </label>
         </div>
 
-        <div className="mt-auto sticky bottom-0 -mx-5 px-5 pt-5 pb-1 bg-gradient-to-t from-white via-white to-white/0">
-          {error && <p role="alert" className="mb-3 text-[13px] text-[#b3261e]">{error}</p>}
-          <button type="submit" disabled={busy} className="w-full h-14 rounded-full bg-[#1f1a14] text-white text-[14.5px] font-semibold flex items-center justify-center gap-2 active:scale-[0.98] transition disabled:opacity-60">
+        <div className="mt-auto sticky bottom-0 -mx-5 px-5 pt-5 pb-1 bg-gradient-to-t from-[#0F0E0D] via-[#0F0E0D] to-[#0F0E0D]/0">
+          {error && <p role="alert" className="mb-3 text-[13px] text-[#ffb4a8]">{error}</p>}
+          <button type="submit" disabled={busy} className="w-full h-14 rounded-2xl bg-[#F2A65A] text-[#1A120C] text-[14.5px] font-bold flex items-center justify-center gap-2 active:scale-[0.98] transition disabled:opacity-60">
             <Gift className="w-4 h-4" strokeWidth={2} aria-hidden /> {busy ? 'Criando…' : 'Criar meu cartão'}
           </button>
         </div>
@@ -225,14 +225,14 @@ export function ThanksLoyalty({ loyalty, businessName, initialName, onJoin, onUs
     try { await onUse() } catch (e) { setError(errMsg(e)) } finally { setBusy(false) }
   }
 
-  const btn = 'w-full h-12 rounded-full bg-[#F5F1E8] text-[#1f1a14] text-[14px] font-semibold flex items-center justify-center gap-2 active:scale-[0.98] transition disabled:opacity-60'
+  const btn = 'w-full h-12 rounded-2xl bg-[#F2A65A] text-[#1A120C] text-[14px] font-bold flex items-center justify-center gap-2 active:scale-[0.98] transition disabled:opacity-60'
   return (
-    <section aria-label="Cartão de carimbos" className="mb-4 w-full max-w-[360px] rounded-[28px] bg-[#2a1a0e]/70 backdrop-blur-xl border border-white/15 p-5 text-left shadow-[0_24px_60px_-20px_rgba(0,0,0,0.7)]">
-      <div className="flex items-center gap-2 text-[11px] uppercase tracking-[2.5px] text-white/50 font-bold"><Gift className="w-3.5 h-3.5" aria-hidden /> Cartão de carimbos</div>
+    <section aria-label="Cartão de carimbos" className="mb-4 w-full max-w-[360px] rounded-[28px] bg-[#1A1816] border border-[#2A2724] p-5 text-left shadow-[0_24px_60px_-20px_rgba(0,0,0,0.8)]">
+      <div className="flex items-center gap-2 text-[11px] uppercase tracking-[2.5px] text-[#F2A65A] font-bold"><Gift className="w-3.5 h-3.5" aria-hidden /> Cartão de carimbos</div>
       {mine && card ? (
         <>
           <p className="mt-2 text-[17px] font-bold leading-tight">{card.stamps >= needed ? `${card.name}, você ganhou ${loyalty.rewardLabel}!` : `${card.name}, seu cartão tem ${carimbos(card.stamps)}.`}</p>
-          <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/15" role="img" aria-label={`${carimbos(Math.min(card.stamps, needed))} de ${needed}`}><div className="h-full rounded-full bg-[#F5F1E8]" style={{ width: `${Math.min(100, Math.round((card.stamps / needed) * 100))}%` }} /></div>
+          <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/15" role="img" aria-label={`${carimbos(Math.min(card.stamps, needed))} de ${needed}`}><div className="h-full rounded-full bg-[#F2A65A]" style={{ width: `${Math.min(100, Math.round((card.stamps / needed) * 100))}%` }} /></div>
           <p className="mt-2 text-[12.5px] text-white/60">{card.stamps >= needed ? 'Avise o atendente na próxima visita, na hora de pagar.' : `Faltam ${carimbos(needed - card.stamps)} para ${loyalty.rewardLabel}.`}</p>
         </>
       ) : card ? (
