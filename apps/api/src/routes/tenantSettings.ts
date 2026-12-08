@@ -12,7 +12,9 @@ import { requireOwner } from '../lib/companyAuth.js'
 import { HttpError, parse } from '../lib/errors.js'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, removeFiles } from '../lib/files.js'
 import { refreshLocalUsage } from '../lib/storageUsage.js'
+import { loadIdentity } from '../lib/identity.js'
 import { loadSettings } from '../lib/tabs.js'
+import { isPresetId } from '../shared/identity.js'
 import type { Ctx } from '../app.js'
 import { mediaUrl } from './tenantMenu.js'
 
@@ -30,6 +32,8 @@ const putSchema = z.object({
     .transform((v) => (v ? v : null))
     .refine((v) => v === null || /^https:\/\/[^\s]+$/i.test(v), 'O link do Google precisa começar com https://')
     .optional(),
+  /** Cor da marca no painel da empresa. `null` = voltar para a cor que a UPVO definiu. */
+  brandPreset: z.union([z.string().trim().refine(isPresetId, 'Escolha uma cor da lista.'), z.null()]).optional(),
 })
 
 export function tenantSettingsRoutes({ db, cfg }: Ctx) {
@@ -44,7 +48,10 @@ export function tenantSettingsRoutes({ db, cfg }: Ctx) {
   }
 
   r.get('/settings', async (req, res) => {
-    res.json({ settings: await loadSettings(db, req.tenant!.id), wifiAvailable: req.tenant!.features.includes('wifi'), reviewsAvailable: req.tenant!.features.includes('reviews') })
+    res.json({
+      settings: await loadSettings(db, req.tenant!.id), wifiAvailable: req.tenant!.features.includes('wifi'), reviewsAvailable: req.tenant!.features.includes('reviews'),
+      identity: await loadIdentity(db, req.tenant!),
+    })
   })
 
   r.put('/settings', requireOwner, async (req, res) => {
@@ -65,9 +72,10 @@ export function tenantSettingsRoutes({ db, cfg }: Ctx) {
       ...(body.wifiName !== undefined ? { wifiName: body.wifiName } : {}),
       ...(body.wifiPassword !== undefined ? { wifiPassword: body.wifiPassword } : {}),
       ...(body.googleReviewUrl !== undefined ? { googleReviewUrl: body.googleReviewUrl } : {}),
+      ...(body.brandPreset !== undefined ? { brandPreset: body.brandPreset } : {}),
     }
     await db.companySettings.upsert({ where: { companyId }, create: { companyId, ...data }, update: data })
-    res.json({ settings: await loadSettings(db, companyId) })
+    res.json({ settings: await loadSettings(db, companyId), identity: await loadIdentity(db, req.tenant!) })
   })
 
   // ───────────── Logo e banner da loja ─────────────

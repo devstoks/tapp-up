@@ -14,7 +14,8 @@ import { HttpError } from './errors.js'
 export const COMPANY_COOKIE = 'company_token'
 export type CompanyRole = 'OWNER' | 'STAFF'
 
-export type CompanySession = { id: string; email: string; name: string; role: CompanyRole; mustChangePassword: boolean }
+/** `viaPin`: a sessão foi aberta pelo PIN no tablet do balcão (não pela senha). Ela vale menos: ver `requirePasswordLogin`. */
+export type CompanySession = { id: string; email: string; name: string; role: CompanyRole; mustChangePassword: boolean; viaPin: boolean; tutorialSeenAt: Date | null }
 
 declare global {
   namespace Express {
@@ -24,12 +25,20 @@ declare global {
   }
 }
 
-export function signCompanyToken(userId: string, companyId: string, cfg: Config): string {
+/** Dados extras da sessão aberta por PIN: o aparelho que a abriu e a data do PIN (trocar ou remover o PIN derruba a sessão). */
+export type PinSession = { deviceId: string; pinSetAt: Date }
+
+/**
+ * É o MESMO cookie e o mesmo token da senha; a sessão por PIN só carrega uma marca a mais (`amr: 'pin'`), o aparelho (`did`) e a data do PIN (`ps`).
+ * Dura um turno (`pinSessionHours`, 12 h) em vez das 8 h da senha.
+ */
+export function signCompanyToken(userId: string, companyId: string, cfg: Config, pin?: PinSession): string {
+  if (pin) return jwt.sign({ sub: userId, cid: companyId, amr: 'pin', did: pin.deviceId, ps: pin.pinSetAt.getTime() }, cfg.jwtSecret, { expiresIn: `${cfg.pinSessionHours}h`, audience: 'company' })
   return jwt.sign({ sub: userId, cid: companyId }, cfg.jwtSecret, { expiresIn: `${cfg.sessionHours}h`, audience: 'company' })
 }
 
-export function companyCookieOptions(cfg: Config) {
-  return { httpOnly: true, sameSite: 'lax' as const, secure: cfg.isProd, path: '/', maxAge: cfg.sessionHours * 3600e3 }
+export function companyCookieOptions(cfg: Config, viaPin = false) {
+  return { httpOnly: true, sameSite: 'lax' as const, secure: cfg.isProd, path: '/', maxAge: (viaPin ? cfg.pinSessionHours : cfg.sessionHours) * 3600e3 }
 }
 
 export function requireCompanyUser(db: Db, cfg: Config, opts: { allowPasswordChange?: boolean } = {}) {
@@ -38,19 +47,35 @@ export function requireCompanyUser(db: Db, cfg: Config, opts: { allowPasswordCha
     if (!tenant) throw new HttpError(404, 'Estabelecimento não encontrado.', 'TENANT_NOT_FOUND')
     const token = (req.cookies as Record<string, string> | undefined)?.[COMPANY_COOKIE]
     if (!token) throw new HttpError(401, 'Faça login para continuar.', 'UNAUTHENTICATED')
-    let payload: { sub: string; cid: string }
+    let payload: { sub: string; cid: string; amr?: string; did?: string; ps?: number }
     try {
-      payload = jwt.verify(token, cfg.jwtSecret, { audience: 'company' }) as { sub: string; cid: string }
+      payload = jwt.verify(token, cfg.jwtSecret, { audience: 'company' }) as typeof payload
     } catch {
       throw new HttpError(401, 'Sessão expirada. Entre de novo.', 'UNAUTHENTICATED')
     }
     if (payload.cid !== tenant.id) throw new HttpError(401, 'Sessão inválida.', 'UNAUTHENTICATED')
     const u = await db.companyUser.findFirst({ where: { id: payload.sub, companyId: tenant.id } })
     if (!u || !u.active) throw new HttpError(401, 'Sessão inválida.', 'UNAUTHENTICATED')
-    req.companyUser = { id: u.id, email: u.email, name: u.name, role: u.role, mustChangePassword: u.mustChangePassword }
+    const viaPin = payload.amr === 'pin'
+    if (viaPin) {
+      // Sessão por PIN: só vale enquanto o PIN for o mesmo e o aparelho que a abriu continuar pareado (revogar o tablet corta na hora).
+      if (!u.pinHash || !u.pinSetAt || u.pinSetAt.getTime() !== payload.ps) throw new HttpError(401, 'O PIN mudou. Entre de novo.', 'UNAUTHENTICATED')
+      const device = payload.did ? await db.companyDevice.findFirst({ where: { id: payload.did, companyId: tenant.id, revokedAt: null }, select: { id: true } }) : null
+      if (!device) throw new HttpError(401, 'Este aparelho não está mais autorizado. Entre de novo.', 'UNAUTHENTICATED')
+    }
+    req.companyUser = { id: u.id, email: u.email, name: u.name, role: u.role, mustChangePassword: u.mustChangePassword, viaPin, tutorialSeenAt: u.tutorialSeenAt }
     if (u.mustChangePassword && !opts.allowPasswordChange) throw new HttpError(403, 'Defina uma senha nova para continuar.', 'PASSWORD_CHANGE_REQUIRED')
     next()
   }
+}
+
+/**
+ * Ações de alto risco (Equipe e PINs, aparelhos, conectar o Mercado Pago, exportar planilhas, trocar a senha) exigem sessão aberta com
+ * E-MAIL E SENHA. Quatro números protegem o balcão, não o dinheiro nem as chaves da casa: dono que entrou por PIN precisa entrar com a senha.
+ */
+export function requirePasswordLogin(req: Request, _res: Response, next: NextFunction) {
+  if (req.companyUser?.viaPin) throw new HttpError(403, 'Para fazer isso, entre com e-mail e senha (o PIN é só para o dia a dia do balcão).', 'PASSWORD_LOGIN_REQUIRED')
+  next()
 }
 
 /** Só o dono da empresa passa (equipe, por exemplo). */

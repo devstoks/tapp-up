@@ -91,6 +91,10 @@ model Company {
   setupCodeHash      String?
   setupCodeExpiresAt DateTime?
   notes              String?
+  /// Tipo de negócio (chave de shared/identity.ts). Só dá ponto de partida (cardápio de exemplo); nada muda de comportamento por nicho.
+  niche              String?
+  /// Cor da marca definida pela UPVO (id de preset de shared/identity.ts). A empresa pode trocar a dela em CompanySettings.brandPreset.
+  brandPreset        String        @default("laranja")
   createdAt          DateTime      @default(now())
   updatedAt          DateTime      @updatedAt
 
@@ -217,12 +221,36 @@ model CompanyUser {
   active             Boolean     @default(true)
   mustChangePassword Boolean     @default(false)
   lastLoginAt        DateTime?
+  /// PIN de 4 números para o tablet do balcão. Guarda só o hash (bcrypt de HMAC-SHA256 do PIN com o PIN_PEPPER); nulo = sem PIN.
+  pinHash            String?
+  pinSetAt           DateTime?
+  /// Tentativas erradas desde o último acerto. Ao chegar em 5, zera e liga `pinLockedUntil` (15 min). Vive no banco: reiniciar a API não libera.
+  pinFailCount       Int         @default(0)
+  pinLockedUntil     DateTime?
+  /// Quando a pessoa terminou (ou pulou) o tutorial. Nulo = ele abre no primeiro acesso.
+  tutorialSeenAt     DateTime?
   createdAt          DateTime    @default(now())
   updatedAt          DateTime    @updatedAt
 
   @@unique([companyId, email])
   @@unique([id, companyId])
   @@map("company_users")
+}
+
+/// Tablet pareado ao restaurante ("crachá de aparelho"): só um aparelho assim mostra "Quem está usando?" e aceita PIN.
+/// Revogar (`revokedAt`) corta na hora: o aparelho e as sessões abertas por ele deixam de valer.
+model CompanyDevice {
+  id              String    @id @default(uuid()) @db.Uuid
+  companyId       String    @db.Uuid
+  name            String
+  createdByUserId String?   @db.Uuid
+  createdAt       DateTime  @default(now())
+  lastUsedAt      DateTime?
+  revokedAt       DateTime?
+
+  @@unique([id, companyId])
+  @@index([companyId, revokedAt])
+  @@map("company_devices")
 }
 
 model Category {
@@ -364,6 +392,10 @@ model CompanySettings {
   wifiPassword     String?
   /// Link para o cliente avaliar a loja no Google (opcional).
   googleReviewUrl  String?
+  /// Cor da marca escolhida pela própria empresa. Nulo = vale a definida pela UPVO (Company.brandPreset).
+  brandPreset      String?
+  /// Quando o dono terminou (ou pulou) a configuração inicial. Nulo = o assistente de primeiros passos ainda aparece para o dono.
+  setupCompletedAt DateTime?
   updatedAt        DateTime @updatedAt
 
   @@map("company_settings")

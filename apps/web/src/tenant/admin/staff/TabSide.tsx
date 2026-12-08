@@ -1,0 +1,115 @@
+import { CreditCard, Gift } from 'lucide-react'
+import { brl, timeAgo } from '../../../lib/format'
+import { Button, cx } from '../../../panel/ui'
+import { billChoiceLabel } from '../../customer/billLabels'
+import { StateChip, uiState } from '../kit'
+import { stampWord } from './LoyaltyDialogs'
+import { TAB_LABEL } from './parts'
+import { Avatar } from './TabMembers'
+import type { TabDetailData, TabMember } from './types'
+
+/** A linha de fidelidade de cada pessoa: verde quando tem cartão, laranja (com atalho para ligar) quando não tem. */
+function LoyaltyLine({ m, tab, busy, onLink }: { m: TabMember; tab: TabDetailData; busy: boolean; onLink: () => void }) {
+  const loyalty = tab.loyalty
+  if (!loyalty) return null
+  if (m.card) {
+    return (
+      <p className="mt-1.5 flex items-center gap-1.5 text-sm font-semibold text-ok">
+        <Gift className="size-4 shrink-0" aria-hidden />
+        {m.card.canRedeem ? 'Prêmio disponível' : `${m.card.stamps} de ${loyalty.stampsNeeded} ${stampWord(loyalty.stampsNeeded)}`}
+      </p>
+    )
+  }
+  return (
+    <p className="mt-1.5 flex flex-wrap items-center gap-x-1.5 text-sm font-semibold text-accent-ink">
+      <Gift className="size-4 shrink-0" aria-hidden /> Sem fidelidade
+      {loyalty.canLink && <> · <button type="button" disabled={busy} onClick={onLink} className="-my-2 min-h-11 rounded-lg px-1 underline underline-offset-2 disabled:opacity-50">Ligar</button></>}
+    </p>
+  )
+}
+
+/**
+ * A comanda da mesa tocada, no painel fixo à direita do Salão (sem janela por cima). É um RESUMO: quem pediu o quê, quanto dá
+ * e o botão certo para cobrar. O resto (cancelar pedido, prêmio, pagamentos, número de pessoas) está em "Ver detalhes",
+ * que abre a janela completa da comanda, a mesma de sempre.
+ */
+export default function TabSide({ tab, pointReady, pendingPoint, busy, onAdd, onCharge, onPayPoint, onPayManual, onDetails, onLink }: {
+  tab: TabDetailData
+  pointReady: boolean
+  /** Dinheiro já pedido à maquininha e ainda sem resposta. */
+  pendingPoint: number
+  busy: string | null
+  onAdd: () => void
+  onCharge: () => void
+  onPayPoint: () => void
+  onPayManual: () => void
+  onDetails: () => void
+  onLink: (member: { key: string; name: string }) => void
+}) {
+  const state = uiState(tab.status)
+  const paying = tab.status === 'PAYING'
+  const choice = tab.status === 'BILL_REQUESTED' ? billChoiceLabel(tab.billMethod, tab.billScope) : null
+  const owed = tab.remainingCents
+  const feeLabel = tab.serviceFeeBps === 0 ? 'sem serviço' : `serviço ${tab.serviceFeeBps / 100}%`
+  const canPoint = paying && pointReady && pendingPoint === 0 && owed > 0
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="shrink-0 px-5 pb-4 pt-5">
+        <div className="flex items-baseline justify-between gap-2">
+          <h2 className="text-[28px] font-bold leading-none">Mesa {tab.tableNumber}</h2>
+          <p className="text-sm text-muted">{tab.partySize ? `${tab.partySize} ${tab.partySize === 1 ? 'pessoa' : 'pessoas'} · ` : ''}{timeAgo(tab.openedAt)}</p>
+        </div>
+        <StateChip state={state} className="mt-3">{TAB_LABEL[tab.status]}{choice ? ` · ${choice}` : ''}</StateChip>
+      </header>
+
+      <div className="min-h-0 flex-1 overflow-y-auto border-t border-line px-4 py-4">
+        {tab.members.length === 0 ? (
+          <p className="rounded-2xl bg-soft px-4 py-8 text-center text-[15px] text-muted">Ninguém pediu ainda.{!paying && ' Toque em “Adicionar item” para lançar o primeiro.'}</p>
+        ) : (
+          <ul className="space-y-2.5">
+            {tab.members.map((m) => {
+              const shown = m.items.slice(0, 2).map((i) => `${i.quantity}× ${i.name}`).join(', ')
+              const extra = m.items.length - 2
+              return (
+                <li key={m.key} className="rounded-2xl bg-soft p-3.5">
+                  <div className="flex items-center gap-3">
+                    <Avatar name={m.name} k={m.key} solid className="size-9 text-base" />
+                    <p className="min-w-0 flex-1 truncate text-base font-semibold">{m.name}</p>
+                    <p className="text-base font-bold tabular-nums">{brl(m.totalCents)}</p>
+                  </div>
+                  <p className={cx('mt-1.5 text-sm text-muted', m.items.length === 0 && 'italic')}>{m.items.length === 0 ? 'Ainda não pediu' : <>{shown}{extra > 0 && ` e mais ${extra}`}</>}</p>
+                  <LoyaltyLine m={m} tab={tab} busy={!!busy} onLink={() => onLink({ key: m.key, name: m.name })} />
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </div>
+
+      <footer className="shrink-0 border-t border-line px-5 pb-5 pt-4">
+        <div className="flex items-baseline justify-between gap-3 whitespace-nowrap text-[13px] text-muted"><span>Subtotal · {feeLabel}</span><span className="tabular-nums">{brl(tab.subtotalCents)}{tab.serviceFeeCents > 0 && ` · ${brl(tab.serviceFeeCents)}`}</span></div>
+        <div className="mt-1 flex items-baseline justify-between gap-3"><span className="text-base font-semibold">Total da mesa</span><span className="text-[32px] font-bold leading-none tabular-nums">{brl(tab.totalCents)}</span></div>
+        {(tab.paidCents > 0 || pendingPoint > 0) && (
+          <p className="mt-1.5 flex items-baseline justify-between gap-3 text-sm font-semibold">
+            <span className={pendingPoint > 0 ? 'text-warn' : 'text-ok'}>{pendingPoint > 0 ? 'Aguardando na maquininha' : 'Já pago'}</span>
+            <span className="tabular-nums">{pendingPoint > 0 ? brl(pendingPoint) : `− ${brl(tab.paidCents)}`}{pendingPoint === 0 && owed > 0 && ` · falta ${brl(owed)}`}</span>
+          </p>
+        )}
+
+        <div className="mt-4 space-y-2">
+          {!paying && (
+            <Button variant="primary" className="min-h-[54px] w-full text-base" disabled={tab.totalCents <= 0} loading={busy === 'charge'} onClick={onCharge}><CreditCard className="size-5" aria-hidden /> Cobrar a conta</Button>
+          )}
+          {paying && canPoint && <Button variant="primary" className="min-h-[54px] w-full text-base" onClick={onPayPoint}><CreditCard className="size-5" aria-hidden /> Cobrar na maquininha</Button>}
+          {paying && !canPoint && <Button variant="primary" className="min-h-[54px] w-full text-base" disabled={owed - pendingPoint <= 0} onClick={onPayManual}><CreditCard className="size-5" aria-hidden /> Registrar pagamento</Button>}
+          <div className={cx('grid gap-2', paying && !canPoint ? 'grid-cols-1' : 'grid-cols-2')}>
+            {!paying && <Button className="whitespace-nowrap px-2" onClick={onAdd}>Adicionar item</Button>}
+            {paying && canPoint && <Button className="px-2" disabled={owed - pendingPoint <= 0} onClick={onPayManual}>Pagamento manual</Button>}
+            <Button className="px-2" onClick={onDetails}>Ver detalhes</Button>
+          </div>
+        </div>
+      </footer>
+    </div>
+  )
+}

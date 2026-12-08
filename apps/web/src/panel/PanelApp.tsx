@@ -5,6 +5,7 @@ import Account from './Account'
 import Activity from './Activity'
 import ChangePassword from './ChangePassword'
 import CompanyDetail from './CompanyDetail'
+import CompanyIdentity from './CompanyIdentity'
 import Companies from './Companies'
 import Login from './Login'
 import Overview from './Overview'
@@ -13,8 +14,16 @@ import Team from './Team'
 import { AuthProvider, useAuth } from './auth'
 import { Card, Spinner, ToastProvider, cx } from './ui'
 
+/** A classe `upvo` na tag <html> liga o tema do painel (ver index.css). Fica no <html> para valer também nas janelas, que saem para o <body>. */
+function useUpvoTheme() {
+  useEffect(() => {
+    document.documentElement.classList.add('upvo')
+    return () => document.documentElement.classList.remove('upvo')
+  }, [])
+}
+
 function Shell({ brand }: { brand: string }) {
-  const { can, user } = useAuth()
+  const { can, user, meta } = useAuth()
   const items = [
     { to: '/', label: 'Visão geral', short: 'Início', icon: LayoutDashboard, show: can('companies.read'), end: true },
     { to: '/empresas', label: 'Empresas', icon: Building2, show: can('companies.read') },
@@ -23,31 +32,41 @@ function Shell({ brand }: { brand: string }) {
     { to: '/equipe', label: 'Equipe', icon: Users, show: can('team.manage') },
     { to: '/conta', label: 'Conta', icon: CircleUser, show: true },
   ].filter((i) => i.show)
+  const roleLabel = user ? meta?.roles[user.role]?.label ?? '' : ''
 
   return (
-    <div className="min-h-dvh md:flex">
+    <div className="min-h-dvh md:flex md:gap-4 md:p-4">
       {/* Menu lateral (computador) */}
-      <aside className="hidden w-60 shrink-0 flex-col border-r border-line bg-card p-4 md:flex">
-        <div className="mb-6 flex items-center gap-3 px-2">
-          <div className="grid size-9 place-items-center rounded-xl bg-brand font-display font-semibold text-white">{brand.slice(0, 1)}</div>
-          <div className="leading-tight"><p className="font-display text-lg font-semibold">{brand}</p><p className="text-xs text-muted">Painel da UPVO</p></div>
+      <aside className="glass hidden w-[232px] shrink-0 flex-col gap-1.5 rounded-3xl px-3.5 py-5 md:sticky md:top-4 md:flex md:h-[calc(100dvh-2rem)]">
+        <div className="mb-3 flex items-center gap-3 px-2.5">
+          <div className="grid size-[42px] place-items-center rounded-[14px] text-white" style={{ background: 'linear-gradient(145deg, #7c5cf0, #4a31c7)' }}>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M6 4v9a6 6 0 0 0 12 0V4" /></svg>
+          </div>
+          <div className="leading-tight"><p className="text-xl font-bold tracking-tight">{brand}</p><p className="text-[13px] text-muted">Painel da plataforma</p></div>
         </div>
-        <nav className="space-y-1">
+        <nav className="flex flex-col gap-1.5" aria-label="Menu">
           {items.map((i) => (
-            <NavLink key={i.to} to={i.to} end={i.end} className={({ isActive }) => cx('flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition', isActive ? 'bg-brand-soft text-brand-dark' : 'text-muted hover:bg-soft')}>
-              <i.icon className="size-5" aria-hidden /> {i.label}
+            <NavLink
+              key={i.to} to={i.to} end={i.end}
+              className={({ isActive }) => cx('flex min-h-[46px] items-center gap-3 rounded-2xl px-3.5 text-[15px] font-semibold transition', isActive ? 'bg-white text-ink shadow-[0_1px_2px_rgba(23,21,31,.06),0_6px_16px_rgba(60,50,120,.08)]' : 'text-muted hover:bg-white/60')}
+            >
+              {({ isActive }) => (<><i.icon className={cx('size-5', isActive && 'text-brand')} aria-hidden /> {i.label}</>)}
             </NavLink>
           ))}
         </nav>
-        <p className="mt-auto px-2 text-xs text-muted">@{user?.handle}</p>
+        <NavLink to="/conta" className="mt-auto flex items-center gap-3 rounded-[18px] bg-white/80 p-3 hover:bg-white">
+          <div className="grid size-10 shrink-0 place-items-center rounded-full bg-brand-soft text-base font-bold text-brand-dark" aria-hidden>{(user?.name ?? '?').charAt(0).toUpperCase()}</div>
+          <div className="min-w-0 leading-tight"><p className="truncate text-[15px] font-semibold">{user?.name}</p><p className="truncate text-[13px] text-muted">{roleLabel || `@${user?.handle}`}</p></div>
+        </NavLink>
       </aside>
 
       <div className="min-w-0 flex-1">
-        <main className="mx-auto max-w-5xl px-4 pb-28 pt-5 md:px-8 md:pb-10 md:pt-8">
+        <main className="mx-auto max-w-6xl px-4 pb-28 pt-5 md:px-3 md:pb-10 md:pt-3">
           <Routes>
             <Route path="/" element={can('companies.read') ? <Overview /> : <Navigate to="/conta" replace />} />
             <Route path="/empresas" element={<Companies />} />
             <Route path="/empresas/:id" element={<CompanyDetail />} />
+            <Route path="/empresas/:id/identidade" element={<CompanyIdentity />} />
             <Route path="/servidores" element={<Servers />} />
             <Route path="/atividade" element={<Activity />} />
             <Route path="/equipe" element={<Team />} />
@@ -58,9 +77,9 @@ function Shell({ brand }: { brand: string }) {
       </div>
 
       {/* Barra inferior (celular) */}
-      <nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 flex border-t border-line bg-card/95 backdrop-blur md:hidden" aria-label="Menu">
+      <nav className="glass safe-bottom fixed inset-x-2 bottom-2 z-40 flex rounded-3xl md:hidden" aria-label="Menu">
         {items.map((i) => (
-          <NavLink key={i.to} to={i.to} end={i.end} className={({ isActive }) => cx('flex min-w-0 flex-1 flex-col items-center gap-0.5 whitespace-nowrap py-2 text-[11px] font-medium', isActive ? 'text-brand' : 'text-muted')}>
+          <NavLink key={i.to} to={i.to} end={i.end} className={({ isActive }) => cx('flex min-h-[56px] min-w-0 flex-1 flex-col items-center justify-center gap-0.5 whitespace-nowrap rounded-3xl text-[11px] font-semibold', isActive ? 'text-brand' : 'text-muted')}>
             <i.icon className="size-5" aria-hidden /> {'short' in i ? i.short : i.label}
           </NavLink>
         ))}
@@ -87,6 +106,7 @@ function Gate({ brand }: { brand: string }) {
 }
 
 export default function PanelApp({ brand }: { brand: string }) {
+  useUpvoTheme()
   return (
     <ToastProvider>
       <AuthProvider>

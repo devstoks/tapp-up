@@ -1,5 +1,5 @@
 import { CreditCard, Gift, Minus, Plus, Receipt, Undo2 } from 'lucide-react'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { api, errMsg } from '../../../lib/api'
 import { brl, dateTime, timeAgo } from '../../../lib/format'
 import { useLoad } from '../../../lib/hooks'
@@ -12,6 +12,7 @@ import { LinkCustomerModal, stampWord } from './LoyaltyDialogs'
 import { METHOD_LABEL, PAYMENT_LABEL, PAYMENT_TONE, ReasonModal, StatusBadge, TAB_LABEL, TAB_TONE, choicesLine } from './parts'
 import { PayManual, PayPoint } from './PayForms'
 import { MemberCard } from './TabMembers'
+import TabSide from './TabSide'
 import type { MemberCardInfo, MpAccount, TabDetailData, TabPayment } from './types'
 
 type Top =
@@ -33,9 +34,10 @@ function Row({ label, value, strong, tone }: { label: string; value: string; str
  * Só UMA janela aparece por vez (a principal ou a da ação em curso). Os dados ficam aqui dentro, por isso voltar da ação
  * mostra a comanda já atualizada, sem piscar.
  */
-export default function TabDetail({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
+export default function TabDetail({ id, onClose, onChanged, mode = 'modal' }: { id: string; onClose: () => void; onChanged: () => void; /** 'modal': a janela completa. 'panel': o resumo no painel do Salão; "Ver detalhes" abre a janela completa por cima. */ mode?: 'modal' | 'panel' }) {
   const toast = useToast()
   const [top, setTop] = useState<Top | null>(null)
+  const [full, setFull] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const { data, error, loading, reload } = useLiveLoad(() => api<{ tab: TabDetailData }>(`/tenant/admin/tabs/${id}`), [id], (e) => e.tabId === id)
   const tab = data?.tab
@@ -49,6 +51,7 @@ export default function TabDetail({ id, onClose, onChanged }: { id: string; onCl
   }
   const back = () => setTop(null)
 
+  if (!tab && mode === 'panel') return <div className="grid flex-1 place-items-center">{loading ? <Spinner /> : <ErrorBox message={error ?? 'Comanda não encontrada.'} onRetry={() => void reload()} />}</div>
   if (!tab) {
     return (
       <Modal title="Comanda" onClose={onClose} wide>
@@ -65,6 +68,7 @@ export default function TabDetail({ id, onClose, onChanged }: { id: string; onCl
   const rewardPaid = loyalty?.reward?.amountCents ?? 0
 
   // ───────── Ações em andamento (uma janela de cada vez) ─────────
+  const subModal = ((): ReactNode => {
   if (top?.kind === 'add') return <AddOrder tabId={tab.id} tableNumber={tab.tableNumber} onClose={back} onDone={() => { back(); void refresh() }} />
   if (top?.kind === 'pay' && top.mode === 'manual') return <PayManual tabId={tab.id} remainingCents={tab.remainingCents} pendingPointCents={pendingPoint} onClose={back} onDone={() => { back(); void refresh() }} />
   if (top?.kind === 'pay') return <PayPoint tabId={tab.id} remainingCents={tab.remainingCents} onClose={back} onDone={() => { back(); void refresh() }} />
@@ -116,6 +120,8 @@ export default function TabDetail({ id, onClose, onChanged }: { id: string; onCl
   if (top?.kind === 'party') {
     return <PartyModal current={tab.partySize} onClose={back} onSave={async (n) => { await api(`/tenant/admin/tabs/${tab.id}`, { method: 'PATCH', body: { partySize: n } }); back(); await refresh() }} />
   }
+  return null
+  })()
 
   // ───────── Fidelidade ─────────
   // A chave nasce quando a janela de confirmação abre: tocar de novo (a internet caiu) repete a MESMA tentativa e o servidor não cobra os carimbos duas vezes.
@@ -147,8 +153,9 @@ export default function TabDetail({ id, onClose, onChanged }: { id: string; onCl
   const live = orders.filter((o) => o.status !== 'CANCELED')
   const members = tab.members
   const rewardNote = tab.paidCents - rewardPaid
-  return (
-    <Modal title={`Mesa ${tab.tableNumber}`} onClose={onClose} bare>
+  const closeMain = mode === 'modal' ? onClose : () => setFull(false)
+  const mainModal = (
+    <Modal title={`Mesa ${tab.tableNumber}`} onClose={closeMain} bare>
       <section className="@container flex max-h-[calc(100dvh-1.5rem)] flex-col overflow-hidden rounded-3xl bg-card shadow-2xl">
         <header className="border-b border-line px-5 pb-3.5 pt-4 md:px-7 md:pt-5">
           <div className="flex items-start justify-between gap-3">
@@ -292,6 +299,23 @@ export default function TabDetail({ id, onClose, onChanged }: { id: string; onCl
         )}
       </section>
     </Modal>
+  )
+
+  // Janela completa: a de sempre. No Salão em tela larga ela só abre quando a pessoa toca em "Ver detalhes".
+  if (mode === 'modal') return subModal ?? mainModal
+  return (
+    <>
+      <TabSide
+        tab={tab} pointReady={!!mp.data?.pointReady} pendingPoint={pendingPoint} busy={busy}
+        onAdd={() => setTop({ kind: 'add' })}
+        onCharge={() => void act('charge', async () => { await api(`/tenant/admin/tabs/${tab.id}/charge`, { method: 'POST' }); toast('Cobrança iniciada.') })}
+        onPayPoint={() => setTop({ kind: 'pay', mode: 'point' })}
+        onPayManual={() => setTop({ kind: 'pay', mode: 'manual' })}
+        onDetails={() => setFull(true)}
+        onLink={(member) => setTop({ kind: 'linkCustomer', member })}
+      />
+      {subModal ?? (full ? mainModal : null)}
+    </>
   )
 }
 

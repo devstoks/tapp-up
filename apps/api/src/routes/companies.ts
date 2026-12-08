@@ -1,12 +1,15 @@
-import { Router } from 'express'
+import express, { Router } from 'express'
 import { z } from 'zod'
 import type { Prisma } from '../generated/prisma/client.js'
 import { at, writeAudit } from '../lib/audit.js'
 import { actorOf, can, requirePermission } from '../lib/auth.js'
+import { deleteBrandImage, isBrandKind, loadBrand, saveBrandImage } from '../lib/brand.js'
 import { HttpError, parse, uuidParam } from '../lib/errors.js'
+import { IMAGE_TYPES, MAX_IMAGE_BYTES, removeFiles } from '../lib/files.js'
 import { hashSetupCode, newSetupCode, setupExpiry, SETUP_HOURS } from '../lib/setup.js'
 import { MB, companyUsage } from '../lib/storageUsage.js'
 import { FEATURE_CATALOG, featureDef, monthlyBreakdown, slugProblem, todayInSaoPaulo } from '../shared/catalog.js'
+import { DEFAULT_PRESET_ID, isNicheKey, isPresetId } from '../shared/identity.js'
 import { buildCompanyExport } from '../lib/exportPackage.js'
 import type { Ctx } from '../app.js'
 
@@ -15,6 +18,9 @@ const STATUS_PT: Record<string, string> = { ONBOARDING: 'em implantação', ACTI
 
 const text = (max: number) => z.string().trim().max(max)
 const optText = (max: number) => text(max).transform((v) => (v === '' ? null : v)).nullable().optional()
+
+const nicheField = z.union([z.string().trim().refine(isNicheKey, 'Escolha um tipo de negócio da lista.'), z.null()])
+const presetField = z.string().trim().refine(isPresetId, 'Escolha uma cor da lista.')
 
 const createSchema = z.object({
   name: text(80).min(2, 'Informe o nome da empresa.'),
@@ -26,6 +32,8 @@ const createSchema = z.object({
   contractMonths: z.union([z.literal(6), z.literal(12)]).nullable().optional(),
   /** Em qual servidor a empresa vai morar. Vazio = servidor principal. */
   serverId: z.string().uuid().optional(),
+  niche: nicheField.optional(),
+  brandPreset: presetField.optional(),
 })
 
 const patchSchema = z.object({
@@ -40,9 +48,11 @@ const patchSchema = z.object({
   // preço e vencimento exigem billing.write (conferido na rota)
   basePriceCents: z.number().int().min(0).max(100_000_00).optional(),
   billingDay: z.number().int().min(1).max(28).optional(),
+  niche: nicheField.optional(),
+  brandPreset: presetField.optional(),
 })
 
-export function companyRoutes({ db, tenants }: Ctx) {
+export function companyRoutes({ db, cfg, tenants }: Ctx) {
   const r = Router()
 
   /** Situação de pagamento de uma empresa a partir das cobranças pendentes. */
@@ -60,6 +70,13 @@ export function companyRoutes({ db, tenants }: Ctx) {
     return { state, pendingCents, overdueCents, nextDue }
   }
 
+  const brandOf = async (companyId: string, onThisServer: boolean) => {
+    if (!onThisServer) return { editable: false, logo: null, banner: null }
+    const b = await loadBrand(db, companyId)
+    const dto = (f: { fileName: string; bytes: number } | null) => (f ? { path: `/api/tenant/media/${f.fileName}`, bytes: f.bytes } : null)
+    return { editable: true, logo: dto(b.logo), banner: dto(b.banner) }
+  }
+
   r.get('/', requirePermission('companies.read'), async (req, res) => {
     const q = parse(z.object({ search: z.string().trim().max(80).optional(), status: z.enum(STATUSES).optional() }), req.query)
     const where: Prisma.CompanyWhereInput = {}
@@ -75,9 +92,16 @@ export function companyRoutes({ db, tenants }: Ctx) {
       ? await db.charge.findMany({ where: { status: 'PENDING', companyId: { in: companies.map((c) => c.id) } }, select: { companyId: true, dueDate: true, amountCents: true } })
       : []
     const today = todayInSaoPaulo()
+    // Logo (miniatura nas listas). Só empresas deste servidor: o arquivo das outras mora no servidor delas.
+    const logoRows = await db.storedFile.findMany({
+      where: { kind: 'BRAND_LOGO', companyId: { in: companies.filter((c) => c.server.isPrimary).map((c) => c.id) } },
+      select: { companyId: true, fileName: true },
+    })
+    const logoOf = new Map(logoRows.map((l) => [l.companyId, `/api/tenant/media/${l.fileName}`]))
     res.json({
       companies: companies.map((c) => ({
         id: c.id, slug: c.slug, name: c.name, status: c.status, tablesCount: c.tablesCount, contractMonths: c.contractMonths,
+        niche: c.niche, brandPreset: c.brandPreset, logoPath: logoOf.get(c.id) ?? null,
         server: c.server,
         features: c.features.map((f) => f.featureKey),
         storage: { usedBytes: Number(c.storageUsedBytes), quotaBytes: c.storageQuotaMb * MB },
@@ -102,6 +126,7 @@ export function companyRoutes({ db, tenants }: Ctx) {
           serverId: server.id,
           slug: body.slug, name: body.name, contactName: body.contactName ?? null, contactPhone: body.contactPhone ?? null,
           contactEmail: body.contactEmail ?? null, tablesCount: body.tablesCount, contractMonths: body.contractMonths ?? null,
+          niche: body.niche ?? null, brandPreset: body.brandPreset ?? DEFAULT_PRESET_ID,
         },
       })
       await writeAudit(tx, {
@@ -136,8 +161,12 @@ export function companyRoutes({ db, tenants }: Ctx) {
         id: c.id, slug: c.slug, name: c.name, status: c.status, statusReason: c.statusReason, contactName: c.contactName,
         contactPhone: c.contactPhone, contactEmail: c.contactEmail, tablesCount: c.tablesCount, contractMonths: c.contractMonths,
         basePriceCents: canBilling ? c.basePriceCents : null, billingDay: c.billingDay, storageQuotaMb: c.storageQuotaMb, notes: c.notes,
+        niche: c.niche, brandPreset: c.brandPreset,
         createdAt: c.createdAt, server: c.server,
       },
+      // Logo e banner moram no disco do servidor da empresa. Caminhos relativos: a tela os abre no endereço da própria empresa.
+      // Empresa em servidor secundário: `editable: false` (os arquivos estão lá, não aqui; a própria empresa troca no painel dela).
+      brand: await brandOf(c.id, c.server.isPrimary),
       // Todos os recursos do catálogo, ligados ou não, para a tela mostrar tudo que existe.
       features: FEATURE_CATALOG.map((def) => {
         const row = c.features.find((f) => f.featureKey === def.key)
@@ -256,6 +285,46 @@ export function companyRoutes({ db, tenants }: Ctx) {
     const slug = (await db.company.findUnique({ where: { id }, select: { slug: true } }))?.slug
     if (slug) tenants.invalidate(slug)
     res.json({ ok: true })
+  })
+
+  /**
+   * Logo e banner pelo painel da UPVO (a UPVO monta a marca na hora de implantar a empresa). O corpo é a imagem crua, como no admin da empresa.
+   * Só para empresa que mora NESTE servidor: os arquivos ficam no disco de quem atende a empresa.
+   */
+  const brandTarget = async (idParam: unknown) => {
+    const id = uuidParam(idParam)
+    const c = await db.company.findUnique({ where: { id }, include: { server: { select: { isPrimary: true, name: true } } } })
+    if (!c) throw new HttpError(404, 'Empresa não encontrada.', 'NOT_FOUND')
+    if (!c.server.isPrimary) throw new HttpError(409, `Esta empresa mora no servidor ${c.server.name}. Logo e banner dela são enviados pelo painel da própria empresa.`, 'CONFLICT')
+    return c
+  }
+  const kindParam = (v: unknown) => {
+    if (!isBrandKind(v)) throw new HttpError(404, 'Use "logo" ou "banner".', 'NOT_FOUND')
+    return v
+  }
+
+  r.post('/:id/brand/:kind', requirePermission('companies.write'), express.raw({ type: IMAGE_TYPES, limit: MAX_IMAGE_BYTES }), async (req, res) => {
+    const kind = kindParam(req.params.kind)
+    const c = await brandTarget(req.params.id)
+    const data = req.body
+    if (!Buffer.isBuffer(data) || data.length === 0) throw new HttpError(415, 'Envie a imagem como JPEG, PNG ou WebP.', 'UNSUPPORTED_MEDIA')
+    const { replaced } = await saveBrandImage(db, cfg, { id: c.id, storageQuotaMb: c.storageQuotaMb }, kind, data)
+    if (replaced) await removeFiles(cfg, c.id, [replaced])
+    const actor = actorOf(req)
+    await writeAudit(db, { action: 'company.brand_changed', actor, company: c, ip: req.ip, summary: `${at(actor)} ${replaced ? 'trocou' : 'enviou'} o ${kind === 'logo' ? 'logo' : 'banner'} da empresa ${c.name}` })
+    res.status(201).json({ brand: await brandOf(c.id, true) })
+  })
+
+  r.delete('/:id/brand/:kind', requirePermission('companies.write'), async (req, res) => {
+    const kind = kindParam(req.params.kind)
+    const c = await brandTarget(req.params.id)
+    const name = await deleteBrandImage(db, c.id, kind)
+    if (name) {
+      await removeFiles(cfg, c.id, [name])
+      const actor = actorOf(req)
+      await writeAudit(db, { action: 'company.brand_changed', actor, company: c, ip: req.ip, summary: `${at(actor)} removeu o ${kind === 'logo' ? 'logo' : 'banner'} da empresa ${c.name}` })
+    }
+    res.json({ brand: await brandOf(c.id, true) })
   })
 
   r.post('/:id/status', requirePermission('companies.status'), async (req, res) => {

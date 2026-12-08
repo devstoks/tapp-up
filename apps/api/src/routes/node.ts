@@ -40,7 +40,7 @@ export function nodeRoutes({ db }: Ctx) {
       include: { features: { where: { enabled: true }, select: { featureKey: true } } },
     })
     if (!c) throw new HttpError(404, 'Não encontrada.', 'NOT_FOUND')
-    res.json({ id: c.id, slug: c.slug, name: c.name, status: c.status, storageQuotaMb: c.storageQuotaMb, features: c.features.map((f) => f.featureKey) })
+    res.json({ id: c.id, slug: c.slug, name: c.name, status: c.status, storageQuotaMb: c.storageQuotaMb, features: c.features.map((f) => f.featureKey), niche: c.niche, brandPreset: c.brandPreset })
   })
 
   /**

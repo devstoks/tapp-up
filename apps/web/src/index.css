@@ -22,9 +22,125 @@
   --color-warn-soft: #f6e9c8;
   --color-bad: #a83a2a;
   --color-bad-soft: #f6dcd6;
+  /* Painel do restaurante (claro premium): tokens NOVOS. Os nomes antigos acima não mudam para o /panel e o cardápio do cliente. */
+  --color-info: #0062cc;
+  --color-info-soft: #e3eefd;
+  --color-accent: #f08a24;
+  --color-accent-ink: #b05409; /* = tom escuro do preset Laranja (shared/identity.ts): contraste 4,5:1 também sobre o fundo suave */
+  --color-accent-soft: #fdebd6;
+  --color-house: #248a3d;
+  /* bolinhas de estado (sempre com a palavra do lado): Livre / Aberta / Pediu a conta / Em pagamento / Alerta */
+  --color-dot-free: #c7c7cc;
+  --color-dot-ok: #34c759;
+  --color-dot-warn: #ff9f0a;
+  --color-dot-info: #0a84ff;
+  --color-dot-bad: #e5484d;
   --font-sans: 'DM Sans Variable', 'DM Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-display: 'Fraunces Variable', 'Fraunces', ui-serif, Georgia, 'Times New Roman', serif;
 }
+
+/* ===== Tema "claro premium" do painel do restaurante (/admin) =====
+   A classe `adm` fica na tag <html> enquanto o /admin está aberto (ver AdminApp). Tem que ser no <html> e não num <div>:
+   as janelas (Radix) e os avisos saem para o <body>, fora da página, e só herdam as cores se elas estiverem no topo.
+   Ela só TROCA O VALOR das variáveis que o painel já usa: nenhuma tela precisou mudar de classe para ganhar o visual novo.
+   "brand" vira o preto da tinta (botão principal preto); o laranja da marca é o token --color-accent, só para detalhes. */
+html.adm {
+  --color-page: #f2f2f5;
+  --color-card: #ffffff;
+  --color-ink: #1d1d1f;
+  --color-muted: #6e6e73;
+  --color-line: #e7e7ec;
+  --color-edge: #8e8e93;
+  --color-soft: #f2f2f5;
+  --color-brand: #1d1d1f;
+  --color-brand-dark: #000000;
+  --color-brand-soft: #ececf0;
+  --color-ok: #1a7f37;
+  --color-ok-soft: #e3f3e8;
+  --color-warn: #a35c00;
+  --color-warn-soft: #fff1db;
+  --color-bad: #c4271c;
+  --color-bad-soft: #fde4e4;
+  /* sem serifa no painel: os títulos usam a mesma família do resto */
+  --font-display: 'DM Sans Variable', 'DM Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  /* cantos: cartões 22px, botões e campos 14px */
+  --radius-xl: 0.875rem;
+  --radius-2xl: 1.375rem;
+  --radius-3xl: 1.625rem;
+  --adm-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 10px 30px rgba(0, 0, 0, 0.05);
+  --adm-shadow-lg: 0 2px 6px rgba(0, 0, 0, 0.05), 0 24px 60px rgba(0, 0, 0, 0.12);
+}
+html.adm h1, html.adm h2, html.adm h3 { letter-spacing: -0.015em; }
+/* Cartões: branco, sem borda grossa, com a sombra do padrão. (O gancho .ui-card vem do componente Card e não faz nada fora do /admin.) */
+html.adm .ui-card { border-color: transparent; box-shadow: var(--adm-shadow); }
+/* Botões: o principal e o escuro são pretos; o secundário é cinza-claro sem borda; altura mínima 46px (toque confortável). */
+html.adm .ui-btn { min-height: 46px; }
+html.adm .ui-btn-small { min-height: 44px; }
+html.adm .ui-btn-secondary { background: var(--color-soft); border-color: transparent; }
+html.adm .ui-btn-secondary:hover:not(:disabled) { background: #e8e8ed; }
+html.adm .ui-btn-primary:hover:not(:disabled), html.adm .ui-btn-dark:hover:not(:disabled) { background: #3a3a3c; opacity: 1; }
+html.adm .ui-btn-primary:disabled, html.adm .ui-btn-dark:disabled { opacity: 0.4; }
+/* Campos "soltos" dentro de um cartão (tela de entrada): o anel de foco é do cartão inteiro, não do campo. */
+html.adm .bare-input:focus-visible { outline: none; }
+html.adm ::selection { background: var(--color-accent-soft); }
+
+/* ===== Tema "vidro" do painel da UPVO (/panel) =====
+   Mesmo mecanismo do `adm`: a classe `upvo` fica na tag <html> e só TROCA o valor das variáveis que o painel já usa,
+   então as telas antigas (empresas, servidores, equipe, atividade) ganham o visual novo sem mudar de classe.
+   Violeta no lugar do terracota; cartões brancos translúcidos sobre um fundo de manchas de cor suaves.
+   Contrastes (WCAG, conferidos): tinta #17151F 18:1 e cinza #5E5B6B 6,6:1 sobre branco (5,9:1 sobre o fundo da página); violeta de ação #4A31C7 8,2:1; bordas de campo #85829A 3,7:1. */
+html.upvo {
+  --color-page: #f3f2f8;
+  --color-card: #ffffff;
+  --color-ink: #17151f;
+  --color-muted: #5e5b6b;
+  --color-line: #e6e4ef;
+  --color-edge: #85829a;
+  --color-soft: #f1f0f7;
+  --color-brand: #4a31c7;
+  --color-brand-dark: #3a25a8;
+  --color-brand-soft: #ece9ff;
+  --color-ok: #14633f;
+  --color-ok-soft: #e3f3e8;
+  --color-warn: #7a4c00;
+  --color-warn-soft: #fff1db;
+  --color-bad: #c4271c;
+  --color-bad-soft: #fde4e4;
+  --color-info: #0b4fb0;
+  --color-info-soft: #e3eefd;
+  --font-display: 'DM Sans Variable', 'DM Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --radius-xl: 1rem;
+  --radius-2xl: 1.5rem;
+  --radius-3xl: 1.75rem;
+}
+html.upvo body {
+  background:
+    radial-gradient(900px 620px at 8% -6%, #d6e3ff 0%, rgba(214, 227, 255, 0) 62%),
+    radial-gradient(760px 560px at 100% 0%, #f3ddf2 0%, rgba(243, 221, 242, 0) 60%),
+    radial-gradient(900px 640px at 70% 108%, #ffe3c6 0%, rgba(255, 227, 198, 0) 62%),
+    #f3f2f8;
+  background-attachment: fixed;
+  min-height: 100dvh;
+}
+html.upvo h1, html.upvo h2, html.upvo h3 { letter-spacing: -0.02em; }
+html.upvo .glass, html.upvo .ui-card {
+  background: rgba(255, 255, 255, 0.74);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 1px 2px rgba(23, 21, 31, 0.04), 0 14px 36px rgba(60, 50, 120, 0.09);
+}
+/* sem blur o fundo some atrás do cartão: quem não tem suporte recebe branco quase sólido */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  html.upvo .glass, html.upvo .ui-card { background: rgba(255, 255, 255, 0.96); }
+}
+html.upvo .ui-btn { min-height: 46px; }
+html.upvo .ui-btn-small { min-height: 44px; }
+html.upvo .ui-btn-secondary { background: #fff; border-color: transparent; box-shadow: 0 1px 2px rgba(23, 21, 31, 0.1); }
+html.upvo .ui-btn-secondary:hover:not(:disabled) { background: #f7f6fc; }
+html.upvo .ui-btn-primary:hover:not(:disabled) { background: var(--color-brand-dark); }
+html.upvo .rowbtn:hover { background: rgba(255, 255, 255, 0.9); }
+html.upvo ::selection { background: var(--color-brand-soft); }
 
 html { background: var(--color-page); }
 body { margin: 0; font-family: var(--font-sans); color: var(--color-ink); -webkit-font-smoothing: antialiased; }
@@ -154,3 +270,8 @@ input, select, textarea { font-size: 16px; }
   .fresh-ring, .fresh-row { animation: none; outline: 3px solid var(--color-brand); outline-offset: 2px }
   .fresh-tag { animation: none }
 }
+
+/* Passeio simulado: o item que a pessoa precisa tocar fica com um anel que pulsa (parado, para quem pediu menos movimento). */
+.tour-hl { outline: 3px solid var(--color-accent-ink); outline-offset: 3px; animation: tour-pulse 1.5s ease-in-out infinite; }
+@keyframes tour-pulse { 0%, 100% { outline-color: var(--color-accent-ink); } 50% { outline-color: color-mix(in srgb, var(--color-accent-ink) 25%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .tour-hl { animation: none; } }

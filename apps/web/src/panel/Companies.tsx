@@ -2,19 +2,22 @@ import { Plus, Search } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, errMsg } from '../lib/api'
-import { bytesLabel, slugify, tenantHost } from '../lib/format'
+import { LogoMark, Swatch, logoSrc, presetOf } from '../lib/brandUi'
+import { bytesLabel, slugify, tenantHost, tenantUrl } from '../lib/format'
 import { useLoad } from '../lib/hooks'
 import type { CompanyRow, CompanyStatus, ServerRow } from '../lib/types'
 import { useAuth } from './auth'
-import { PaymentBadge, STATUS_LABEL, StatusBadge } from './badges'
+import { PaymentBadge, STATUS_LABEL, StatusChip } from './badges'
 import { StorageBar } from './StorageBar'
 import { Badge, Button, Empty, ErrorBox, Field, Input, Modal, PageHeader, Select, Spinner, cx, CancelButton } from './ui'
+
+const linkBtn = 'inline-flex min-h-11 items-center justify-center rounded-[14px] px-4 text-sm font-semibold'
 
 const FILTERS: { value: CompanyStatus | ''; label: string }[] = [{ value: '', label: 'Todas' }, ...(['ACTIVE', 'ONBOARDING', 'SUSPENDED', 'CANCELED'] as const).map((s) => ({ value: s, label: STATUS_LABEL[s] }))]
 
 function NewCompany({ onClose }: { onClose: () => void }) {
   const nav = useNavigate()
-  const { can } = useAuth()
+  const { can, meta } = useAuth()
   const canPick = can('servers.manage')
   const servers = useLoad(() => (canPick ? api<{ servers: ServerRow[] }>('/platform/servers') : Promise.resolve(null)), [canPick])
   const choices = servers.data?.servers.filter((x) => x.active) ?? []
@@ -26,6 +29,8 @@ function NewCompany({ onClose }: { onClose: () => void }) {
   const [contactPhone, setContactPhone] = useState('')
   const [tables, setTables] = useState('')
   const [months, setMonths] = useState('')
+  const [niche, setNiche] = useState('')
+  const [preset, setPreset] = useState('laranja')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -36,7 +41,7 @@ function NewCompany({ onClose }: { onClose: () => void }) {
     try {
       const r = await api<{ company: { id: string } }>('/platform/companies', {
         method: 'POST',
-        body: { name, slug, contactName, contactPhone, tablesCount: Number(tables) || 0, contractMonths: months ? Number(months) : null, ...(serverId && { serverId }) },
+        body: { name, slug, contactName, contactPhone, tablesCount: Number(tables) || 0, contractMonths: months ? Number(months) : null, brandPreset: preset, ...(niche && { niche }), ...(serverId && { serverId }) },
       })
       nav(`/empresas/${r.company.id}`)
     } catch (err) {
@@ -66,6 +71,23 @@ function NewCompany({ onClose }: { onClose: () => void }) {
             )}
           </Field>
         </div>
+        <Field label="Tipo de negócio" hint="Define os exemplos de cardápio. Dá para mudar depois, em Identidade.">
+          {(id) => (
+            <Select id={id} value={niche} onChange={(e) => setNiche(e.target.value)}>
+              <option value="">Definir depois</option>
+              {meta?.niches.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+            </Select>
+          )}
+        </Field>
+        <fieldset>
+          <legend className="mb-1.5 block text-[15px] font-semibold">Cor da marca</legend>
+          <div className="flex flex-wrap gap-2.5">
+            {meta?.brandPresets.map((x) => (
+              <button key={x.id} type="button" aria-pressed={preset === x.id} aria-label={x.label} title={x.label} onClick={() => setPreset(x.id)} className="grid size-11 place-items-center rounded-full border-2 transition" style={{ borderColor: preset === x.id ? x.deep : 'transparent', background: preset === x.id ? x.soft : 'transparent' }}><Swatch preset={x} size={26} /></button>
+            ))}
+          </div>
+          <p className="mt-1.5 text-sm text-muted">A empresa pode trocar a cor dela depois, no próprio painel. Logo e banner entram na tela Identidade, depois de criar.</p>
+        </fieldset>
         {choices.length > 1 && (
           <Field label="Servidor" hint="Onde esta empresa vai ser atendida. Em dúvida, deixe no principal.">
             {(id) => (
@@ -87,7 +109,7 @@ function NewCompany({ onClose }: { onClose: () => void }) {
 }
 
 export default function Companies() {
-  const { can } = useAuth()
+  const { can, meta } = useAuth()
   const [search, setSearch] = useState('')
   const [debounced, setDebounced] = useState('')
   const [status, setStatus] = useState<CompanyStatus | ''>('')
@@ -101,7 +123,7 @@ export default function Companies() {
 
   return (
     <>
-      <PageHeader title="Empresas" subtitle="Todos os estabelecimentos que atendemos." actions={can('companies.write') && <Button variant="primary" onClick={() => setCreating(true)}><Plus className="size-4" aria-hidden /> Nova empresa</Button>} />
+      <PageHeader title="Empresas" subtitle="Abra o painel de cada empresa ou ajuste a identidade dela." actions={can('companies.write') && <Button variant="primary" onClick={() => setCreating(true)}><Plus className="size-4" aria-hidden /> Nova empresa</Button>} />
 
       <div className="mb-4 space-y-3">
         <div className="relative">
@@ -118,45 +140,26 @@ export default function Companies() {
       {loading && !data ? <Spinner /> : error ? <ErrorBox message={error} onRetry={() => void reload()} /> : data!.companies.length === 0 ? (
         <Empty>{debounced || status ? 'Nenhuma empresa com esse filtro.' : 'Nenhuma empresa cadastrada ainda. Clique em "Nova empresa" para começar.'}</Empty>
       ) : (
-        <>
-          {/* Computador: tabela */}
-          <div className="hidden overflow-hidden rounded-2xl border border-line bg-card md:block">
-            <table className="w-full text-sm">
-              <thead className="bg-soft text-left text-xs uppercase tracking-wide text-muted">
-                <tr><th className="px-4 py-3">Empresa</th><th className="px-4 py-3">Situação</th><th className="px-4 py-3">Recursos</th><th className="px-4 py-3">Mesas</th><th className="px-4 py-3">Espaço</th>{data!.companies[0]?.payment && <th className="px-4 py-3">Pagamento</th>}</tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {data!.companies.map((c) => (
-                  <tr key={c.id} className="hover:bg-soft/60">
-                    <td className="px-4 py-3"><Link to={`/empresas/${c.id}`} className="font-medium hover:text-brand">{c.name}</Link><p className="text-xs text-muted">{c.slug}{!c.server.isPrimary && <> · <Badge tone="brand">{c.server.name}</Badge></>}</p></td>
-                    <td className="px-4 py-3"><StatusBadge status={c.status} /></td>
-                    <td className="px-4 py-3 text-muted">{c.features.length} ligado(s)</td>
-                    <td className="px-4 py-3 text-muted">{c.tablesCount}</td>
-                    <td className="w-36 px-4 py-3"><StorageBar used={c.storage.usedBytes} quota={c.storage.quotaBytes} compact /><p className="mt-1 text-xs text-muted">{bytesLabel(c.storage.usedBytes)}</p></td>
-                    {c.payment && <td className="px-4 py-3"><PaymentBadge payment={c.payment} /></td>}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {/* Celular: cartões */}
-          <ul className="space-y-3 md:hidden">
-            {data!.companies.map((c) => (
-              <li key={c.id}>
-                <Link to={`/empresas/${c.id}`} className="block rounded-2xl border border-line bg-card p-4 active:bg-soft">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0"><p className="truncate font-semibold">{c.name}</p><p className="text-xs text-muted">{c.slug}{!c.server.isPrimary && <> · {c.server.name}</>}</p></div>
-                    <StatusBadge status={c.status} />
-                  </div>
-                  <div className="mt-3 flex items-center justify-between text-xs text-muted">
-                    <span>{c.features.length} recurso(s) · {c.tablesCount} mesas</span>
-                    <PaymentBadge payment={c.payment} />
-                  </div>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </>
+        <ul className="glass flex flex-col rounded-3xl px-2.5 py-2 md:px-3">
+          {data!.companies.map((c) => (
+            <li key={c.id} className="flex flex-wrap items-center gap-x-5 gap-y-3 border-b border-ink/[.06] px-2 py-4 last:border-b-0">
+              <div className="flex min-w-0 flex-[1_1_250px] items-center gap-3.5">
+                <LogoMark name={c.name} preset={presetOf(meta?.brandPresets, c.brandPreset)} src={logoSrc(c)} size={48} />
+                <div className="min-w-0 leading-tight">
+                  <Link to={`/empresas/${c.id}`} className="block truncate text-[17px] font-semibold hover:text-brand">{c.name}</Link>
+                  <span className="block truncate text-sm text-ink/75">{meta?.niches.find((x) => x.key === c.niche)?.label ?? 'Nicho não definido'} · {c.tablesCount} {c.tablesCount === 1 ? 'mesa' : 'mesas'}</span>
+                  <span className="block truncate text-[13px] text-muted">{tenantHost(c.slug)}{!c.server.isPrimary && <> · <Badge tone="brand">{c.server.name}</Badge></>}</span>
+                </div>
+              </div>
+              <div className="w-28 shrink-0"><StorageBar used={c.storage.usedBytes} quota={c.storage.quotaBytes} compact /><p className="mt-1 text-xs text-muted">{bytesLabel(c.storage.usedBytes)} de fotos</p></div>
+              <div className="flex w-[150px] shrink-0 flex-col items-start gap-1.5"><StatusChip status={c.status} /><PaymentBadge payment={c.payment} /></div>
+              <div className="flex shrink-0 flex-wrap gap-2">
+                <Link to={`/empresas/${c.id}/identidade`} className={cx(linkBtn, 'bg-white shadow-[0_1px_2px_rgba(23,21,31,.1)] hover:bg-[#f7f6fc]')}>Identidade</Link>
+                <a href={`${tenantUrl(c.slug)}/admin`} target="_blank" rel="noreferrer" className={cx(linkBtn, 'bg-brand text-white hover:bg-brand-dark')}>Abrir painel</a>
+              </div>
+            </li>
+          ))}
+        </ul>
       )}
       {creating && <NewCompany onClose={() => setCreating(false)} />}
     </>

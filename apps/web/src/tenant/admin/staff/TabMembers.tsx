@@ -16,8 +16,12 @@ const TONES = [
 const toneOf = (key: string) => TONES[[...key].reduce((s, c) => s + c.charCodeAt(0), 0) % TONES.length]!
 const initial = (name: string) => (name.trim().match(/\p{L}/u)?.[0] ?? '?').toUpperCase()
 
-export function Avatar({ name, k, className }: { name: string; k: string; className?: string }) {
-  return <span aria-hidden className={cx('grid shrink-0 place-items-center rounded-full font-display font-semibold', toneOf(k), className ?? 'size-11 text-lg')}>{k === 'staff:pedidos' ? <ConciergeBell className="size-5" strokeWidth={2.1} /> : initial(name)}</span>
+/** Cores cheias (letra branca) do painel lateral do Salão: dão mais contraste que as claras do cartão da comanda. */
+const SOLID = ['bg-accent-ink', 'bg-info', 'bg-ok', 'bg-ink'] as const
+const solidOf = (key: string) => SOLID[[...key].reduce((s, c) => s + c.charCodeAt(0), 0) % SOLID.length]!
+
+export function Avatar({ name, k, className, solid }: { name: string; k: string; className?: string; solid?: boolean }) {
+  return <span aria-hidden className={cx('grid shrink-0 place-items-center rounded-full font-display font-semibold', solid ? `${solidOf(k)} text-white` : toneOf(k), className ?? 'size-11 text-lg')}>{k === 'staff:pedidos' ? <ConciergeBell className="size-5" strokeWidth={2.1} /> : initial(name)}</span>
 }
 
 /** A faixa de fidelidade que fica embaixo de cada pessoa: tem cartão ou não, quantos carimbos, e o que dá para fazer. */

@@ -31,7 +31,7 @@ describe('API da plataforma (Postgres real)', { skip }, () => {
   const cfg: Config = {
     port: 0, isProd: false, databaseUrl: '', jwtSecret: 'segredo-de-teste-com-mais-de-32-caracteres!!', baseDomain: 'localhost',
     panelSubdomain: 'painel', brand: 'Teste', trustProxy: 0, sessionHours: 8,
-    role: 'main', controlUrl: null, nodeToken: null, uploadDir: '',
+    role: 'main', controlUrl: null, nodeToken: null, uploadDir: '', pinPepper: 'pimenta-de-teste-com-mais-de-32-caracteres!!', pinSessionHours: 12,
   }
 
   /** Chamada HTTP com Host e cookie à escolha (fetch não deixa trocar o Host, por isso http.request). */

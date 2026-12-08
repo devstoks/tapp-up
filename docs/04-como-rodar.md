@@ -17,6 +17,10 @@
 | `prisma migrate deploy` | ✘ não testado (migrations foram escritas à mão e aplicadas por SQL nos testes) |
 | HTTPS, Cloudflare, backup com cópia externa | ✘ não testado |
 
+**Atualizando para a nova versão (marca da empresa, primeiros passos e passeio — migration `20261208000000`):** na API rode `npm run db:generate` e `npm run db:deploy` e **reinicie a API**; no front rode `npm run build`. Quem já existe não vê o assistente nem o passeio (a migration marca como "já visto"). Veja `18-nova-versao-upvo-e-primeiros-passos.md`.
+
+**Atualizando para o PIN da equipe (migration `20261205000000`):** na API rode `npm run db:generate` e `npm run db:deploy` e reinicie. Em produção defina `PIN_PEPPER` no `.env` (`openssl rand -hex 32`; o `instalar.sh` cria se faltar) e **guarde uma cópia fora do servidor**. Veja `17-pin-da-equipe.md`.
+
 **Atualizando uma instalação que já existe (Dia 3 — pedidos, migrations `20261127000000` e `20261128000000`):** na API rode `npm run db:generate` e `npm run db:deploy` e reinicie; no front rode `npm install`. Gere e defina `SECRETS_KEY` (`openssl rand -hex 32`) no `.env` e **guarde uma cópia fora do servidor**: é a chave que protege o token do Mercado Pago de cada restaurante; sem ela o sistema roda, mas não deixa conectar o Mercado Pago, e se for perdida cada restaurante precisa conectar de novo. Copie o `infra/nginx/default.conf` novo (bloco do tempo real). No painel da UPVO, ligue os recursos extras da empresa (Sino do garçom, Wi-Fi na tela, Avaliações, Painel do funcionário).
 
 **Atualizando uma instalação que já existe (Dia 2 — cardápio, migration `20261126000000`):** na API rode `npm run db:generate` e `npm run db:deploy` e reinicie; no front rode `npm install` (entram `qrcode` e as fontes). Se quiser as fotos em outra pasta, defina `UPLOAD_DIR` no `.env` da API (padrão `./uploads`). Na VPS com Docker, antes do `up`: `mkdir -p data/uploads && chown 1000:1000 data/uploads`.
@@ -118,7 +122,8 @@ TEST_DATABASE_URL=postgresql://upvo:upvo_dev_senha@localhost:5432/postgres npm t
 **Importante:** a senha `UPVO_APP_PASSWORD` é usada **só na primeira vez que o banco é criado** (o script `infra/db/10-papel-da-api.sh` roda uma única vez). Para mudar depois, troque no PostgreSQL com `ALTER ROLE upvo_app PASSWORD '...'` e no `.env`.
 
 ### HTTPS até a VPS (dia 4)
-Nesta versão o Nginx escuta só na porta 80, então na Cloudflare o único modo que funciona é **"Flexible"** (visitante → Cloudflare em HTTPS; Cloudflare → VPS em HTTP, **sem criptografia**). Os modos "Full" e "Full (strict)" dão erro até o HTTPS da origem ser ligado. Para ligar: gere um *Origin Certificate* no painel da Cloudflare, coloque `cert.pem` e `key.pem` em `infra/nginx/certs/`, monte-os no serviço `web` (e publique a porta 443), acrescente em `default.conf` um bloco `server { listen 443 ssl; … }` com os mesmos `location`, e então mude a Cloudflare para "Full (strict)". Não use "Flexible" por muito tempo: o trecho aberto leva logins e senhas.
+O Nginx escuta na **80** (entrada interna e checagem de saúde) e na **443** (HTTPS), com a parte comum em `infra/nginx/upvo-app.inc`. A 443 usa `certs/origin.pem` e `certs/origin.key` (pasta `certs/` ao lado do `docker-compose.yml`, montada só para leitura). O `instalar.sh` cria um certificado **provisório** se a pasta estiver vazia, só para o Nginx subir; ele nunca apaga o seu.
+Para ligar de verdade: na Cloudflare, **SSL/TLS → Origin Server → Create Certificate** (RSA, hostnames `up-vo.com` e `*.up-vo.com`, 15 anos); cole o certificado em `certs/origin.pem` e a chave privada em `certs/origin.key`; `docker compose restart web`; e mude **SSL/TLS → Overview** para **Full (strict)**. Em **Edge Certificates**, ligue **Always Use HTTPS**. A chave privada fica só na VPS (e numa cópia sua): a Cloudflare não a mostra de novo. Nunca use "Flexible": o trecho aberto leva logins e senhas, e o cookie de sessão só é aceito em HTTPS.
 
 ## 3. Registrar uma atualização no log
 

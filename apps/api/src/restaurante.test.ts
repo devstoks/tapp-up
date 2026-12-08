@@ -40,7 +40,7 @@ describe('restaurante (Postgres real)', { skip }, () => {
   const uploadDir = mkdtempSync(join(tmpdir(), 'upvo-uploads-'))
   const cfg: Config = {
     port: 0, isProd: false, databaseUrl: '', jwtSecret: 'segredo-de-teste-com-mais-de-32-caracteres!!', baseDomain: 'localhost',
-    panelSubdomain: 'painel', brand: 'Teste', trustProxy: 0, sessionHours: 8, role: 'main', controlUrl: null, nodeToken: null, uploadDir,
+    panelSubdomain: 'painel', brand: 'Teste', trustProxy: 0, sessionHours: 8, role: 'main', controlUrl: null, nodeToken: null, uploadDir, pinPepper: 'pimenta-de-teste-com-mais-de-32-caracteres!!', pinSessionHours: 12,
   }
 
   const call = (method: string, path: string, o: { body?: unknown; raw?: Buffer; contentType?: string; cookie?: string; host?: string; port?: number; headers?: Record<string, string> } = {}) =>

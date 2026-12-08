@@ -2,10 +2,12 @@
 import { randomBytes } from 'node:crypto'
 import { Router } from 'express'
 import { z } from 'zod'
-import { requireOwner } from '../lib/companyAuth.js'
+import { requireOwner, requirePasswordLogin } from '../lib/companyAuth.js'
+import { writeAudit } from '../lib/audit.js'
 import { HttpError, parse, uuidParam } from '../lib/errors.js'
 import { MAX_IMAGE_BYTES, MAX_PHOTOS_PER_PRODUCT } from '../lib/files.js'
 import { generatePassword, hashPassword } from '../lib/passwords.js'
+import { generatePin, hashPin, pinProblem } from '../lib/pin.js'
 import { MB, companyUsage } from '../lib/storageUsage.js'
 import { emailSchema } from './tenantAuth.js'
 import type { Ctx } from '../app.js'
@@ -19,7 +21,7 @@ const newTableCode = () => randomBytes(9).toString('base64url')
 const tableNumber = z.string().trim().min(1, 'Informe o número ou nome da mesa.').max(12, 'Máximo de 12 caracteres.').regex(/^[\p{L}\p{N}][\p{L}\p{N} ._-]*$/u, 'Use letras, números, espaço, ponto, hífen ou sublinhado.')
 const byNumber = (a: { number: string }, b: { number: string }) => a.number.localeCompare(b.number, 'pt-BR', { numeric: true })
 
-export function tenantAdminRoutes({ db }: Ctx) {
+export function tenantAdminRoutes({ db, cfg }: Ctx) {
   const r = Router()
 
   // ───────────── Espaço usado (cota) ─────────────
@@ -75,11 +77,14 @@ export function tenantAdminRoutes({ db }: Ctx) {
   })
 
   // ───────────── Equipe (só o dono) ─────────────
+  // Equipe e PINs: alto risco, então além de ser dono precisa ter entrado com a SENHA (sessão por PIN não passa).
   const team = Router()
-  team.use(requireOwner)
+  team.use(requireOwner, requirePasswordLogin)
 
-  const userDto = (u: { id: string; name: string; email: string; role: string; active: boolean; lastLoginAt: Date | null; mustChangePassword: boolean }) => ({
+  const userDto = (u: { id: string; name: string; email: string; role: string; active: boolean; lastLoginAt: Date | null; mustChangePassword: boolean; pinHash: string | null; pinSetAt: Date | null; pinLockedUntil: Date | null }) => ({
     id: u.id, name: u.name, email: u.email, role: u.role, active: u.active, lastLoginAt: u.lastLoginAt, mustChangePassword: u.mustChangePassword,
+    // O PIN em si nunca sai daqui (nem existe em texto): só se a pessoa tem PIN, desde quando e se está bloqueada.
+    hasPin: !!u.pinHash, pinSetAt: u.pinSetAt, pinLocked: !!u.pinLockedUntil && u.pinLockedUntil > new Date(),
   })
 
   team.get('/', async (req, res) => {
@@ -120,6 +125,42 @@ export function tenantAdminRoutes({ db }: Ctx) {
       })
     })
     res.json({ user: userDto(updated), tempPassword })
+  })
+
+  /**
+   * Cria ou troca o PIN de uma pessoa: `{ pin: "4821" }` ou `{ generate: true }` (o servidor sorteia e devolve UMA vez). Limpa o bloqueio.
+   * Trocar derruba as sessões abertas por PIN antigo dessa pessoa (a sessão guarda a data do PIN). Quem ainda não criou a própria senha fica de fora.
+   */
+  team.put('/:id/pin', async (req, res) => {
+    const tenant = req.tenant!
+    const id = uuidParam(req.params.id)
+    const body = parse(z.object({ pin: z.string().max(10).optional(), generate: z.boolean().optional() }), req.body)
+    if (!!body.pin === !!body.generate) throw new HttpError(400, 'Informe o PIN ou escolha "Gerar".', 'VALIDATION')
+    const pin = body.generate ? generatePin() : body.pin!
+    const problem = pinProblem(pin)
+    if (problem) throw new HttpError(400, problem, 'WEAK_PIN')
+    const pinHash = await hashPin(pin, cfg.pinPepper)
+    await db.$transaction(async (tx) => {
+      const u = await tx.companyUser.findFirst({ where: { id, companyId: tenant.id } })
+      if (!u) throw new HttpError(404, 'Conta não encontrada.', 'NOT_FOUND')
+      if (!u.active) throw new HttpError(409, 'Esta conta está desativada.', 'CONFLICT')
+      if (u.mustChangePassword) throw new HttpError(409, `${u.name} ainda não criou a própria senha. Peça para entrar uma vez com e-mail e senha; depois cadastre o PIN.`, 'PASSWORD_NOT_SET')
+      await tx.companyUser.update({ where: { id }, data: { pinHash, pinSetAt: new Date(), pinFailCount: 0, pinLockedUntil: null } })
+      await writeAudit(tx, { action: 'company.pin_set', actor: null, company: { id: tenant.id, slug: tenant.slug }, ip: req.ip, summary: `${req.companyUser!.name} ${u.pinHash ? 'trocou' : 'criou'} o PIN de ${u.name} na empresa ${tenant.name}`, details: { userId: id, byUserId: req.companyUser!.id } })
+    })
+    res.json({ ok: true, ...(body.generate ? { pin } : {}) })
+  })
+
+  team.delete('/:id/pin', async (req, res) => {
+    const tenant = req.tenant!
+    const id = uuidParam(req.params.id)
+    await db.$transaction(async (tx) => {
+      const u = await tx.companyUser.findFirst({ where: { id, companyId: tenant.id } })
+      if (!u) throw new HttpError(404, 'Conta não encontrada.', 'NOT_FOUND')
+      await tx.companyUser.update({ where: { id }, data: { pinHash: null, pinSetAt: null, pinFailCount: 0, pinLockedUntil: null } })
+      if (u.pinHash) await writeAudit(tx, { action: 'company.pin_removed', actor: null, company: { id: tenant.id, slug: tenant.slug }, ip: req.ip, summary: `${req.companyUser!.name} removeu o PIN de ${u.name} na empresa ${tenant.name}`, details: { userId: id, byUserId: req.companyUser!.id } })
+    })
+    res.json({ ok: true })
   })
 
   r.use('/team', team)

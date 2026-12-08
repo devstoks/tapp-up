@@ -1,10 +1,12 @@
 /** Entrar, sair, trocar senha e ATIVAR o acesso do dono — do lado do restaurante (/api/tenant/auth/*). */
 import { Router } from 'express'
 import { z } from 'zod'
-import { COMPANY_COOKIE, companyCookieOptions, requireCompanyUser, signCompanyToken } from '../lib/companyAuth.js'
+import { COMPANY_COOKIE, companyCookieOptions, requireCompanyUser, requirePasswordLogin, signCompanyToken } from '../lib/companyAuth.js'
+import { at, writeAudit } from '../lib/audit.js'
 import { HttpError, parse } from '../lib/errors.js'
 import { FailLimiter, LoginGuard } from '../lib/limiter.js'
 import { DUMMY_HASH, hashPassword, passwordProblem, verifyPassword } from '../lib/passwords.js'
+import { BADGE_COOKIE, DEVICE_MAX_FAILS, DUMMY_PIN_HASH, PIN_LOCK_MINUTES, PIN_MAX_FAILS, verifyDeviceToken, verifyPin } from '../lib/pin.js'
 import { SETUP_CODE_RE } from '../lib/setup.js'
 import type { Ctx } from '../app.js'
 
@@ -47,7 +49,93 @@ export function tenantAuthRoutes({ db, cfg, control }: Ctx) {
     res.json({ user: req.companyUser, company: { slug: req.tenant!.slug, name: req.tenant!.name } })
   })
 
-  r.post('/password', requireCompanyUser(db, cfg, { allowPasswordChange: true }), async (req, res) => {
+  // ───────────── PIN da equipe (só no tablet pareado) ─────────────
+  // Falhas por aparelho (qualquer pessoa): 20 em 15 min. O bloqueio POR PESSOA (5 erros = 15 min) mora no banco.
+  const deviceFails = new FailLimiter(DEVICE_MAX_FAILS, 15 * 60e3)
+
+  /** O aparelho desta requisição, se o crachá (cookie) for válido, desta empresa e não estiver revogado. */
+  async function pairedDevice(req: import('express').Request) {
+    const id = verifyDeviceToken((req.cookies as Record<string, string> | undefined)?.[BADGE_COOKIE], req.tenant!.id, cfg)
+    if (!id) return null
+    return db.companyDevice.findFirst({ where: { id, companyId: req.tenant!.id, revokedAt: null } })
+  }
+
+  /**
+   * "Quem está usando?": as pessoas ativas que têm PIN. SÓ para quem tem o crachá do aparelho; sem ele, nada (nem os nomes) é revelado.
+   * Pessoas que ainda não criaram a própria senha (primeiro acesso) não aparecem: a senha temporária precisa ser trocada antes.
+   */
+  r.get('/pin/people', async (req, res) => {
+    const device = await pairedDevice(req)
+    res.setHeader('Cache-Control', 'no-store')
+    if (!device) {
+      if ((req.cookies as Record<string, string> | undefined)?.[BADGE_COOKIE]) res.clearCookie(BADGE_COOKIE, { path: '/' }) // crachá velho ou revogado: some
+      return res.json({ paired: false, people: [] })
+    }
+    const now = new Date()
+    const users = await db.companyUser.findMany({
+      where: { companyId: req.tenant!.id, active: true, pinHash: { not: null }, mustChangePassword: false },
+      orderBy: [{ role: 'asc' }, { name: 'asc' }],
+      select: { id: true, name: true, role: true, pinLockedUntil: true },
+    })
+    res.json({ paired: true, deviceName: device.name, people: users.map((u) => ({ id: u.id, name: u.name, role: u.role, locked: !!u.pinLockedUntil && u.pinLockedUntil > now })) })
+  })
+
+  /**
+   * Entrar com o PIN. A tentativa é CONTADA ANTES de conferir (uma só instrução no banco que também confere o bloqueio): assim, mesmo com
+   * várias tentativas ao mesmo tempo, só 5 chegam a ser conferidas por rodada; a 5ª errada bloqueia a pessoa por 15 min. Acertar zera.
+   */
+  r.post('/pin/login', async (req, res) => {
+    const tenant = req.tenant!
+    const { userId, pin } = parse(z.object({ userId: z.string().uuid('Escolha quem está usando.'), pin: z.string().regex(/^\d{4}$/, 'O PIN tem 4 números.') }), req.body)
+    const device = await pairedDevice(req)
+    if (!device) throw new HttpError(403, 'Este aparelho não está autorizado a entrar com PIN. Entre com e-mail e senha.', 'DEVICE_NOT_PAIRED')
+    const wait = deviceFails.blockedFor(device.id)
+    if (wait > 0) {
+      res.setHeader('Retry-After', String(wait))
+      throw new HttpError(429, `Muitos erros neste aparelho. Tente de novo em ${Math.ceil(wait / 60)} min.`, 'RATE_LIMITED')
+    }
+
+    // Reserva a tentativa (só se a pessoa existe nesta empresa, está ativa, tem PIN, já criou a senha e não está bloqueada).
+    const reserved = await db.$queryRaw<{ hash: string; locked: boolean }[]>`
+      UPDATE company_users SET
+        "pinFailCount" = CASE WHEN "pinFailCount" + 1 >= ${PIN_MAX_FAILS} THEN 0 ELSE "pinFailCount" + 1 END,
+        "pinLockedUntil" = CASE WHEN "pinFailCount" + 1 >= ${PIN_MAX_FAILS} THEN (now() AT TIME ZONE 'UTC') + make_interval(mins => ${PIN_LOCK_MINUTES}) ELSE NULL END
+      WHERE id = ${userId}::uuid AND "companyId" = ${tenant.id}::uuid AND active AND "pinHash" IS NOT NULL AND NOT "mustChangePassword"
+        AND ("pinLockedUntil" IS NULL OR "pinLockedUntil" <= (now() AT TIME ZONE 'UTC'))
+      RETURNING "pinHash" AS hash, ("pinLockedUntil" IS NOT NULL) AS locked`
+    const row = reserved[0]
+
+    if (!row) {
+      const u = await db.companyUser.findFirst({ where: { id: userId, companyId: tenant.id }, select: { pinLockedUntil: true, active: true, pinHash: true } })
+      await verifyPin(pin, DUMMY_PIN_HASH, cfg.pinPepper) // mesmo tempo de resposta, exista a pessoa ou não
+      const until = u?.active && u.pinHash && u.pinLockedUntil && u.pinLockedUntil > new Date() ? u.pinLockedUntil : null
+      if (until) {
+        const secs = Math.ceil((until.getTime() - Date.now()) / 1000)
+        res.setHeader('Retry-After', String(secs))
+        throw new HttpError(429, `PIN bloqueado por erros. Tente de novo em ${Math.ceil(secs / 60)} min ou peça ao dono para trocar o PIN.`, 'PIN_LOCKED')
+      }
+      deviceFails.fail(device.id)
+      throw new HttpError(401, 'PIN incorreto.', 'BAD_PIN')
+    }
+
+    if (!(await verifyPin(pin, row.hash, cfg.pinPepper))) {
+      deviceFails.fail(device.id)
+      if (row.locked) {
+        await db.$transaction((tx) => writeAudit(tx, { action: 'company.pin_locked', actor: null, company: { id: tenant.id, slug: tenant.slug }, ip: req.ip, summary: `${at(null)} bloqueou um PIN por 5 erros seguidos na empresa ${tenant.name} (aparelho "${device.name}")`, details: { userId, deviceId: device.id } }))
+        res.setHeader('Retry-After', String(PIN_LOCK_MINUTES * 60))
+        throw new HttpError(429, `PIN bloqueado por erros. Tente de novo em ${PIN_LOCK_MINUTES} min ou peça ao dono para trocar o PIN.`, 'PIN_LOCKED')
+      }
+      throw new HttpError(401, 'PIN incorreto.', 'BAD_PIN')
+    }
+
+    // Acertou: zera o contador (e o bloqueio que a própria 5ª tentativa tenha ligado), anota o acesso e abre a sessão.
+    const user = await db.companyUser.update({ where: { id: userId }, data: { pinFailCount: 0, pinLockedUntil: null, lastLoginAt: new Date() } })
+    await db.companyDevice.update({ where: { id: device.id }, data: { lastUsedAt: new Date() } })
+    res.cookie(COMPANY_COOKIE, signCompanyToken(user.id, tenant.id, cfg, { deviceId: device.id, pinSetAt: user.pinSetAt! }), companyCookieOptions(cfg, true))
+    res.json({ ok: true })
+  })
+
+  r.post('/password', requireCompanyUser(db, cfg, { allowPasswordChange: true }), requirePasswordLogin, async (req, res) => {
     const { currentPassword, newPassword } = parse(z.object({ currentPassword: z.string().min(1).max(200), newPassword: z.string().max(200) }), req.body)
     const problem = passwordProblem(newPassword)
     if (problem) throw new HttpError(400, problem, 'WEAK_PASSWORD')

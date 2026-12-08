@@ -30,6 +30,7 @@ export async function createHarness(adminUrl: string, deps: Deps = {}) {
   const cfg: Config = {
     port: 0, isProd: false, databaseUrl: testDb.url, jwtSecret: 'segredo-de-teste-com-mais-de-32-caracteres!!', baseDomain: 'localhost',
     panelSubdomain: 'painel', brand: 'Teste', trustProxy: 0, sessionHours: 8, role: 'main', controlUrl: null, nodeToken: null, uploadDir, secretsKey: randomBytes(32),
+    pinPepper: 'pimenta-de-teste-com-mais-de-32-caracteres!!', pinSessionHours: 12,
   }
   const db: Db = createPrisma(testDb.url)
   const made = createApp(db, cfg, deps)

@@ -16,7 +16,7 @@ const ORDER: Record<string, number> = { BILL_REQUESTED: 0, PAYING: 1, OPEN: 2 }
 export function TabCard({ t, onOpen }: { t: TabRow; onOpen: () => void }) {
   const closed = t.status === 'PAID' || t.status === 'CANCELED'
   return (
-    <button onClick={onOpen} className={cx('w-full rounded-2xl border bg-card p-4 text-left transition hover:bg-soft/60', t.status === 'BILL_REQUESTED' ? 'border-warn/60' : t.status === 'OPEN' ? 'border-ok/50' : t.status === 'PAYING' ? 'border-brand/60' : 'border-line')} aria-label={`Comanda da mesa ${t.tableNumber}, ${TAB_LABEL[t.status]}`}>
+    <button onClick={onOpen} className={cx('w-full rounded-2xl border bg-card p-4 text-left transition hover:bg-soft/60', t.status === 'BILL_REQUESTED' ? 'border-warn/60' : t.status === 'OPEN' ? 'border-ok/50' : t.status === 'PAYING' ? 'border-info/50' : 'border-line')} aria-label={`Comanda da mesa ${t.tableNumber}, ${TAB_LABEL[t.status]}`}>
       <div className="flex items-start justify-between gap-2">
         <p className="font-display text-xl font-semibold leading-tight">Mesa {t.tableNumber}</p>
         <Badge tone={TAB_TONE[t.status]}>{TAB_LABEL[t.status]}</Badge>

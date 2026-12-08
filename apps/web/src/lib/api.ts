@@ -6,6 +6,14 @@ export class ApiError extends Error {
 
 /** Sessão caiu (401): a tela volta para o login sem precisar recarregar. */
 export const SESSION_EXPIRED = 'session-expired'
+/** Entrou com PIN e tentou algo que exige e-mail e senha (equipe, aparelhos, Mercado Pago, exportação): o painel abre o aviso com o atalho. */
+export const PASSWORD_REQUIRED = 'password-required'
+
+/** O que a tela precisa saber de uma resposta com erro, além de a chamada falhar (sessão caiu / pede a senha). */
+function announce(status: number, data: { code?: string; error?: string } | null) {
+  if (status === 401 && data?.code === 'UNAUTHENTICATED') window.dispatchEvent(new Event(SESSION_EXPIRED))
+  if (status === 403 && data?.code === 'PASSWORD_LOGIN_REQUIRED') window.dispatchEvent(new CustomEvent(PASSWORD_REQUIRED, { detail: data.error ?? '' }))
+}
 
 export async function api<T = unknown>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
   let res: Response
@@ -21,7 +29,7 @@ export async function api<T = unknown>(path: string, opts: { method?: string; bo
   }
   const data = res.status === 204 ? null : await res.json().catch(() => null)
   if (!res.ok) {
-    if (res.status === 401 && data?.code === 'UNAUTHENTICATED') window.dispatchEvent(new Event(SESSION_EXPIRED))
+    announce(res.status, data)
     throw new ApiError(res.status, data?.error ?? 'Algo deu errado. Tente de novo.', data?.code)
   }
   return data as T
@@ -37,7 +45,7 @@ export async function apiUpload<T = unknown>(path: string, file: Blob, method: '
   }
   const data = await res.json().catch(() => null)
   if (!res.ok) {
-    if (res.status === 401 && data?.code === 'UNAUTHENTICATED') window.dispatchEvent(new Event(SESSION_EXPIRED))
+    announce(res.status, data)
     throw new ApiError(res.status, data?.error ?? 'Não foi possível enviar a foto. Tente de novo.', data?.code)
   }
   return data as T
@@ -59,7 +67,7 @@ export async function downloadFile(path: string, fallbackName: string, method: '
   }
   if (!res.ok) {
     const data = await res.json().catch(() => null)
-    if (res.status === 401 && data?.code === 'UNAUTHENTICATED') window.dispatchEvent(new Event(SESSION_EXPIRED))
+    announce(res.status, data)
     throw new ApiError(res.status, data?.error ?? 'Não foi possível gerar o arquivo. Tente de novo.', data?.code)
   }
   const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? fallbackName

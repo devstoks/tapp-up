@@ -31,6 +31,7 @@ sql()   { $PSQL_CMD -X -q -v ON_ERROR_STOP=1 "$@"; }
 sqlv()  { sql -tA -c "$1"; }
 die()   { echo "ERRO: $*" >&2; exit 1; }
 uuid_ok() { [[ "$1" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; }
+fingerprint_pin() { [ -n "${PIN_PEPPER:-}" ] && printf '%s' "$PIN_PEPPER" | sha256sum | cut -c1-16 || echo "sem-pimenta"; }
 fingerprint() { [ -n "${SECRETS_KEY:-}" ] && printf '%s' "$SECRETS_KEY" | sha256sum | cut -c1-16 || echo "sem-chave"; }
 is_node() { [ "${NODE_ROLE:-main}" = "node" ]; }
 col_of() { [ "$1" = companies ] && echo '"id"' || echo '"companyId"'; }
@@ -115,6 +116,7 @@ exportar() {
     echo "ids=$ids"
     echo "slugs=$slugs"
     echo "chave=$(fingerprint)"
+    echo "pimenta=$(fingerprint_pin)"
     echo "ultima_migration=${ultima:-desconhecida}"
   } > "$work/pacote/manifesto.txt"
   (cd "$work/pacote" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
@@ -135,7 +137,7 @@ importar() {
   ( cd "$work" && sha256sum -c SHA256SUMS --quiet ) || die "O conteúdo não confere com as somas de verificação (arquivo alterado ou corrompido). Nada foi importado."
   local formato ids slugs chave
   formato="$(sed -n 's/^formato=//p' "$work/manifesto.txt")"; [ "$formato" = "$FORMATO" ] || die "Formato desconhecido: $formato"
-  ids="$(sed -n 's/^ids=//p' "$work/manifesto.txt")"; slugs="$(sed -n 's/^slugs=//p' "$work/manifesto.txt")"; chave="$(sed -n 's/^chave=//p' "$work/manifesto.txt")"
+  ids="$(sed -n 's/^ids=//p' "$work/manifesto.txt")"; slugs="$(sed -n 's/^slugs=//p' "$work/manifesto.txt")"; chave="$(sed -n 's/^chave=//p' "$work/manifesto.txt")"; pimenta="$(sed -n 's/^pimenta=//p' "$work/manifesto.txt")"
   local c; for c in $(echo "$ids" | tr ',' ' '); do uuid_ok "$c" || die "Id inválido no pacote: $c"; done
   local arr="ARRAY['$(echo "$ids" | sed "s/,/','/g")']::uuid[]"
 
@@ -167,6 +169,13 @@ importar() {
     echo "[migrar] AVISO: a SECRETS_KEY deste servidor é diferente da de origem. A conta do Mercado Pago NÃO será importada (o token não abriria): reconecte em Ajustes."
   fi
 
+  # PINs da equipe: a impressão do PIN depende da PIN_PEPPER. Com outra pimenta o PIN antigo não abriria mais, então não importa PIN nenhum.
+  local com_pin=1
+  if [ "$pimenta" != "$(fingerprint_pin)" ]; then
+    com_pin=0
+    echo "[migrar] AVISO: a PIN_PEPPER deste servidor é diferente da de origem (ou o pacote é antigo). Os PINs da equipe NÃO serão importados: o dono define de novo em Equipe e PINs. Os aparelhos do balcão também precisam ser pareados de novo."
+  fi
+
   # Tudo numa transação só: ou entra tudo, ou nada.
   local stream="$work/import.sql"
   {
@@ -190,6 +199,7 @@ importar() {
         cat "$f"; echo '\.'
       fi
     done
+    [ "$com_pin" = 1 ] || echo "UPDATE company_users SET \"pinHash\" = NULL, \"pinSetAt\" = NULL, \"pinFailCount\" = 0, \"pinLockedUntil\" = NULL WHERE \"companyId\" = ANY($arr);"
   } > "$stream"
   sql --single-transaction -f - < "$stream" || die "A importação falhou e foi desfeita (nada entrou). Veja a mensagem acima."
 

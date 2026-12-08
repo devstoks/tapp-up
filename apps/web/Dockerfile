@@ -11,6 +11,7 @@ RUN npm run build
 
 FROM nginx:1.27-alpine AS runtime
 COPY infra/nginx/default.conf /etc/nginx/conf.d/default.conf
+COPY infra/nginx/upvo-app.inc /etc/nginx/upvo-app.inc
 COPY --from=build /app/dist /usr/share/nginx/html
-EXPOSE 80
+EXPOSE 80 443
 HEALTHCHECK --interval=30s --timeout=3s --retries=3 CMD wget -q -O /dev/null http://127.0.0.1/healthz || exit 1

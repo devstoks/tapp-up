@@ -19,7 +19,7 @@
  */
 import { Router } from 'express'
 import { z } from 'zod'
-import { requireOwner } from '../lib/companyAuth.js'
+import { requireOwner, requirePasswordLogin } from '../lib/companyAuth.js'
 import { HttpError, parse, uuidParam } from '../lib/errors.js'
 import { FailLimiter } from '../lib/limiter.js'
 import { MercadoPago, MpError, interpretOrder, verifyMpSignature, type MpFetch } from '../lib/mercadopago.js'
@@ -104,7 +104,7 @@ export function tenantPaymentRoutes({ db, cfg, events }: Ctx, deps: Deps = {}) {
     terminalId: z.union([z.string().trim().regex(TERMINAL_RE, 'Código da maquininha inválido.'), z.null()]).optional(),
   })
 
-  r.put('/payments/mercadopago', requireOwner, async (req, res) => {
+  r.put('/payments/mercadopago', requireOwner, requirePasswordLogin, async (req, res) => {
     const companyId = req.tenant!.id
     if (!cfg.secretsKey) throw new HttpError(503, 'O servidor ainda não tem a SECRETS_KEY configurada, então não dá para guardar o token com segurança.', 'SECRETS_KEY_MISSING')
     const body = parse(putSchema, req.body)
@@ -125,7 +125,7 @@ export function tenantPaymentRoutes({ db, cfg, events }: Ctx, deps: Deps = {}) {
     res.json(accountView(req, acc))
   })
 
-  r.delete('/payments/mercadopago', requireOwner, async (req, res) => {
+  r.delete('/payments/mercadopago', requireOwner, requirePasswordLogin, async (req, res) => {
     const companyId = req.tenant!.id
     if (await db.payment.count({ where: { companyId, method: 'MP_POINT', status: 'PENDING' } })) {
       throw new HttpError(409, 'Há cobrança pendente na maquininha. Cancele ou espere terminar antes de desconectar.', 'HAS_PENDING')
@@ -135,7 +135,7 @@ export function tenantPaymentRoutes({ db, cfg, events }: Ctx, deps: Deps = {}) {
   })
 
   /** Testa o token e lista as maquininhas da conta (para o dono escolher qual usar). */
-  r.post('/payments/mercadopago/test', requireOwner, async (req, res) => {
+  r.post('/payments/mercadopago/test', requireOwner, requirePasswordLogin, async (req, res) => {
     const { mp } = await mpFor(req.tenant!.id)
     try {
       const terminals = await mp.listTerminals()

@@ -1,15 +1,16 @@
-import { ArrowLeft, Copy, Download, ExternalLink, KeyRound, Plus, Server as ServerIcon } from 'lucide-react'
+import { ArrowLeft, Copy, Download, ExternalLink, KeyRound, LayoutDashboard, Palette, Plus, Server as ServerIcon } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api, downloadFile, errMsg } from '../lib/api'
 import { brl, dateOnly, dateTime, nextMonth, parseBrl, tenantHost, tenantUrl, timeAgo } from '../lib/format'
+import { LogoMark, presetOf } from '../lib/brandUi'
 import { useLoad } from '../lib/hooks'
 import type { Charge, CompanyDetail as Detail, CompanyStatus, ServerRow } from '../lib/types'
 import ActivityList from './ActivityList'
 import { useAuth } from './auth'
 import { PaymentBadge, StatusBadge } from './badges'
 import { StorageBar } from './StorageBar'
-import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Modal, PageHeader, Select, Spinner, Switch, Textarea, cx, useToast } from './ui'
+import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Modal, Select, Spinner, Switch, Textarea, cx, useToast } from './ui'
 
 type Tab = 'resumo' | 'recursos' | 'cobrancas' | 'atividade'
 type Reload = () => Promise<void>
@@ -54,7 +55,17 @@ function StatusCard({ d, reload }: { d: Detail; reload: Reload }) {
           <div className="mt-1 flex items-center gap-2"><StatusBadge status={c.status} />{d.billing && <PaymentBadge payment={d.billing} />}</div>
           {c.statusReason && c.status !== 'ACTIVE' && <p className="mt-2 text-sm text-muted">Motivo: {c.statusReason}</p>}
         </div>
-        <a href={tenantUrl(c.slug)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-sm font-medium text-brand hover:underline">{tenantHost(c.slug)} <ExternalLink className="size-4" aria-hidden /></a>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link to={`/empresas/${c.id}/identidade`} className="inline-flex items-center gap-1.5 rounded-xl border border-line px-3 py-2 text-sm font-medium text-brand hover:bg-soft">
+            <Palette className="size-4" aria-hidden /> Identidade
+          </Link>
+          <a href={`${tenantUrl(c.slug)}/admin`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-xl border border-line px-3 py-2 text-sm font-medium text-brand hover:bg-soft">
+            <LayoutDashboard className="size-4" aria-hidden /> Abrir painel da empresa
+          </a>
+          <a href={tenantUrl(c.slug)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-xl border border-line px-3 py-2 text-sm font-medium text-brand hover:bg-soft" title={tenantHost(c.slug)}>
+            <ExternalLink className="size-4" aria-hidden /> Abrir cardápio
+          </a>
+        </div>
       </div>
       {can('companies.status') && (
         <div className="mt-4 flex flex-wrap gap-2">{actions.map((a) => <Button key={a.to} variant={a.variant} onClick={() => setTarget(a.to)}>{a.label}</Button>)}</div>
@@ -468,7 +479,7 @@ function ChargesTab({ d, reload }: { d: Detail; reload: Reload }) {
 
 export default function CompanyDetail() {
   const { id } = useParams()
-  const { can } = useAuth()
+  const { can, meta } = useAuth()
   const [tab, setTab] = useState<Tab>('resumo')
   const { data, error, loading, reload } = useLoad(() => api<Detail>(`/platform/companies/${id}`), [id])
   const reloadQuiet: Reload = async () => { await reload() }
@@ -484,7 +495,13 @@ export default function CompanyDetail() {
   return (
     <>
       <Link to="/empresas" className="mb-3 inline-flex items-center gap-1 text-sm text-muted hover:text-brand"><ArrowLeft className="size-4" aria-hidden /> Empresas</Link>
-      <PageHeader title={data.company.name} subtitle={`${data.company.slug} · ${data.company.tablesCount} mesas${data.company.contractMonths ? ` · contrato de ${data.company.contractMonths} meses` : ''}`} />
+      <header className="mb-5 flex items-center gap-4">
+        <LogoMark name={data.company.name} preset={presetOf(meta?.brandPresets, data.company.brandPreset)} src={data.brand.logo ? `${tenantUrl(data.company.slug)}${data.brand.logo.path}` : null} size={60} />
+        <div className="min-w-0">
+          <h1 className="font-display text-3xl font-semibold leading-tight md:text-4xl">{data.company.name}</h1>
+          <p className="mt-1.5 text-base text-muted">{data.company.slug} · {data.company.tablesCount} mesas{data.company.contractMonths ? ` · contrato de ${data.company.contractMonths} meses` : ''}</p>
+        </div>
+      </header>
       <div role="tablist" className="-mx-4 mb-5 flex gap-1 overflow-x-auto border-b border-line px-4 md:mx-0 md:px-0">
         {tabs.filter((t) => t.show).map((t) => (
           <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)} className={cx('shrink-0 border-b-2 px-3 py-2.5 md:px-4 text-sm font-medium transition', tab === t.id ? 'border-brand text-brand-dark' : 'border-transparent text-muted hover:text-ink')}>{t.label}</button>

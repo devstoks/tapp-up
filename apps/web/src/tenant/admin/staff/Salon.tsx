@@ -1,108 +1,177 @@
-import { BellRing, Plus, Users } from 'lucide-react'
-import { useState } from 'react'
+import { BellRing, ChefHat, MousePointerClick, Plus } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { api } from '../../../lib/api'
 import { brl } from '../../../lib/format'
-import { Empty, ErrorBox, PageHeader, Spinner, cx } from '../../../panel/ui'
+import { Button, Empty, ErrorBox, Spinner, cx } from '../../../panel/ui'
+import { STATE, SegTabs, StateDot, uiState, type UiState } from '../kit'
 import Calls from './Calls'
 import { useLiveLoad } from './live'
-import { LivePill, TAB_LABEL, minutesSince, useServerClock, waitLabel } from './parts'
+import { LivePill, minutesSince, useServerClock, waitLabel } from './parts'
+import TabDetail from './TabDetail'
 import { useTabFlow } from './TabFlow'
-import type { SalonTable, TabStatus } from './types'
+import type { SalonTable } from './types'
 
-/** Cor da mesa por estado: Livre (tracejado, sem cor) → Aberta (verde) → Pediu a conta (âmbar) → Em pagamento (cor da marca). */
-const TONE: Record<TabStatus, string> = {
-  OPEN: 'border-ok/60 bg-ok-soft',
-  BILL_REQUESTED: 'border-warn/70 bg-warn-soft',
-  PAYING: 'border-brand/60 bg-brand-soft',
-  PAID: 'border-ok/50 bg-ok-soft',
-  CANCELED: 'border-line bg-card',
+/** Fundo do cartão da mesa por estado. Livre é tracejado e sem fundo; Aberta é branca; as que esperam alguém ganham um tom do estado. */
+const SURFACE: Record<UiState, string> = {
+  free: 'border-[1.5px] border-dashed border-dot-free',
+  open: 'bg-card shadow-[var(--adm-shadow)]',
+  bill: 'bg-warn-soft/60 shadow-[var(--adm-shadow)]',
+  paying: 'bg-info-soft/60 shadow-[var(--adm-shadow)]',
+  alert: 'bg-bad-soft shadow-[var(--adm-shadow)]',
 }
-const INK: Record<TabStatus, string> = { OPEN: 'text-ok', BILL_REQUESTED: 'text-warn', PAYING: 'text-brand-dark', PAID: 'text-ok', CANCELED: 'text-muted' }
-const DOT: Record<TabStatus, string> = { OPEN: 'bg-ok', BILL_REQUESTED: 'bg-warn', PAYING: 'bg-brand', PAID: 'bg-ok', CANCELED: 'bg-line' }
+
+/** "7" → "07": o número fica do mesmo tamanho em todos os cartões. Nomes como "Varanda" ficam como estão. */
+const pad = (n: string) => (/^\d$/.test(n) ? `0${n}` : n)
+
+/** Telas largas (tablet deitado, computador) mostram a comanda num painel ao lado; as estreitas abrem a janela da comanda. */
+function useWide() {
+  const q = '(min-width: 1024px)'
+  const [wide, setWide] = useState(() => window.matchMedia(q).matches)
+  useEffect(() => {
+    const m = window.matchMedia(q)
+    const on = () => setWide(m.matches)
+    m.addEventListener('change', on)
+    return () => m.removeEventListener('change', on)
+  }, [])
+  return wide
+}
+
+/** Painel de uma mesa sem comanda: explica que ela abre sozinha e deixa abrir à mão. */
+function FreePanel({ number, onOpen }: { number: string; onOpen: () => void }) {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center px-7 text-center">
+      <p className="grid size-24 place-items-center rounded-[24px] border-[1.5px] border-dashed border-dot-free text-[40px] font-bold leading-none text-muted">{pad(number)}</p>
+      <h2 className="mt-5 text-[22px] font-bold">Mesa {number} está livre</h2>
+      <p className="mt-2 text-[15px] leading-relaxed text-muted">Ela abre sozinha quando alguém lê o QR e dá o nome. Se o cliente estiver sem celular, abra a comanda por aqui.</p>
+      <Button variant="primary" className="mt-6 min-h-[54px] w-full text-base" onClick={onOpen}><Plus className="size-5" aria-hidden /> Abrir comanda</Button>
+    </div>
+  )
+}
 
 /**
- * Salão (recurso "staff_panel"): todas as mesas de uma vez e como está cada uma. Mesa livre abre uma comanda; mesa ocupada abre a conta.
- * Quem chamou o garçom (recurso "waiter_bell") sobe para o topo e a mesa pulsa até alguém tocar em "Já atendi".
+ * Salão (recurso "staff_panel"): todas as mesas de uma vez e como está cada uma, ao vivo.
+ * Em tela larga, tocar numa mesa mostra a comanda no painel à direita (sem janela por cima). Quem chamou o garçom
+ * (recurso "waiter_bell") sobe para o topo e a mesa pulsa até alguém tocar em "Já atendi".
  */
 export default function Salon() {
   const [only, setOnly] = useState<'all' | 'busy' | 'calling'>('all')
+  const [sel, setSel] = useState<string | null>(null)
+  const wide = useWide()
   const { data, error, loading, reload } = useLiveLoad(
     () => api<{ tables: SalonTable[]; now: number }>('/tenant/admin/salon'),
     [],
     (e) => e.type.startsWith('tab.') || e.type.startsWith('order.') || e.type.startsWith('payment.') || e.type.startsWith('call.'),
   )
-  const flow = useTabFlow(() => void reload())
+  // Em tela larga a comanda aparece no painel: depois de "Abrir comanda" só precisa atualizar a lista, a mesa selecionada já passa a mostrá-la.
+  const flow = useTabFlow(() => void reload(), { onOpened: wide ? () => {} : undefined })
   const clock = useServerClock(data?.now, 15_000)
   const now = clock()
   const all = data?.tables ?? []
   const calls = all.filter((t) => t.call).map((t) => ({ id: t.call!.id, tableNumber: t.number, since: t.call!.since })).sort((a, b) => a.since.localeCompare(b.since))
   const shown = all.filter((t) => (only === 'busy' ? !!t.tab : only === 'calling' ? !!t.call : true))
   const busyCount = all.filter((t) => t.tab).length
-  const count = (st: TabStatus) => all.filter((t) => t.tab?.status === st).length
-  const legend = [
-    { key: 'FREE', label: 'Livre', n: all.length - busyCount, dot: 'border border-dashed border-muted', ink: 'text-muted' },
-    { key: 'OPEN', label: 'Aberta', n: count('OPEN'), dot: DOT.OPEN, ink: INK.OPEN },
-    { key: 'BILL_REQUESTED', label: 'Pediu a conta', n: count('BILL_REQUESTED'), dot: DOT.BILL_REQUESTED, ink: INK.BILL_REQUESTED },
-    { key: 'PAYING', label: 'Em pagamento', n: count('PAYING'), dot: DOT.PAYING, ink: INK.PAYING },
-  ]
+  const count = (st: UiState) => all.filter((t) => uiState(t.tab?.status) === st && (st !== 'free' || !t.tab)).length
+  const legend: UiState[] = ['free', 'open', 'bill', 'paying']
+  const selected = all.find((t) => t.id === sel) ?? null
+
+  // Vindo da "Visão do dia" (?mesa=7): abre a comanda dessa mesa uma vez e limpa o endereço, para um recarregar não reabrir.
+  const [params, setParams] = useSearchParams()
+  const wanted = params.get('mesa')
+  useEffect(() => {
+    if (!wanted || !data) return
+    const t = data.tables.find((x) => x.number === wanted)
+    setParams({}, { replace: true })
+    if (!t) return
+    if (wide) setSel(t.id)
+    else if (t.tab) flow.openTab(t.tab.id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wanted, data])
+
+  const tap = (t: SalonTable) => {
+    if (wide) setSel(sel === t.id ? null : t.id)
+    else if (t.tab) flow.openTab(t.tab.id)
+    else flow.openNewTab(t.id)
+  }
 
   return (
-    <>
-      <PageHeader
-        title="Salão"
-        subtitle={all.length ? `${busyCount} de ${all.length} mesas com comanda aberta.` : 'Todas as mesas da casa, ao vivo.'}
-        actions={<LivePill />}
-      />
-      <Calls calls={calls} serverNow={data?.now} onResolved={() => void reload()} />
-      {all.length > 0 && (
-        <ul className="mb-3 flex flex-wrap gap-x-4 gap-y-1.5 text-sm" aria-label="Legenda das cores">
-          {legend.map((l) => (
-            <li key={l.key} className={cx('inline-flex items-center gap-1.5 font-medium', l.ink)}>
-              <span className={cx('size-2.5 rounded-full', l.dot)} aria-hidden />
-              {l.label} <span className="tabular-nums text-muted">{l.n}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-      <div className="mb-4 flex gap-2" role="tablist" aria-label="Filtrar mesas">
-        {([['all', 'Todas'], ['busy', 'Ocupadas'], ['calling', 'Chamando']] as const).map(([v, l]) => (
-          <button key={v} role="tab" aria-selected={only === v} onClick={() => setOnly(v)} className={cx('rounded-full border px-3.5 py-1.5 text-sm font-medium', only === v ? 'border-brand bg-brand-soft text-brand-dark' : 'border-line text-muted')}>{l}</button>
-        ))}
+    <div className={cx(wide && 'grid grid-cols-[minmax(0,1fr)_330px] items-start gap-5')}>
+      <div className="min-w-0">
+        <header className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+          <h1 className="text-3xl font-bold leading-tight md:text-4xl">Salão</h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="md:hidden"><LivePill /></span>
+            {all.length > 0 && (
+              <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-3xl bg-card px-5 py-2.5 text-sm font-semibold shadow-[var(--adm-shadow)] md:w-max md:flex-nowrap md:whitespace-nowrap md:rounded-full" aria-label="Legenda das cores">
+                {legend.map((k) => (
+                  <li key={k} className="inline-flex items-center gap-2"><StateDot state={k} />{STATE[k].label} <b className="tabular-nums">{count(k)}</b></li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </header>
+        <Calls calls={calls} serverNow={data?.now} onResolved={() => void reload()} />
+        {all.length > 0 && (
+          <SegTabs
+            label="Filtrar mesas" className="mb-4" value={only} onChange={setOnly}
+            options={[['all', 'Todas'], ['busy', 'Ocupadas', busyCount], ['calling', 'Chamando', calls.length]] as const}
+          />
+        )}
+        {loading && !data ? <Spinner /> : error && !data ? <ErrorBox message={error} onRetry={() => void reload()} /> : all.length === 0 ? (
+          <Empty><p>Ainda não há mesas. Cadastre as mesas em “Mesas e QR”.</p></Empty>
+        ) : (
+          <>
+            {shown.length === 0 ? <Empty><p>Nenhuma mesa neste filtro.</p></Empty> : (
+              <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+                {shown.map((t) => {
+                  const st = uiState(t.tab?.status)
+                  const on = wide && sel === t.id
+                  return (
+                    <li key={t.id}>
+                      <button
+                        onClick={() => tap(t)} aria-pressed={wide ? on : undefined}
+                        className={cx('relative flex min-h-[150px] w-full flex-col justify-between rounded-[20px] p-3.5 text-left transition hover:brightness-[0.98]', SURFACE[st], on && 'ring-2 ring-ink')}
+                        aria-label={t.tab ? `Mesa ${t.number}, ${STATE[st].label}${t.tab.partySize ? `, ${t.tab.partySize} ${t.tab.partySize === 1 ? 'pessoa' : 'pessoas'}` : ''}, ${t.tab.orders === 0 ? 'sem pedidos' : brl(t.tab.totalCents)}${t.tab.pendingOrders > 0 ? `, ${t.tab.pendingOrders} na cozinha` : ''}${t.call ? ', chamando o garçom' : ''}` : `Mesa ${t.number}, livre${wide ? '' : '. Abrir comanda'}`}
+                      >
+                        <span className="flex items-start justify-between gap-1">
+                          <span className={cx('text-[28px] font-bold leading-none tabular-nums', t.tab ? 'text-ink' : 'text-muted')}>{pad(t.number)}</span>
+                          {t.call ? (
+                            <span className="inline-flex animate-pulse items-center gap-1 rounded-full bg-dot-warn px-2 py-0.5 text-xs font-bold text-ink motion-reduce:animate-none"><BellRing className="size-3.5" aria-hidden /> {waitLabel(minutesSince(t.call.since, now))}</span>
+                          ) : t.tab ? (
+                            <span className="flex items-center gap-1.5">
+                              {t.tab.pendingOrders > 0 && <span className="inline-flex items-center gap-0.5 text-xs font-bold text-muted" title="Pedidos na cozinha"><ChefHat className="size-3.5" aria-hidden />{t.tab.pendingOrders}</span>}
+                              <StateDot state={st} className="size-3" />
+                            </span>
+                          ) : null}
+                        </span>
+                        <span className="block">
+                          <span className={cx('block text-[13px] font-semibold', STATE[st].ink)}>{STATE[st].label}</span>
+                          {t.tab && <span className="block text-[17px] font-bold tabular-nums">{t.tab.orders === 0 ? 'Sem pedidos' : brl(t.tab.totalCents)}</span>}
+                        </span>
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </>
+        )}
+        {flow.element}
       </div>
-      {loading && !data ? <Spinner /> : error && !data ? <ErrorBox message={error} onRetry={() => void reload()} /> : all.length === 0 ? (
-        <Empty><p>Ainda não há mesas. Cadastre as mesas em “Mesas”.</p></Empty>
-      ) : shown.length === 0 ? <Empty><p>Nenhuma mesa neste filtro.</p></Empty> : (
-        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-          {shown.map((t) => (
-            <li key={t.id}>
-              <button
-                onClick={() => (t.tab ? flow.openTab(t.tab.id) : flow.openNewTab(t.id))}
-                className={cx('relative flex min-h-28 w-full flex-col justify-between rounded-2xl border p-3 text-left transition hover:brightness-95', t.tab ? TONE[t.tab.status] : 'border-dashed border-line bg-transparent text-muted')}
-                aria-label={t.tab ? `Mesa ${t.number}, ${TAB_LABEL[t.tab.status]}${t.tab.partySize ? `, ${t.tab.partySize} ${t.tab.partySize === 1 ? 'pessoa' : 'pessoas'}` : ''}, ${brl(t.tab.totalCents)}${t.call ? ', chamando o garçom' : ''}` : `Mesa ${t.number}, livre. Abrir comanda`}
-              >
-                <span className="flex items-start justify-between gap-1">
-                  <span className="font-display text-xl font-semibold text-ink">{t.number}</span>
-                  {t.call && <span className="inline-flex animate-pulse items-center gap-1 rounded-full bg-warn px-2 py-0.5 text-[11px] font-semibold text-white motion-reduce:animate-none"><BellRing className="size-3" aria-hidden /> {waitLabel(minutesSince(t.call.since, now))}</span>}
-                </span>
-                {t.tab ? (
-                  <span>
-                    <span className={cx('flex items-center gap-1.5 text-xs font-semibold', INK[t.tab.status])}>
-                      <span className={cx('size-2 rounded-full', DOT[t.tab.status])} aria-hidden />
-                      {TAB_LABEL[t.tab.status]}
-                      {t.tab.partySize ? <span className="ml-auto inline-flex items-center gap-1 font-medium text-muted"><Users className="size-3" aria-hidden /> {t.tab.partySize}</span> : null}
-                    </span>
-                    <span className="block text-xs text-muted">
-                      {t.tab.orders === 0 ? `Sem pedidos · há ${waitLabel(minutesSince(t.tab.openedAt, now))}` : t.tab.pendingOrders > 0 ? `${t.tab.pendingOrders} na cozinha` : `há ${waitLabel(minutesSince(t.tab.openedAt, now))}`}
-                    </span>
-                    <span className="block font-semibold tabular-nums text-ink">{brl(t.tab.totalCents)}</span>
-                  </span>
-                ) : <span className="flex items-center gap-1 text-sm"><Plus className="size-4" aria-hidden /> Livre</span>}
-              </button>
-            </li>
-          ))}
-        </ul>
+      {wide && all.length > 0 && (
+        <aside aria-label="Comanda da mesa" className="sticky top-8 flex h-[calc(100dvh-4rem)] min-h-[28rem] flex-col overflow-hidden rounded-3xl bg-card shadow-[var(--adm-shadow)]">
+          {!selected ? (
+            <div className="flex flex-1 flex-col items-center justify-center px-8 text-center text-muted">
+              <MousePointerClick className="mb-3 size-8" strokeWidth={1.7} aria-hidden />
+              <p className="text-[15px]">Toque numa mesa para ver a comanda dela aqui.</p>
+            </div>
+          ) : selected.tab ? (
+            <TabDetail key={selected.tab.id} id={selected.tab.id} mode="panel" onClose={() => setSel(null)} onChanged={() => void reload()} />
+          ) : (
+            <FreePanel number={selected.number} onOpen={() => flow.openNewTab(selected.id)} />
+          )}
+        </aside>
       )}
-      {flow.element}
-    </>
+    </div>
   )
 }

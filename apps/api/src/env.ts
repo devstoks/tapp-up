@@ -2,6 +2,7 @@
  * Lê e confere as variáveis de ambiente ANTES de o servidor subir.
  * Só mostra os NOMES das variáveis com problema, nunca os valores (segredos não vão para o terminal).
  */
+import { createHmac } from 'node:crypto'
 import { resolve } from 'node:path'
 import { parseSecretsKey } from './lib/secrets.js'
 
@@ -32,6 +33,14 @@ export type Config = {
   uploadDir: string
   /** Chave (32 bytes) que criptografa segredos de terceiros guardados no banco (token do Mercado Pago). Sem ela, conectar o Mercado Pago fica indisponível. */
   secretsKey?: Buffer | null
+  /**
+   * "Pimenta" do PIN da equipe: o PIN (só 4 números = 10 mil combinações) é misturado a ela (HMAC-SHA256) antes do bcrypt. Sem ela, quem
+   * vazasse o banco quebraria todos os PINs em segundos. Produção: obrigatória (32+ caracteres). Fora dela, se faltar, deriva do JWT_SECRET.
+   * Trocar a pimenta invalida todos os PINs (cada pessoa precisa de um PIN novo); em migração entre servidores, use a MESMA nos dois.
+   */
+  pinPepper: string
+  /** Duração da sessão aberta por PIN (um turno). Mais longa que a de senha de propósito: o bloqueio por inatividade é da tela. */
+  pinSessionHours: number
 }
 
 const WEAK = new Set(['secret', 'changeme', 'change-me', 'senha', 'password', '123456', 'jwt_secret', 'your-secret', 'segredo'])
@@ -46,6 +55,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   else if (isProd) {
     const s = env.JWT_SECRET!.trim()
     if (s.length < 32 || WEAK.has(s.toLowerCase())) errors.push('JWT_SECRET fraco: use pelo menos 32 caracteres aleatórios')
+  }
+  if (isProd) {
+    if (!has('PIN_PEPPER')) errors.push('PIN_PEPPER não está definido (segredo que protege os PINs da equipe; gere com: openssl rand -hex 32)')
+    else if (env.PIN_PEPPER!.trim().length < 32 || WEAK.has(env.PIN_PEPPER!.trim().toLowerCase())) errors.push('PIN_PEPPER fraco: use pelo menos 32 caracteres aleatórios')
   }
   if (isProd && !has('BASE_DOMAIN')) errors.push('BASE_DOMAIN não está definido (ex.: tapp.com.br)')
   if (isProd && env.BASE_DOMAIN === 'localhost') errors.push('BASE_DOMAIN não pode ser "localhost" em produção')
@@ -97,5 +110,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     nodeToken: role === 'node' ? env.NODE_TOKEN!.trim() : null,
     uploadDir: resolve(has('UPLOAD_DIR') ? env.UPLOAD_DIR!.trim() : './uploads'),
     secretsKey,
+    pinPepper: has('PIN_PEPPER') ? env.PIN_PEPPER!.trim() : createHmac('sha256', env.JWT_SECRET!.trim()).update('upvo:pin-pepper:v1').digest('hex'),
+    pinSessionHours: Number(env.PIN_SESSION_HOURS ?? 12),
   }
 }

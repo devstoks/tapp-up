@@ -1,11 +1,15 @@
 import { Check, Copy, ImagePlus, Loader2, Plug, Trash2, Unplug } from 'lucide-react'
-import { useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, apiUpload, errMsg } from '../../../lib/api'
+import { Swatch } from '../../../lib/brandUi'
 import { bytesLabel, dateTime } from '../../../lib/format'
 import { useLoad } from '../../../lib/hooks'
 import { prepareImage } from '../../../lib/image'
 import { Badge, Button, Card, ErrorBox, Field, Input, Modal, PageHeader, Spinner, Switch, cx, useToast } from '../../../panel/ui'
-import type { Brand, MpAccount, MpTerminal, Settings } from './types'
+import type { BrandPreset } from '../../../lib/types'
+import { useCompanyBrand } from '../brandTheme'
+import { useFirstRun } from '../setup/FirstRun'
+import type { Brand, Identity, MpAccount, MpTerminal, Settings } from './types'
 
 /** 1000 → "10"; 1050 → "10,5". */
 const bpsToPercent = (bps: number) => String(bps / 100).replace('.', ',')
@@ -90,6 +94,9 @@ function BrandCard() {
   const logoInput = useRef<HTMLInputElement>(null)
   const bannerInput = useRef<HTMLInputElement>(null)
   const b = brand.data?.brand
+  const { setLogoUrl } = useCompanyBrand()
+  // O logo do menu lateral acompanha o que foi enviado aqui, sem recarregar a página.
+  useEffect(() => { if (b) setLogoUrl(b.logo?.url ?? null) }, [b, setLogoUrl])
 
   async function upload(kind: 'logo' | 'banner', files: FileList | null) {
     const file = files?.[0]
@@ -295,16 +302,83 @@ function MercadoPagoCard() {
   )
 }
 
+/** Cor da loja: 12 opções prontas. Vale já no painel; a UPVO define a inicial e a empresa pode trocar quando quiser. */
+function ColorCard({ identity, onChanged }: { identity: Identity; onChanged: () => void }) {
+  const toast = useToast()
+  const { setColors } = useCompanyBrand()
+  const [busy, setBusy] = useState<string | null>(null)
+  const current = identity.presetId
+  const byId = (id: string) => identity.presets.find((p) => p.id === id)
+
+  async function choose(id: string | null) {
+    setBusy(id ?? 'upvo')
+    try {
+      const r = await api<{ identity: Identity }>('/tenant/admin/settings', { method: 'PUT', body: { brandPreset: id } })
+      const p = byId(r.identity.presetId)
+      if (p) setColors({ presetId: p.id, main: p.main, deep: p.deep, soft: p.soft })
+      toast(id ? `Cor ${p?.label ?? ''} aplicada.` : 'Voltou para a cor sugerida.')
+      onChanged()
+    } catch (e) {
+      toast(errMsg(e), 'bad')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <Card>
+      <h2 className="font-display text-xl font-semibold">Cor da loja</h2>
+      <p className="mb-4 mt-1 text-sm text-muted">A cor muda os botões, os ícones e os números de destaque deste painel. Escolha a que combina com a sua marca.</p>
+      <div role="radiogroup" aria-label="Cor da loja" className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+        {identity.presets.map((p: BrandPreset) => {
+          const on = p.id === current
+          return (
+            <button
+              key={p.id} type="button" role="radio" aria-checked={on} disabled={!!busy} onClick={() => !on && void choose(p.id)}
+              className={cx('flex min-h-12 items-center gap-2.5 rounded-2xl border-2 bg-card px-3 text-left text-[15px] font-semibold transition disabled:opacity-60', on ? 'border-accent-ink bg-accent-soft' : 'border-transparent shadow-[var(--adm-shadow)] hover:bg-soft')}
+            >
+              <Swatch preset={p} size={26} /> <span className="min-w-0 flex-1 truncate">{p.label}</span> {on && <Check className="size-4 shrink-0 text-accent-ink" aria-hidden />}
+            </button>
+          )
+        })}
+      </div>
+      {identity.companyPresetId && (
+        <p className="mt-3 text-sm text-muted">
+          A cor sugerida pela UPVO é {byId(identity.upvoPresetId)?.label ?? 'outra'}.{' '}
+          <button type="button" disabled={!!busy} onClick={() => void choose(null)} className="font-semibold text-accent-ink underline underline-offset-2">Voltar para ela</button>
+        </p>
+      )}
+    </Card>
+  )
+}
+
+/** Rever o assistente e o passeio (quem pulou ou quer mostrar para alguém novo). */
+function FirstStepsCard() {
+  const { open } = useFirstRun()
+  return (
+    <Card>
+      <h2 className="font-display text-xl font-semibold">Primeiros passos</h2>
+      <p className="mb-4 mt-1 text-sm text-muted">Refaça a configuração guiada da casa ou veja de novo o passeio que explica o dia a dia (com pedidos simulados). Nada do passeio é de verdade.</p>
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={() => open('setup')}>Refazer a configuração guiada</Button>
+        <Button onClick={() => open('tour')}>Rever o passeio</Button>
+      </div>
+    </Card>
+  )
+}
+
 export default function SettingsPage() {
-  const s = useLoad(() => api<{ settings: Settings; wifiAvailable: boolean; reviewsAvailable: boolean }>('/tenant/admin/settings'), [])
+  const s = useLoad(() => api<{ settings: Settings; wifiAvailable: boolean; reviewsAvailable: boolean; identity: Identity }>('/tenant/admin/settings'), [])
   return (
     <>
       <PageHeader title="Ajustes" subtitle="Como a casa cobra e atende. Só o dono mexe aqui." />
       {s.loading && !s.data ? <Spinner /> : s.error && !s.data ? <ErrorBox message={s.error} onRetry={() => void s.reload()} /> : s.data && (
         <div className="space-y-5">
           <HouseSettings key={JSON.stringify(s.data.settings)} initial={s.data.settings} wifiAvailable={s.data.wifiAvailable} reviewsAvailable={s.data.reviewsAvailable} onSaved={() => void s.reload()} />
+          <ColorCard identity={s.data.identity} onChanged={() => void s.reload()} />
           <BrandCard />
           <MercadoPagoCard />
+          <FirstStepsCard />
         </div>
       )}
     </>

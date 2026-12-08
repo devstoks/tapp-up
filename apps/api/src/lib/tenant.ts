@@ -12,6 +12,7 @@ import { z } from 'zod'
 import type { Db } from '../db.js'
 import type { Config } from '../env.js'
 import { resolveHost } from '../shared/catalog.js'
+import { DEFAULT_PRESET_ID } from '../shared/identity.js'
 import { HttpError } from './errors.js'
 
 export type TenantContext = {
@@ -22,6 +23,10 @@ export type TenantContext = {
   storageQuotaMb: number
   /** Chaves dos recursos ligados. */
   features: string[]
+  /** Tipo de negócio (shared/identity.ts); nulo = ainda não definido. */
+  niche: string | null
+  /** Cor da marca definida pela UPVO (id de preset). A empresa pode escolher outra no painel dela. */
+  brandPreset: string
 }
 
 declare global {
@@ -46,7 +51,7 @@ export function localTenantLoader(db: Db): TenantLoader {
       include: { features: { where: { enabled: true }, select: { featureKey: true } }, server: { select: { isPrimary: true } } },
     })
     if (!c || !c.server.isPrimary) return null
-    return { id: c.id, slug: c.slug, name: c.name, status: c.status, storageQuotaMb: c.storageQuotaMb, features: c.features.map((f) => f.featureKey) }
+    return { id: c.id, slug: c.slug, name: c.name, status: c.status, storageQuotaMb: c.storageQuotaMb, features: c.features.map((f) => f.featureKey), niche: c.niche ?? null, brandPreset: c.brandPreset ?? DEFAULT_PRESET_ID }
   }
 }
 
@@ -54,6 +59,9 @@ const remoteSchema = z.object({
   id: z.string(), slug: z.string(), name: z.string(),
   status: z.enum(['ONBOARDING', 'ACTIVE', 'SUSPENDED', 'CANCELED']),
   storageQuotaMb: z.number(), features: z.array(z.string()),
+  // Servidor central mais antigo não manda estes dois: valem os padrões (nada quebra durante uma atualização em etapas).
+  niche: z.string().nullable().optional().transform((v) => v ?? null),
+  brandPreset: z.string().optional().transform((v) => v ?? DEFAULT_PRESET_ID),
 })
 
 /**

@@ -8,6 +8,7 @@ import { HttpError, errorHandler } from './lib/errors.js'
 import { requireCompanyUser } from './lib/companyAuth.js'
 import { localControl, remoteControl, type Control } from './lib/control.js'
 import { EventHub } from './lib/events.js'
+import { publicIdentity } from './lib/identity.js'
 import { LoginGuard } from './lib/limiter.js'
 import { TenantCache, localTenantLoader, remoteTenantLoader, requireActiveTenant, tenantMiddleware } from './lib/tenant.js'
 import { auditRoutes } from './routes/audit.js'
@@ -19,8 +20,10 @@ import { serverRoutes } from './routes/servers.js'
 import { overviewRoutes } from './routes/overview.js'
 import { teamRoutes } from './routes/team.js'
 import { tenantAdminRoutes } from './routes/tenantAdmin.js'
+import { tenantDeviceRoutes } from './routes/tenantDevices.js'
 import { tenantAuthRoutes } from './routes/tenantAuth.js'
 import { tenantMenuRoutes } from './routes/tenantMenu.js'
+import { tenantOnboardingRoutes } from './routes/tenantOnboarding.js'
 import { tenantOrderRoutes } from './routes/tenantOrders.js'
 import { tenantOptionsRoutes } from './routes/tenantOptions.js'
 import { mercadoPagoWebhookRoutes, tenantPaymentRoutes } from './routes/tenantPayments.js'
@@ -33,6 +36,7 @@ import { tenantStockRoutes } from './routes/tenantStock.js'
 import { tenantSettingsRoutes } from './routes/tenantSettings.js'
 import { tenantStaffRoutes } from './routes/tenantStaff.js'
 import { FEATURE_CATALOG, PERMISSIONS, ROLE_PRESETS, resolveHost } from './shared/catalog.js'
+import { BRAND_PRESETS, NICHES, nichePreview } from './shared/identity.js'
 
 export type Ctx = { db: Db; cfg: Config; guard: LoginGuard; tenants: TenantCache; control: Control; events: EventHub }
 
@@ -100,7 +104,8 @@ export function createApp(db: Db, cfg: Config, deps: Deps = {}) {
       const t = await ctx.tenants.get(target.slug)
       if (!t) return res.json({ surface: 'unknown', brand })
       const live = t.status === 'ACTIVE' || t.status === 'ONBOARDING'
-      return res.json({ surface: 'tenant', brand, tenant: { slug: t.slug, name: t.name, status: t.status, features: live ? t.features : [] } })
+      const identity = live ? await publicIdentity(db, t) : null
+      return res.json({ surface: 'tenant', brand, tenant: { slug: t.slug, name: t.name, status: t.status, features: live ? t.features : [], identity } })
     }
     res.json({ surface: 'unknown', brand })
   })
@@ -135,6 +140,8 @@ export function createApp(db: Db, cfg: Config, deps: Deps = {}) {
   admin.use(tenantLoyaltyRoutes(ctx))
   admin.use(tenantPaymentRoutes(ctx, deps))
   admin.use(tenantAdminRoutes(ctx))
+  admin.use(tenantOnboardingRoutes(ctx))
+  admin.use(tenantDeviceRoutes(ctx))
   tenantApi.use('/admin', admin)
   app.use('/api/tenant', tenantApi)
 
@@ -151,7 +158,7 @@ export function createApp(db: Db, cfg: Config, deps: Deps = {}) {
     const secured = Router()
     secured.use(requireUser(db, cfg))
     secured.get('/meta', (_req, res) => {
-      res.json({ brand: cfg.brand, permissions: PERMISSIONS, roles: ROLE_PRESETS, features: FEATURE_CATALOG })
+      res.json({ brand: cfg.brand, permissions: PERMISSIONS, roles: ROLE_PRESETS, features: FEATURE_CATALOG, niches: NICHES.map(nichePreview), brandPresets: BRAND_PRESETS })
     })
     secured.use('/overview', overviewRoutes(ctx))
     secured.use('/companies', companyRoutes(ctx))

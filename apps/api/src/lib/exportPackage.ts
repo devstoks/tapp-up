@@ -51,7 +51,7 @@ export async function buildCompanyExport(tx: Tx, companyId: string, opts: Export
       contactName: c.contactName, contactPhone: c.contactPhone, contactEmail: c.contactEmail,
       tablesCount: c.tablesCount, contractMonths: c.contractMonths,
       basePriceCents: opts.includeBilling ? c.basePriceCents : null, billingDay: opts.includeBilling ? c.billingDay : null,
-      storageQuotaMb: c.storageQuotaMb, notes: c.notes, createdAt: iso(c.createdAt), updatedAt: iso(c.updatedAt),
+      storageQuotaMb: c.storageQuotaMb, notes: c.notes, niche: c.niche, brandPreset: c.brandPreset, createdAt: iso(c.createdAt), updatedAt: iso(c.updatedAt),
     },
     tenantData: tenant
       ? { included: true, server: c.server.slug, note: 'As fotos e a marca da loja (logo e banner; arquivos com kind BRAND_*, sem produto) NÃO estão neste JSON: ficam na pasta de uploads do servidor, em <pasta>/<id da empresa>/. Copie a pasta junto. As senhas das contas também não saem: gere um novo link de acesso do dono.' }
@@ -97,7 +97,7 @@ async function buildTenantData(tx: Tx, companyId: string) {
     tx.tabMemberCard.findMany({ where: { companyId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }),
   ])
   return {
-    companyUsers: users.map((u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, active: u.active, lastLoginAt: iso(u.lastLoginAt), createdAt: iso(u.createdAt) })),
+    companyUsers: users.map((u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, active: u.active, lastLoginAt: iso(u.lastLoginAt), tutorialSeenAt: iso(u.tutorialSeenAt), createdAt: iso(u.createdAt) })),
     categories: categories.map((x) => ({ id: x.id, name: x.name, createdAt: iso(x.createdAt) })),
     products: products.map((p) => ({
       id: p.id, categoryId: p.categoryId, name: p.name, description: p.description, priceCents: p.priceCents, active: p.active,
@@ -105,7 +105,7 @@ async function buildTenantData(tx: Tx, companyId: string) {
     })),
     files: files.map((f) => ({ id: f.id, kind: f.kind, fileName: f.fileName, mime: f.mime, bytes: f.bytes, productId: f.productId, choiceId: f.choiceId, position: f.position, createdAt: iso(f.createdAt) })),
     tables: tables.map((t) => ({ id: t.id, number: t.number, qrCode: t.qrCode, nfcCode: t.nfcCode, createdAt: iso(t.createdAt) })),
-    settings: settings ? { serviceFeeBps: settings.serviceFeeBps, staffOpensTables: settings.staffOpensTables, wifiName: settings.wifiName, wifiPassword: settings.wifiPassword, googleReviewUrl: settings.googleReviewUrl } : null,
+    settings: settings ? { serviceFeeBps: settings.serviceFeeBps, staffOpensTables: settings.staffOpensTables, wifiName: settings.wifiName, wifiPassword: settings.wifiPassword, googleReviewUrl: settings.googleReviewUrl, brandPreset: settings.brandPreset, setupCompletedAt: iso(settings.setupCompletedAt) } : null,
     optionGroups: groups.map((g) => ({
       id: g.id, productId: g.productId, name: g.name, minSelect: g.minSelect, maxSelect: g.maxSelect, position: g.position,
       choices: g.choices.map((c) => ({ id: c.id, name: c.name, priceDeltaCents: c.priceDeltaCents, active: c.active, position: c.position })),

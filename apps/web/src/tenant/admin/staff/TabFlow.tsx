@@ -61,13 +61,13 @@ function OpenTabModal({ preselect, onClose, onOpened }: { preselect?: string; on
  * Cuida das janelas de comanda para quem precisa delas (a lista de Comandas e o Salão): ver uma comanda e abrir uma mesa.
  * Devolve o `element` para a tela renderizar e as duas funções para abrir.
  */
-export function useTabFlow(onChanged: () => void): { element: ReactNode; openTab: (id: string) => void; openNewTab: (tableId?: string) => void } {
+export function useTabFlow(onChanged: () => void, opts?: { /** O Salão em tela larga mostra a comanda no painel ao lado: depois de abrir, só precisa atualizar a lista (sem abrir a janela). */ onOpened?: (tabId: string) => void }): { element: ReactNode; openTab: (id: string) => void; openNewTab: (tableId?: string) => void } {
   const [tabId, setTabId] = useState<string | null>(null)
   const [opening, setOpening] = useState<{ tableId?: string } | null>(null)
   const element = (
     <>
       {tabId && <TabDetail id={tabId} onClose={() => { setTabId(null); onChanged() }} onChanged={onChanged} />}
-      {opening && <OpenTabModal preselect={opening.tableId} onClose={() => setOpening(null)} onOpened={(id) => { setOpening(null); setTabId(id); onChanged() }} />}
+      {opening && <OpenTabModal preselect={opening.tableId} onClose={() => setOpening(null)} onOpened={(id) => { setOpening(null); if (opts?.onOpened) opts.onOpened(id); else setTabId(id); onChanged() }} />}
     </>
   )
   return { element, openTab: setTabId, openNewTab: (tableId) => setOpening({ tableId }) }

@@ -1,66 +1,76 @@
-import { ChefHat, Clock, Undo2, Utensils } from 'lucide-react'
+import { ChefHat, FileText, Undo2, Utensils } from 'lucide-react'
 import { useState } from 'react'
 import { api, errMsg } from '../../../lib/api'
 import { brl } from '../../../lib/format'
-import { Badge, Button, Empty, ErrorBox, PageHeader, Spinner, cx, useToast } from '../../../panel/ui'
+import { Button, Empty, ErrorBox, Spinner, cx, useToast } from '../../../panel/ui'
+import { SegTabs, StateDot, type UiState } from '../kit'
 import { useLiveLoad } from './live'
 import { LivePill, ReasonModal, SoundButton, StatusBadge, choicesLine, minutesSince, useServerClock, waitLabel } from './parts'
 import type { OrderStatus, StaffOrder } from './types'
 
 type Col = 'RECEIVED' | 'PREPARING' | 'READY'
-const COLS: { key: Col; title: string; empty: string }[] = [
-  { key: 'RECEIVED', title: 'Recebido', empty: 'Nenhum pedido novo.' },
-  { key: 'PREPARING', title: 'Preparando', empty: 'Nada no preparo agora.' },
-  { key: 'READY', title: 'Pronto para levar', empty: 'Nada esperando entrega.' },
+/** As três colunas do quadro: Novos (âmbar), Preparando (azul), Pronto (verde), as mesmas cores dos estados no resto do painel. */
+const COLS: { key: Col; title: string; empty: string; dot: UiState; tint: string }[] = [
+  { key: 'RECEIVED', title: 'Novos', empty: 'Nenhum pedido novo.', dot: 'bill', tint: 'bg-[#e9e9ee]' },
+  { key: 'PREPARING', title: 'Preparando', empty: 'Nada no preparo agora.', dot: 'paying', tint: 'bg-info-soft/70' },
+  { key: 'READY', title: 'Pronto', empty: 'Nada esperando entrega.', dot: 'open', tint: 'bg-ok-soft/70' },
 ]
-const NEXT: Record<Col, { to: OrderStatus; label: string }> = {
-  RECEIVED: { to: 'PREPARING', label: 'Começar a preparar' },
-  PREPARING: { to: 'READY', label: 'Marcar como pronto' },
-  READY: { to: 'DELIVERED', label: 'Entregue na mesa' },
+const NEXT: Record<Col, { to: OrderStatus; label: string; cls: string }> = {
+  // Preto para começar, azul para "pronto" (um tom que passa de 4,5:1 com letra branca) e branco com letra verde para entregar.
+  RECEIVED: { to: 'PREPARING', label: 'Começar a preparar', cls: '' },
+  PREPARING: { to: 'READY', label: 'Pronto para servir', cls: '!bg-[#0a6cff] hover:!bg-[#0058d6]' },
+  READY: { to: 'DELIVERED', label: 'Entregue na mesa', cls: '!bg-soft !text-ok hover:!bg-[#e8e8ed]' },
 }
 const PREV: Partial<Record<OrderStatus, OrderStatus>> = { PREPARING: 'RECEIVED', READY: 'PREPARING', DELIVERED: 'READY' }
 
-/** Passou disto, o pedido está demorando: o cartão fica em alerta. */
-const LATE_MIN = 10
+/** Cor do tempo de espera: cinza até 7 min, âmbar a partir de 8, vermelho a partir de 15. */
+const waitTone = (min: number) => (min >= 15 ? 'bg-bad-soft text-bad' : min >= 8 ? 'bg-warn-soft text-warn' : 'bg-soft text-muted')
+
+/** Mesa como no Salão: "7" vira "07". */
+const pad = (n: string) => (/^\d$/.test(n) ? `0${n}` : n)
 
 function OrderCard({ o, now, busy, onMove, onCancel }: { o: StaffOrder; now: number; busy: boolean; onMove: (to: OrderStatus) => void; onCancel: () => void }) {
   const waiting = o.status === 'RECEIVED' || o.status === 'PREPARING'
-  const min = minutesSince(o.createdAt, now)
-  const late = waiting && min >= LATE_MIN
+  // Esperando: tempo desde que o pedido chegou. Pronto: tempo desde que ficou pronto (quanto ele já está esperando o garçom).
+  const min = minutesSince(o.status === 'READY' && o.readyAt ? o.readyAt : o.createdAt, now)
   const next = o.status in NEXT ? NEXT[o.status as Col] : null
   const back = PREV[o.status]
   return (
-    <article className={cx('rounded-2xl border bg-card p-4', late ? 'border-warn/60' : 'border-line')} aria-label={`Pedido ${o.number}, mesa ${o.tableNumber}`}>
+    <article className="ui-card rounded-[20px] bg-card p-4" aria-label={`Pedido ${o.number}, mesa ${o.tableNumber}`}>
       <header className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="font-display text-xl font-semibold leading-tight">Mesa {o.tableNumber}</p>
-          <p className="text-xs text-muted">Pedido {o.number} · {o.deviceLabel}</p>
+          <p className="text-xl font-bold leading-tight">Mesa {pad(o.tableNumber)}</p>
+          <p className="text-sm text-muted">Pedido {o.number} · {o.deviceLabel}</p>
         </div>
-        <span className={cx('inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium', late ? 'bg-warn-soft text-warn' : 'bg-soft text-muted')} title="Tempo desde que o pedido chegou">
-          <Clock className="size-3.5" aria-hidden /> {waitLabel(min)}
+        <span className={cx('shrink-0 rounded-full px-3 py-1 text-sm font-bold tabular-nums', waiting ? waitTone(min) : 'bg-soft text-muted')} title={o.status === 'READY' ? 'Tempo desde que ficou pronto' : 'Tempo desde que o pedido chegou'}>
+          {waitLabel(min)}
         </span>
       </header>
 
-      <ul className="mt-3 space-y-2">
+      <ul className="mt-3.5 space-y-3">
         {o.items.map((i) => (
-          <li key={i.id} className="text-sm">
-            <p className="font-medium"><span className="tabular-nums">{i.quantity}×</span> {i.name}{i.dinerName && <span className="ml-2 rounded-full bg-brand-soft px-2 py-0.5 align-middle text-xs font-semibold text-brand">para {i.dinerName}</span>}</p>
-            {i.choices.length > 0 && <p className="text-muted">{choicesLine(i.choices)}</p>}
-            {i.note && <p className="italic text-muted">“{i.note}”</p>}
+          <li key={i.id} className="flex gap-3">
+            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-soft text-base font-bold tabular-nums" aria-label={`${i.quantity} unidade${i.quantity > 1 ? 's' : ''}`}>{i.quantity}</span>
+            <div className="min-w-0">
+              <p className="text-[16px] font-semibold leading-snug">{i.name}</p>
+              {i.choices.length > 0 && <p className="text-[15px] text-muted">{choicesLine(i.choices)}</p>}
+              {i.dinerName && <p className="text-[15px] text-muted">para {i.dinerName}</p>}
+              {i.note && <p className="text-[15px] italic text-muted">“{i.note}”</p>}
+            </div>
           </li>
         ))}
       </ul>
-      {o.note && <p className="mt-3 rounded-xl bg-warn-soft px-3 py-2 text-sm text-warn"><b>Recado:</b> {o.note}</p>}
+      {o.note && <p className="mt-3.5 flex items-start gap-2 rounded-xl bg-warn-soft px-3 py-2.5 text-[15px] font-semibold text-warn"><FileText className="mt-0.5 size-4 shrink-0" aria-hidden /><span><span className="sr-only">Recado: </span>{o.note}</span></p>}
 
       {next && (
-        <div className="mt-4 flex flex-wrap gap-2">
-          <Button variant="primary" className="min-h-11 flex-1" loading={busy} onClick={() => onMove(next.to)}>{next.label}</Button>
-          {o.status === 'RECEIVED' && <Button className="min-h-11" disabled={busy} onClick={() => onMove('READY')} title="Café simples: já sai pronto">Já está pronto</Button>}
-        </div>
+        <Button variant="primary" className={cx('mt-4 min-h-[54px] w-full text-base font-bold', next.cls)} loading={busy} onClick={() => onMove(next.to)}>{next.label}</Button>
       )}
-      <div className="mt-2 flex items-center justify-between gap-2">
-        {back ? <button disabled={busy} onClick={() => onMove(back)} className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs text-muted hover:bg-soft disabled:opacity-50"><Undo2 className="size-3.5" aria-hidden /> Voltar um passo</button> : <span />}
-        {o.status !== 'DELIVERED' && o.status !== 'CANCELED' && <button disabled={busy} onClick={onCancel} className="rounded-lg px-2 py-1.5 text-xs text-bad hover:bg-bad-soft disabled:opacity-50">Cancelar pedido</button>}
+      <div className="mt-1.5 flex items-center justify-between gap-x-1">
+        <span className="flex flex-wrap items-center">
+          {o.status === 'RECEIVED' && <button disabled={busy} onClick={() => onMove('READY')} title="Café simples: já sai pronto" className="min-h-11 rounded-lg px-2 text-sm font-semibold text-muted hover:bg-soft hover:text-ink disabled:opacity-50">Já está pronto</button>}
+          {back && <button disabled={busy} onClick={() => onMove(back)} title="Voltar o pedido um passo" aria-label="Voltar o pedido um passo" className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm text-muted hover:bg-soft hover:text-ink disabled:opacity-50"><Undo2 className="size-4" aria-hidden /> Voltar</button>}
+        </span>
+        {o.status !== 'DELIVERED' && o.status !== 'CANCELED' && <button disabled={busy} onClick={onCancel} title="Cancelar este pedido" aria-label={`Cancelar o pedido ${o.number}`} className="min-h-11 rounded-lg px-2 text-sm text-bad hover:bg-bad-soft disabled:opacity-50">Cancelar</button>}
       </div>
     </article>
   )
@@ -68,9 +78,9 @@ function OrderCard({ o, now, busy, onMove, onCancel }: { o: StaffOrder; now: num
 
 function RecentRow({ o, busy, onMove }: { o: StaffOrder; busy: boolean; onMove: (to: OrderStatus) => void }) {
   return (
-    <li className="rounded-2xl border border-line bg-card p-4">
+    <li className="ui-card rounded-2xl bg-card p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="font-medium">Mesa {o.tableNumber} <span className="text-sm font-normal text-muted">· pedido {o.number} · {brl(o.totalCents)}</span></p>
+        <p className="font-semibold">Mesa {o.tableNumber} <span className="text-sm font-normal text-muted">· pedido {o.number} · {brl(o.totalCents)}</span></p>
         <StatusBadge status={o.status} />
       </div>
       <p className="mt-1 text-sm text-muted">{o.items.map((i) => `${i.quantity}× ${i.name}`).join(', ')}</p>
@@ -94,6 +104,8 @@ export default function Kitchen() {
   const clock = useServerClock(data?.now)
   const now = clock()
   const orders = data?.orders ?? []
+  // O relógio grande usa a hora do servidor (a do tablet pode estar errada), no fuso de São Paulo.
+  const hhmm = new Date(now).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })
 
   async function move(o: StaffOrder, to: OrderStatus) {
     setBusyId(o.id)
@@ -113,16 +125,17 @@ export default function Kitchen() {
   const byCol = (c: Col) => orders.filter((o) => o.status === c)
   return (
     <>
-      <PageHeader
-        title="Cozinha"
-        subtitle="Os pedidos chegam aqui sozinhos. Toque no botão para avisar a mesa e o salão de cada passo."
-        actions={<><LivePill /><SoundButton /></>}
-      />
-      <div className="mb-4 flex gap-2" role="tablist" aria-label="O que mostrar">
-        {([['active', 'Em andamento'], ['recent', 'Últimas 12 horas']] as const).map(([v, l]) => (
-          <button key={v} role="tab" aria-selected={scope === v} onClick={() => setScope(v)} className={cx('rounded-full border px-3.5 py-1.5 text-sm font-medium', scope === v ? 'border-brand bg-brand-soft text-brand-dark' : 'border-line text-muted')}>{l}</button>
-        ))}
-      </div>
+      <header className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <h1 className="text-3xl font-bold leading-tight md:text-4xl">Cozinha</h1>
+          <LivePill />
+        </div>
+        <div className="flex items-center gap-4">
+          <SoundButton />
+          <p className="text-[32px] font-bold leading-none tabular-nums" aria-label={`Agora são ${hhmm}`}>{hhmm}</p>
+        </div>
+      </header>
+      <SegTabs label="O que mostrar" className="mb-4" value={scope} onChange={setScope} options={[['active', 'Em andamento'], ['recent', 'Últimas 12 horas']] as const} />
 
       {loading && !data ? <Spinner /> : error && !data ? <ErrorBox message={error} onRetry={() => void reload()} /> : (
         <>
@@ -130,21 +143,17 @@ export default function Kitchen() {
           {scope === 'active' ? (
             <>
               {/* Celular: uma coluna por vez, com contador. A partir do tablet: as três lado a lado, como um quadro. */}
-              <div className="mb-3 flex gap-2 md:hidden" role="tablist" aria-label="Etapa">
-                {COLS.map((c) => (
-                  <button key={c.key} role="tab" aria-selected={mobileCol === c.key} onClick={() => setMobileCol(c.key)} className={cx('flex flex-1 flex-col items-center gap-1 rounded-xl border px-1 py-2 text-sm font-medium', mobileCol === c.key ? 'border-brand bg-brand-soft text-brand-dark' : 'border-line text-muted')}>
-                    {c.title.split(' ')[0]} <Badge tone={mobileCol === c.key ? 'brand' : 'neutral'}>{byCol(c.key).length}</Badge>
-                  </button>
-                ))}
+              <div className="mb-3 md:hidden">
+                <SegTabs label="Etapa" className="w-full [&>button]:flex-1 [&>button]:justify-center" value={mobileCol} onChange={setMobileCol} options={COLS.map((c) => [c.key, c.title, byCol(c.key).length] as const)} />
               </div>
               {orders.length === 0 && <Empty><ChefHat className="mx-auto mb-2 size-6" aria-hidden /><p>Cozinha tranquila. Quando uma mesa pedir, o pedido aparece aqui.</p></Empty>}
               {orders.length > 0 && (
-                <div className="grid gap-4 md:grid-cols-3">
+                <div className="grid gap-4 md:min-h-[calc(100dvh-15rem)] md:grid-cols-3">
                   {COLS.map((c) => (
-                    <section key={c.key} className={cx(mobileCol === c.key ? 'block' : 'hidden', 'md:block')} aria-label={c.title}>
-                      <h2 className="mb-2 hidden items-center gap-2 font-display text-lg font-semibold md:flex">{c.title} <Badge tone={c.key === 'RECEIVED' ? 'brand' : 'neutral'}>{byCol(c.key).length}</Badge></h2>
+                    <section key={c.key} className={cx(mobileCol === c.key ? 'block' : 'hidden', 'md:block md:rounded-[28px] md:p-3', c.tint)} aria-label={c.title}>
+                      <h2 className="mb-3 hidden items-center gap-2 px-2 pt-1 text-lg font-bold md:flex"><StateDot state={c.dot} /> {c.title} <span className="ml-auto grid min-w-8 place-items-center rounded-full bg-card px-2 text-sm font-bold leading-8 tabular-nums">{byCol(c.key).length}</span></h2>
                       <div className="space-y-3">
-                        {byCol(c.key).length === 0 ? <p className="rounded-2xl border border-dashed border-line px-3 py-6 text-center text-sm text-muted">{c.empty}</p> : byCol(c.key).map((o) => (
+                        {byCol(c.key).length === 0 ? <p className="rounded-2xl border border-dashed border-edge/40 px-3 py-8 text-center text-[15px] text-muted">{c.empty}</p> : byCol(c.key).map((o) => (
                           <OrderCard key={o.id} o={o} now={now} busy={busyId === o.id} onMove={(to) => void move(o, to)} onCancel={() => setCancel(o)} />
                         ))}
                       </div>

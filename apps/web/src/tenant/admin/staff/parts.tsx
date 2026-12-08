@@ -5,10 +5,11 @@ import { useLive } from './live'
 import type { OrderStatus, PaymentMethod, PaymentStatus, StaffChoice, TabStatus } from './types'
 
 export const ORDER_LABEL: Record<OrderStatus, string> = { RECEIVED: 'Recebido', PREPARING: 'Preparando', READY: 'Pronto', DELIVERED: 'Entregue', CANCELED: 'Cancelado' }
-export const ORDER_TONE: Record<OrderStatus, 'brand' | 'warn' | 'ok' | 'neutral' | 'bad'> = { RECEIVED: 'brand', PREPARING: 'warn', READY: 'ok', DELIVERED: 'neutral', CANCELED: 'bad' }
+/** Mesmas cores do quadro da Cozinha: Novos (âmbar), Preparando (azul), Pronto (verde). */
+export const ORDER_TONE: Record<OrderStatus, 'info' | 'warn' | 'ok' | 'neutral' | 'bad'> = { RECEIVED: 'warn', PREPARING: 'info', READY: 'ok', DELIVERED: 'neutral', CANCELED: 'bad' }
 
 export const TAB_LABEL: Record<TabStatus, string> = { OPEN: 'Aberta', BILL_REQUESTED: 'Pediu a conta', PAYING: 'Em pagamento', PAID: 'Paga', CANCELED: 'Cancelada' }
-export const TAB_TONE: Record<TabStatus, 'brand' | 'warn' | 'ok' | 'neutral' | 'bad'> = { OPEN: 'ok', BILL_REQUESTED: 'warn', PAYING: 'brand', PAID: 'ok', CANCELED: 'bad' }
+export const TAB_TONE: Record<TabStatus, 'info' | 'warn' | 'ok' | 'neutral' | 'bad'> = { OPEN: 'ok', BILL_REQUESTED: 'warn', PAYING: 'info', PAID: 'ok', CANCELED: 'bad' }
 
 export const METHOD_LABEL: Record<PaymentMethod, string> = { CASH: 'Dinheiro', PIX: 'Pix', CARD: 'Cartão (maquininha da casa)', MP_POINT: 'Maquininha Mercado Pago', OTHER: 'Outro', REWARD: 'Prêmio da fidelidade' }
 export const PAYMENT_LABEL: Record<PaymentStatus, string> = { PENDING: 'Aguardando', APPROVED: 'Aprovado', REJECTED: 'Recusado', CANCELED: 'Cancelado', REFUNDED: 'Estornado' }
@@ -48,12 +49,17 @@ export function LivePill() {
   )
 }
 
+/** Liga/desliga o som de pedido novo. Só o ícone (44 px), mas com nome para leitor de tela e dica ao passar o dedo/mouse. */
 export function SoundButton() {
   const { soundOn, toggleSound } = useLive()
+  const label = soundOn ? 'Som de pedido novo ligado. Tocar para desligar' : 'Som de pedido novo desligado. Tocar para ligar'
   return (
-    <Button small onClick={() => void toggleSound()} aria-pressed={soundOn} title={soundOn ? 'Desligar o som de pedido novo' : 'Ligar o som de pedido novo'}>
-      {soundOn ? <Bell className="size-4" aria-hidden /> : <BellOff className="size-4" aria-hidden />} Som {soundOn ? 'ligado' : 'desligado'}
-    </Button>
+    <button
+      type="button" onClick={() => void toggleSound()} aria-pressed={soundOn} aria-label={label} title={label}
+      className={`grid size-12 place-items-center rounded-2xl bg-card shadow-[var(--adm-shadow)] transition hover:bg-white/70 ${soundOn ? 'text-ink' : 'text-muted'}`}
+    >
+      {soundOn ? <Bell className="size-5" aria-hidden /> : <BellOff className="size-5" aria-hidden />}
+    </button>
   )
 }
 

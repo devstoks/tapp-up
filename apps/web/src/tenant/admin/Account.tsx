@@ -1,9 +1,9 @@
-import { Badge, Card, PageHeader } from '../../panel/ui'
+import { Badge, Button, Card, PageHeader } from '../../panel/ui'
 import ChangePassword from '../../panel/ChangePassword'
 import { useCompanyAuth } from './auth'
 
 export default function Account() {
-  const { user, logout, refresh } = useCompanyAuth()
+  const { user, logout, refresh, viaPin } = useCompanyAuth()
   if (!user) return null
   return (
     <>
@@ -18,7 +18,12 @@ export default function Account() {
         </Card>
         <Card>
           <h2 className="mb-4 font-display text-lg font-semibold">Trocar senha</h2>
-          <ChangePassword endpoint="/tenant/auth/password" refresh={refresh} />
+          {viaPin ? (
+            <>
+              <p className="text-[15px] leading-relaxed text-muted">Você entrou com o PIN do balcão. Para trocar a senha, entre com e-mail e senha.</p>
+              <Button variant="primary" className="mt-4" onClick={() => void logout({ toPassword: true })}>Entrar com e-mail e senha</Button>
+            </>
+          ) : <ChangePassword endpoint="/tenant/auth/password" refresh={refresh} />}
         </Card>
       </div>
     </>

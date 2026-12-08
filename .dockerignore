@@ -6,3 +6,4 @@
 apps/api/src/generated
 .git
 backups
+certs/

@@ -35,6 +35,12 @@ COMPOSE="$DOCKER compose"
 say "Configuração (.env)"
 if [ -f .env ]; then
   echo ".env já existe: mantido como está."
+  # Atualização de uma versão anterior ao PIN da equipe: cria a PIN_PEPPER que faltava (sem mexer no resto).
+  if ! grep -qE '^PIN_PEPPER=.{32,}' .env; then
+    sed -i '/^PIN_PEPPER=/d' .env
+    printf 'PIN_PEPPER=%s\n' "$(rand 32)" >> .env
+    echo "PIN_PEPPER criada no .env (protege os PINs da equipe). GUARDE UMA CÓPIA do .env fora desta VPS."
+  fi
 else
   ROLE="${NODE_ROLE:-}"
   if [ -z "$ROLE" ]; then
@@ -70,17 +76,32 @@ else
     echo "UPVO_APP_PASSWORD=$(rand 24)"
     echo "JWT_SECRET=$(rand 32)"
     echo "SECRETS_KEY=$SK"
+    echo "PIN_PEPPER=${PIN_PEPPER:-$(rand 32)}"
     echo "HTTP_PORT=${HTTP_PORT:-80}"
     if [ "$ROLE" = node ]; then echo "NODE_ROLE=node"; echo "CONTROL_URL=$CTRL"; echo "NODE_TOKEN=$TOK"; fi
   } > .env
   chmod 600 .env
-  echo ".env criado com senhas aleatórias. GUARDE UMA CÓPIA FORA DESTA VPS (principalmente a SECRETS_KEY)."
+  echo ".env criado com senhas aleatórias. GUARDE UMA CÓPIA FORA DESTA VPS (principalmente a SECRETS_KEY e a PIN_PEPPER)."
 fi
 
 # ── 3) Pasta das fotos ────────────────────────────────────────────────────────────────────────
 say "Pasta de fotos"
 mkdir -p data/uploads backups
 $SUDO chown -R 1000:1000 data/uploads   # 1000 = usuário "node" do container da API
+
+# ── 3b) Certificado HTTPS de origem ───────────────────────────────────────────────────────────
+# O Nginx escuta na 443 e precisa de certs/origin.pem + certs/origin.key. Se ainda não houver, cria um provisório (autoassinado)
+# só para ele subir. Troque pelo "Certificado de Origem" da Cloudflare (docs/09, passo "HTTPS até a VPS"); nunca apagamos o seu.
+say "Certificado HTTPS"
+mkdir -p certs
+if [ ! -s certs/origin.pem ] || [ ! -s certs/origin.key ]; then
+  command -v openssl >/dev/null 2>&1 || { $SUDO apt-get -qq install -y openssl >/dev/null; }
+  openssl req -x509 -nodes -newkey rsa:2048 -days 3650 -subj "/CN=provisorio" -keyout certs/origin.key -out certs/origin.pem 2>/dev/null
+  echo "Certificado PROVISÓRIO criado em certs/ (só para o Nginx subir). Troque pelo da Cloudflare."
+else
+  echo "Certificado já existe em certs/ (mantido)."
+fi
+chmod 600 certs/origin.key
 
 # ── 4) Subir ──────────────────────────────────────────────────────────────────────────────────
 say "Subindo (a primeira vez demora: constrói as imagens)"
@@ -108,7 +129,7 @@ fi
 DOM="$(grep -E '^BASE_DOMAIN=' .env | cut -d= -f2)"
 say "Pronto. Falta, por sua conta:"
 cat <<EOF
-  1. DNS (Cloudflare): um registro "*.${DOM}" e o "painel.${DOM}" apontando para o IP desta VPS (proxy ligado, SSL "Full").
+  1. DNS (Cloudflare): um registro "*.${DOM}" e o "painel.${DOM}" apontando para o IP desta VPS (proxy ligado, SSL "Full (strict)" + Certificado de Origem em certs/: veja docs/09).
   2. Servidor PRINCIPAL novo: crie a primeira conta do painel (as contas do painel não vão no pacote):
        $COMPOSE exec api node dist/cli/create-user.js --handle SEUAPELIDO --name "Seu Nome" --email voce@exemplo.com --role OWNER
   3. Backup diário com cópia fora da VPS (docs/04-como-rodar.md): agende ./infra/backup/backup.sh no cron e defina BACKUP_RCLONE_REMOTE no .env.

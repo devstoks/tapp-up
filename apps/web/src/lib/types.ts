@@ -8,7 +8,16 @@ export type Meta = {
   permissions: { key: string; label: string }[]
   roles: Record<Role, { label: string; description: string; permissions: string[] }>
   features: { key: string; label: string; description: string; priceCents: number | null; ready: boolean }[]
+  niches: NicheInfo[]
+  brandPresets: BrandPreset[]
 }
+
+/** Cor da marca: `main` é a cor viva, `deep` a escura (para texto sobre fundo claro) e `soft` o fundo suave. */
+export type BrandPreset = { id: string; label: string; main: string; deep: string; soft: string }
+/** Tipo de negócio com o que a prévia precisa: 3 categorias e 2 itens de exemplo. */
+export type NicheInfo = { key: string; label: string; categories: string[]; items: { name: string; priceCents: number }[] }
+
+export type BrandFile = { path: string; bytes: number }
 
 export type PaymentState = { state: 'OK' | 'PENDING' | 'OVERDUE'; pendingCents: number; overdueCents: number; nextDue: string | null }
 
@@ -22,6 +31,7 @@ export type ServerRow = {
 export type CompanyRow = {
   id: string; slug: string; name: string; status: CompanyStatus; tablesCount: number; contractMonths: number | null
   features: string[]; payment: PaymentState | null; createdAt: string; server: ServerRef
+  niche: string | null; brandPreset: string; logoPath: string | null
   storage: { usedBytes: number; quotaBytes: number }
 }
 
@@ -39,8 +49,11 @@ export type CompanyDetail = {
     id: string; slug: string; name: string; status: CompanyStatus; statusReason: string | null; contactName: string | null; contactPhone: string | null
     contactEmail: string | null; tablesCount: number; contractMonths: number | null; basePriceCents: number | null; billingDay: number
     storageQuotaMb: number; notes: string | null; createdAt: string
+    niche: string | null; brandPreset: string
     server: ServerRef & { slug: string; publicHost: string | null }
   }
+  /** Logo e banner. `path` é relativo: abre no endereço da própria empresa. `editable: false` = a empresa mora em outro servidor. */
+  brand: { editable: boolean; logo: BrandFile | null; banner: BrandFile | null }
   features: { key: string; label: string; description: string; ready: boolean; enabled: boolean; listPriceCents: number | null; priceCents: number | null }[]
   billing: (PaymentState & { monthly: { lines: { key: string; label: string; amountCents: number }[]; totalCents: number; unpriced: string[] }; charges: Charge[] }) | null
 }
@@ -53,4 +66,24 @@ export type AuditItem = {
 export type TeamUser = {
   id: string; handle: string; name: string; email: string; role: Role; permissions: string[]; active: boolean
   mustChangePassword: boolean; lastLoginAt: string | null; createdAt: string
+}
+
+/** Visão geral do painel da UPVO (GET /platform/overview). */
+export type OverviewData = {
+  counts: Record<string, number>
+  billing: { pendingCents: number; overdueCents: number; overdueCompanies: { id: string; name: string; slug: string; cents: number; oldestDue: string }[] } | null
+  recent: { id: string; createdAt: string; kind: string; summary: string; actorHandle: string }[] | null
+  today: { orders: number; salesCents: number | null; openTabs: number }
+  ordersByHour: number[]
+  system: {
+    uptimeSec: number
+    cpu: { cores: number; loadPct: number | null }
+    memory: { usedBytes: number; totalBytes: number } | null
+    disk: { usedBytes: number; totalBytes: number } | null
+    db: { ok: boolean; ms: number | null }
+    node: string
+    version: string
+  }
+  servers: { primary: string | null; extra: { id: string; name: string; active: boolean; online: boolean; companies: number }[] }
+  attention: { id: string; tone: 'warn' | 'info' | 'brand' | 'bad'; title: string; text: string; to: string | null }[]
 }

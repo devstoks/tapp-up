@@ -89,6 +89,9 @@ export function tenantPublicRoutes({ db, cfg }: Ctx) {
     const file = String(req.params.file)
     if (!FILE_NAME_RE.test(file)) throw new HttpError(404, 'Não encontrado.', 'NOT_FOUND')
     res.type(MIME_BY_EXT[file.split('.')[1]!]!)
+    // Arquivos públicos (o cliente da mesa vê todos). O painel da UPVO (outro endereço) também precisa exibir o logo, e o helmet
+    // manda "same-origin" por padrão, o que faria o navegador esconder a imagem.
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin')
     res.sendFile(file, { root: companyDir(cfg, req.tenant!.id), dotfiles: 'deny', maxAge: '365d', immutable: true }, (err) => {
       if (err && !res.headersSent) {
         res.removeHeader('Cache-Control')

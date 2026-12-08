@@ -34,13 +34,13 @@ Por isso, **o primeiro `docker compose up` pode pedir um ajuste pequeno**. Se al
    ./instalar.sh
    ```
    Ele instala o Docker se faltar, pergunta se o servidor é **principal** ou **secundário** e o domínio, gera as senhas (`.env` com permissão 600), cria a pasta de fotos com a permissão certa, sobe tudo e espera a API ficar saudável. Pode rodar de novo sem medo: o `.env` nunca é sobrescrito.
-4. **Cópia do `.env` fora da VPS.** Principalmente a `SECRETS_KEY`: sem ela, cada restaurante precisa reconectar o Mercado Pago.
+4. **Cópia do `.env` fora da VPS.** Principalmente a `SECRETS_KEY` (sem ela, cada restaurante precisa reconectar o Mercado Pago) e a `PIN_PEPPER` (sem ela, os PINs da equipe deixam de valer e o dono define de novo).
 5. **DNS (Cloudflare):** registros `painel` e `*` (curinga) apontando para o IP da VPS, com o proxy ligado.
 6. **Primeira conta do painel** (só no servidor principal novo; as contas do painel não vão em pacote de migração):
    ```bash
    docker compose exec api node dist/cli/create-user.js --handle matt --name "Matheus" --email voce@exemplo.com --role OWNER
    ```
-7. **HTTPS até a VPS.** O Nginx escuta só na porta 80, então a Cloudflare só funciona em **"Flexible"** (o trecho Cloudflare → VPS vai **sem criptografia**, e ali passam logins e senhas). Use isso apenas para o primeiro teste. Para o modo "Full (strict)" siga `04-como-rodar.md` → "HTTPS até a VPS". **Isto é decisão sua:** antes do primeiro cliente de verdade, ligue o HTTPS da origem.
+7. **HTTPS até a VPS.** O Nginx já escuta na 443 com o certificado de `certs/` (o instalador cria um provisório). Gere o **Certificado de Origem** na Cloudflare, coloque em `certs/origin.pem` e `certs/origin.key`, reinicie o `web` e use o modo **Full (strict)**. Passo a passo em `04-como-rodar.md` → "HTTPS até a VPS". Sem HTTPS o login não funciona: o cookie de sessão é `Secure`.
 8. **Backup:** agende `./infra/backup/backup.sh` no cron e defina `BACKUP_RCLONE_REMOTE` no `.env` (cópia **fora** da VPS; sem isso, se a VPS for perdida o backup vai junto). **Faça uma restauração de teste** num servidor de teste antes de confiar.
 9. **Conferência final** (5 minutos): entre no painel; crie uma empresa de teste; gere o link do dono; no `/admin` da empresa suba uma foto e crie uma mesa; abra `/m/<código>` num celular; faça um pedido e veja ele chegar **ao vivo** na Cozinha (se o aviso só chegar depois de segundos, o SSE está sendo segurado por algum proxy no caminho: me avise).
 
@@ -59,7 +59,7 @@ Duas ferramentas, para dois casos:
 ```
 Pergunta: **1) uma empresa, 2) várias, 3) todas**, e gera **um arquivo só** (`migracao-AAAAMMDD-HHMMSS.tar.gz`). Sem perguntas: `--empresas cafe,bar` ou `--todas`, e `--saida arquivo.tar.gz`.
 
-Vai no arquivo: cadastro, recursos, cobranças, log, equipe **com a senha (em hash)**, cardápio, fotos e marca, mesas, comandas, pedidos, pagamentos, avaliações, fechamentos de caixa, estoque (insumos, fichas técnicas e o livro de lançamentos) e a conta do Mercado Pago (**só se a `SECRETS_KEY` dos dois servidores for a mesma**; senão o importador avisa e o restaurante reconecta em Ajustes). **A filial vai sempre junto com a empresa** (hoje a filial é parte da empresa).
+Vai no arquivo: cadastro, recursos, cobranças, log, equipe **com a senha (em hash)**, cardápio, fotos e marca, mesas, comandas, pedidos, pagamentos, avaliações, fechamentos de caixa, estoque (insumos, fichas técnicas e o livro de lançamentos) e a conta do Mercado Pago (**só se a `SECRETS_KEY` dos dois servidores for a mesma**; senão o importador avisa e o restaurante reconecta em Ajustes). Os **PINs da equipe** também só atravessam com a **mesma `PIN_PEPPER`** (senão o importador zera os PINs e o dono define de novo); os **aparelhos pareados não migram** (cada tablet é pareado de novo). **A filial vai sempre junto com a empresa** (hoje a filial é parte da empresa).
 
 O arquivo é **confidencial** (contatos e senhas em hash): não envie por canal aberto e apague depois.
 

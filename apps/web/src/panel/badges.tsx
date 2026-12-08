@@ -12,3 +12,16 @@ export function PaymentBadge({ payment }: { payment: PaymentState | null }) {
   if (payment.state === 'PENDING') return <Badge tone="warn">A vencer</Badge>
   return <Badge tone="ok">Em dia</Badge>
 }
+
+/** Situação da empresa com bolinha E palavra (a cor nunca fala sozinha). */
+const CHIP = {
+  ONBOARDING: { dot: '#ff9f0a', cls: 'bg-warn-soft text-warn' },
+  ACTIVE: { dot: '#34c759', cls: 'bg-ok-soft text-ok' },
+  SUSPENDED: { dot: '#ff9f0a', cls: 'bg-warn-soft text-warn' },
+  CANCELED: { dot: '#e5484d', cls: 'bg-bad-soft text-bad' },
+} as const
+export const StatusChip = ({ status }: { status: CompanyStatus }) => (
+  <span className={`inline-flex min-h-8 items-center gap-2 whitespace-nowrap rounded-full px-3 text-sm font-semibold ${CHIP[status].cls}`}>
+    <span aria-hidden className="size-2 rounded-full" style={{ background: CHIP[status].dot }} />{STATUS_LABEL[status]}
+  </span>
+)

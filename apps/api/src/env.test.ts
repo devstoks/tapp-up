@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { loadConfig } from './env.js'
 
-const base = { DATABASE_URL: 'postgresql://x:y@localhost/z', JWT_SECRET: 'a'.repeat(40), BASE_DOMAIN: 'exemplo.com.br', NODE_ENV: 'production' }
+const base = { DATABASE_URL: 'postgresql://x:y@localhost/z', JWT_SECRET: 'a'.repeat(40), BASE_DOMAIN: 'exemplo.com.br', NODE_ENV: 'production', PIN_PEPPER: 'p'.repeat(40) }
 
 describe('configuração do servidor (env)', () => {
   it('padrão é o servidor principal, sem chave nem endereço central', () => {

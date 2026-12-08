@@ -21,7 +21,7 @@ $P -d upvo_mig_a <<SQL
 INSERT INTO companies (id,slug,name,"serverId","updatedAt") SELECT '$CID','demo','Demo',id,now() FROM servers WHERE "isPrimary";
 INSERT INTO company_features ("companyId","featureKey",enabled,"updatedAt") VALUES ('$CID','wifi',true,now());
 INSERT INTO company_settings (id,"companyId","updatedAt") VALUES (gen_random_uuid(),'$CID',now());
-INSERT INTO company_users (id,"companyId",email,name,"passwordHash",role,"updatedAt") VALUES (gen_random_uuid(),'$CID','dono@demo.com','Dono','hash-de-teste-123','OWNER',now());
+INSERT INTO company_users (id,"companyId",email,name,"passwordHash",role,"updatedAt","pinHash","pinSetAt","pinFailCount") VALUES (gen_random_uuid(),'$CID','dono@demo.com','Dono','hash-de-teste-123','OWNER',now(),'hash-de-pin-de-teste',now(),3);
 INSERT INTO categories (id,"companyId",name) VALUES ('22222222-2222-4222-8222-222222222222','$CID','Cafés');
 INSERT INTO products (id,"companyId","categoryId",name,"priceCents","updatedAt") VALUES ('33333333-3333-4333-8333-333333333333','$CID','22222222-2222-4222-8222-222222222222','Espresso, "duplo"',900,now());
 INSERT INTO cafe_tables (id,"companyId",number,"qrCode","nfcCode") VALUES ('44444444-4444-4444-8444-444444444444','$CID','1','qr-1','nfc-1');
@@ -44,6 +44,7 @@ INSERT INTO tab_member_cards (id,"companyId","tabId","memberKey","memberName","c
 INSERT INTO audit_logs (action,"actorHandle","companyId","companySlug",summary) VALUES ('company.created','sistema','$CID','demo','@sistema criou a empresa Demo');
 SQL
 
+export PIN_PEPPER="pimenta-de-teste-do-servidor-a-0123456789abcdef"
 M() { MIGRAR_UPLOADS="$W/up_$1" MIGRAR_PSQL="psql -X -d upvo_mig_$1" ./infra/migrar.sh "${@:2}"; }
 mkdir -p "$W/up_a/$CID" && echo foto > "$W/up_a/$CID/f.jpg"
 
@@ -63,7 +64,11 @@ mkdir "$W/t" && tar -C "$W/t" -xzf "$W/p.tar.gz" && sed -i 's/Demo/Hack/' "$W"/t
 M n importar "$W/adulterado.tar.gz" >/dev/null 2>&1 && fail "aceitou pacote adulterado" || ok "recusa pacote adulterado"
 [ "$($P -d upvo_mig_n -tAc 'select count(*) from orders')" = 0 ] || fail "adulterado deixou sujeira"
 
-NODE_ROLE=node M n importar "$W/p.tar.gz" >/dev/null || fail "importar no secundário"
+ok "PIN (hash) atravessa quando a PIN_PEPPER é a mesma (a tabela company_users saiu idêntica, com as colunas do PIN)"
+NODE_ROLE=node PIN_PEPPER="outra-pimenta-de-teste-do-servidor-n-0123456789ab" M n importar "$W/p.tar.gz" >/dev/null || fail "importar no secundário"
 [ "$($P -d upvo_mig_n -tAc 'select count(*) from companies')" = 0 ] && [ "$($P -d upvo_mig_n -tAc 'select count(*) from orders')" = 1 ] || fail "secundário deve ter só dados do restaurante"
 ok "secundário recebe só os dados do restaurante"
+[ "$($P -d upvo_mig_n -tAc "select count(*) from company_users where \"pinHash\" is not null or \"pinSetAt\" is not null or \"pinFailCount\" <> 0")" = 0 ] || fail "PIN atravessou com pimenta diferente"
+[ "$($P -d upvo_mig_n -tAc "select count(*) from company_users")" = 1 ] || fail "equipe não veio no secundário"
+ok "pimenta diferente: PINs não atravessam (a pessoa continua na equipe e o dono define de novo)"
 echo "TUDO OK"

@@ -18,7 +18,7 @@ export function Button({ variant = 'secondary', loading, small, className, child
     <button
       {...rest}
       disabled={disabled || loading}
-      className={cx('inline-flex items-center justify-center gap-2 rounded-xl font-medium transition disabled:opacity-50 disabled:cursor-not-allowed', small ? 'min-h-10 px-3.5 py-2 text-sm' : 'min-h-11 px-4 py-2.5 text-[15px]', styles, className)}
+      className={cx('ui-btn inline-flex items-center justify-center gap-2 rounded-xl font-medium transition disabled:opacity-50 disabled:cursor-not-allowed', `ui-btn-${variant}`, small && 'ui-btn-small', small ? 'min-h-10 px-3.5 py-2 text-sm' : 'min-h-11 px-4 py-2.5 text-[15px]', styles, className)}
     >
       {loading && <Loader2 className="size-4 animate-spin" aria-hidden />}
       {children}
@@ -28,7 +28,7 @@ export function Button({ variant = 'secondary', loading, small, className, child
 
 // ───────── Estrutura ─────────
 export const Card = ({ children, className }: { children: ReactNode; className?: string }) => (
-  <section className={cx('rounded-2xl border border-line bg-card p-4 md:p-5', className)}>{children}</section>
+  <section className={cx('ui-card rounded-2xl border border-line bg-card p-4 md:p-5', className)}>{children}</section>
 )
 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: ReactNode }) {
@@ -49,6 +49,8 @@ const TONES = {
   warn: 'bg-warn-soft text-warn',
   bad: 'bg-bad-soft text-bad',
   brand: 'bg-brand-soft text-brand-dark',
+  /** "Em pagamento" e outros estados de andamento (azul). */
+  info: 'bg-info-soft text-info',
 }
 export const Badge = ({ tone = 'neutral', children }: { tone?: keyof typeof TONES; children: ReactNode }) => (
   <span className={cx('inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium', TONES[tone])}>{children}</span>
