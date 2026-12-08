@@ -31,13 +31,13 @@ function uptimeLabel(sec: number) {
 // ───────────── Números do dia ─────────────
 function Kpi({ icon, label, children, caption, tint }: { icon: ReactNode; label: string; children: ReactNode; caption: string; tint: string }) {
   return (
-    <div className="flex min-w-0 flex-col gap-3 rounded-3xl border border-white/90 p-4 shadow-[0_12px_30px_rgba(60,50,120,.07)] md:gap-4 md:p-5" style={{ background: tint }}>
+    <div className="flex min-w-0 flex-col gap-3 rounded-3xl border border-white/90 p-4 shadow-[0_12px_30px_rgba(60,50,120,.07)] md:gap-4 md:p-6" style={{ background: tint }}>
       <div className="flex items-center gap-2.5">
         <span className="grid size-[34px] shrink-0 place-items-center rounded-xl bg-white text-brand-dark md:size-[38px]">{icon}</span>
-        <span className="min-w-0 text-sm font-semibold leading-tight md:text-[15px]">{label}</span>
+        <span className="min-w-0 text-sm font-semibold leading-tight">{label}</span>
       </div>
       <div className="flex flex-col gap-1.5">
-        <span className="whitespace-nowrap font-semibold leading-none tracking-tight tabular-nums" style={{ fontSize: 'clamp(28px, 2.7vw, 44px)' }}>{children}</span>
+        <span className="whitespace-nowrap font-semibold leading-none tracking-tight tabular-nums" style={{ fontSize: 'clamp(24px, 2.1vw, 34px)' }}>{children}</span>
         <span className="text-sm leading-tight text-muted">{caption}</span>
       </div>
     </div>
@@ -50,7 +50,7 @@ function Meter({ label, value, caption, pct }: { label: string; value: ReactNode
   return (
     <div className="flex min-w-[140px] flex-1 flex-col gap-2">
       <span className="text-sm text-muted">{label}</span>
-      <span className="text-[30px] font-semibold leading-none tracking-tight">{value}{caption && <span className="ml-1.5 text-[15px] font-medium text-muted">{caption}</span>}</span>
+      <span className="text-[26px] font-semibold leading-none tracking-tight">{value}{caption && <span className="ml-1.5 text-[15px] font-medium text-muted">{caption}</span>}</span>
       <div className="h-2 overflow-hidden rounded-full bg-[#e6e3f2]" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)}>
         <div className={cx('h-full rounded-full transition-all', high ? 'bg-bad' : 'bg-brand')} style={{ width: `${Math.max(2, Math.min(100, pct))}%` }} />
       </div>
@@ -72,7 +72,7 @@ function ServerCard({ d }: { d: OverviewData }) {
   const GB = 1024 ** 3
   const gb = (n: number) => (n / GB).toLocaleString('pt-BR', { maximumFractionDigits: 1 })
   return (
-    <section className="glass flex min-w-0 flex-[1.55_1_520px] flex-col gap-5 rounded-3xl p-5 md:p-6" aria-labelledby="srv-title">
+    <section className="glass flex min-w-0 flex-[1.55_1_520px] flex-col gap-5 rounded-3xl p-5 md:p-7" aria-labelledby="srv-title">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <span className="grid size-11 place-items-center rounded-[14px] bg-brand-soft text-brand-dark"><ServerIcon className="size-[22px]" aria-hidden /></span>
@@ -122,7 +122,7 @@ function Attention({ d }: { d: OverviewData }) {
     ...d.attention,
   ].sort((a, b) => ORDER[a.tone] - ORDER[b.tone])
   return (
-    <section className="glass flex min-w-0 flex-[1_1_320px] flex-col gap-3.5 rounded-3xl p-5 md:p-6" aria-labelledby="att-title">
+    <section className="glass flex min-w-0 flex-[1_1_320px] flex-col gap-3.5 rounded-3xl p-5 md:p-7" aria-labelledby="att-title">
       <h2 id="att-title" className="text-xl font-bold">Precisa de atenção</h2>
       {items.length === 0 ? <Empty>Tudo em ordem por aqui. Quando algo pedir um olhar, aparece neste lugar.</Empty> : items.slice(0, 4).map((a) => {
         const t = TONE[a.tone]
@@ -153,7 +153,7 @@ function HourChart({ byHour, total }: { byHour: number[]; total: number }) {
   const peakHour = byHour.indexOf(Math.max(...byHour))
   const peak = total > 0 ? `pico às ${peakHour}h com ${byHour[peakHour]} ${byHour[peakHour] === 1 ? 'pedido' : 'pedidos'}` : 'nenhum pedido ainda'
   return (
-    <section className="glass flex min-w-0 flex-[1.55_1_520px] flex-col gap-4 rounded-3xl p-5 md:p-6" aria-labelledby="hour-title">
+    <section className="glass flex min-w-0 flex-[1.55_1_520px] flex-col gap-4 rounded-3xl p-5 md:p-7" aria-labelledby="hour-title">
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div className="leading-tight"><h2 id="hour-title" className="text-xl font-bold">Pedidos por hora</h2><p className="mt-1 text-sm text-muted">Hoje · {peak}</p></div>
         {total > 0 && <button type="button" onClick={() => setTable((v) => !v)} className="min-h-11 rounded-xl px-3 text-sm font-semibold text-brand hover:bg-white/70">{table ? 'Ver gráfico' : 'Ver como tabela'}</button>}
@@ -199,7 +199,7 @@ function CompaniesCard({ rows }: { rows: CompanyRow[] }) {
   const { meta } = useAuth()
   const niche = (k: string | null) => meta?.niches.find((n) => n.key === k)?.label
   return (
-    <section className="glass flex min-w-0 flex-[1_1_320px] flex-col gap-1.5 rounded-3xl p-5 md:p-6" aria-labelledby="co-title">
+    <section className="glass flex min-w-0 flex-[1_1_320px] flex-col gap-1.5 rounded-3xl p-5 md:p-7" aria-labelledby="co-title">
       <div className="mb-2 flex items-center justify-between gap-3">
         <h2 id="co-title" className="text-xl font-bold">Empresas</h2>
         <Link to="/empresas" className="inline-flex min-h-11 items-center gap-1 rounded-xl px-3 text-[15px] font-semibold text-brand hover:bg-white/70">Ver todas <ArrowRight className="size-4" aria-hidden /></Link>
@@ -227,29 +227,29 @@ export default function Overview() {
   const onlyMain = data.servers.extra.length === 0
   const rows = (companies.data?.companies ?? []).slice(0, 5)
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-7">
       <header className="flex flex-col gap-1.5 pt-1">
-        <h1 className="text-[32px] font-bold leading-tight md:text-[38px]">{greeting(user?.name ?? '')}</h1>
+        <h1 className="text-[26px] font-bold leading-tight md:text-[30px]">{greeting(user?.name ?? '')}</h1>
         <p className="text-base text-muted">{subtitle}</p>
       </header>
 
-      <section className="grid gap-3 md:gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 160px), 1fr))' }} aria-label="Números de hoje">
+      <section className="grid gap-4 md:gap-5" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 160px), 1fr))' }} aria-label="Números de hoje">
         <Kpi tint="linear-gradient(145deg,#e6e0ff,#f8f5ff)" icon={<Store className="size-5" aria-hidden />} label="Empresas ativas" caption={`de ${registered} cadastradas`}>{active}</Kpi>
         <Kpi tint="linear-gradient(145deg,#d9f3e7,#f3fbf7)" icon={<Receipt className="size-5" aria-hidden />} label="Pedidos hoje" caption={onlyMain ? 'em todas as empresas' : 'no servidor principal'}>{data.today.orders}</Kpi>
         {data.today.salesCents !== null && (
           <Kpi tint="linear-gradient(145deg,#ffe7ce,#fff6ec)" icon={<ShoppingBag className="size-5" aria-hidden />} label="Vendas hoje" caption="em pedidos feitos">
-            <span className="mr-1.5 text-[22px] font-semibold text-muted">R$</span>{(data.today.salesCents / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            <span className="mr-1.5 text-[18px] font-semibold text-muted">R$</span>{(data.today.salesCents / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </Kpi>
         )}
         <Kpi tint="linear-gradient(145deg,#dcebff,#f2f7ff)" icon={<Table2 className="size-5" aria-hidden />} label="Mesas abertas agora" caption={data.today.openTabs === 1 ? 'comanda aberta' : 'comandas abertas'}>{data.today.openTabs}</Kpi>
       </section>
 
-      <div className="flex flex-wrap items-stretch gap-5">
+      <div className="flex flex-wrap items-stretch gap-6">
         <ServerCard d={data} />
         <Attention d={data} />
       </div>
 
-      <div className="flex flex-wrap items-stretch gap-5">
+      <div className="flex flex-wrap items-stretch gap-6">
         <HourChart byHour={data.ordersByHour} total={data.today.orders} />
         <CompaniesCard rows={rows} />
       </div>

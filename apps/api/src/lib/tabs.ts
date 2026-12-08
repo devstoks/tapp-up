@@ -42,6 +42,7 @@ export async function loadSettings(db: Q, companyId: string) {
   return {
     serviceFeeBps: s?.serviceFeeBps ?? DEFAULT_FEE_BPS,
     staffOpensTables: s?.staffOpensTables ?? false,
+    ordersViaCounter: s?.ordersViaCounter ?? false,
     wifiName: s?.wifiName ?? null,
     wifiPassword: s?.wifiPassword ?? null,
     googleReviewUrl: s?.googleReviewUrl ?? null,

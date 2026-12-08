@@ -81,9 +81,11 @@ export default function CompanyIdentity() {
   const [brand, setBrand] = useState<Brand | null>(null)
   const [saved, setSaved] = useState<{ niche: string | null; preset: string } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [own, setOwn] = useState<string | null>(null)
 
   useEffect(() => {
     if (!data) return
+    setOwn(data.company.companyBrandPreset)
     setNiche(data.company.niche)
     setPreset(data.company.brandPreset)
     setBrand(data.brand)
@@ -105,13 +107,28 @@ export default function CompanyIdentity() {
     try {
       await api(`/platform/companies/${id}`, { method: 'PATCH', body: { niche, brandPreset: preset } })
       setSaved({ niche, preset })
-      toast('Identidade salva. O painel e o cardápio da empresa já usam essas cores.')
+      toast(own ? 'Identidade salva. Atenção: a empresa tem cor própria, que continua valendo.' : 'Identidade salva. O painel e o cardápio da empresa já usam essas cores.')
     } catch (e) {
       toast(errMsg(e), 'bad')
     } finally {
       setBusy(false)
     }
   }
+
+  async function useUpvoColor() {
+    setBusy(true)
+    try {
+      await api(`/platform/companies/${id}`, { method: 'PATCH', body: { niche, brandPreset: preset, clearCompanyBrandPreset: true } })
+      setSaved({ niche, preset })
+      setOwn(null)
+      toast('Pronto: a empresa agora usa a cor da UPVO no painel e no cardápio.')
+    } catch (e) {
+      toast(errMsg(e), 'bad')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const ownP = own ? presetOf(meta.brandPresets, own) : null
 
   return (
     <div className="flex flex-col gap-5">
@@ -139,6 +156,12 @@ export default function CompanyIdentity() {
           </Section>
 
           <Section title="Cores" hint={`Escolha um preset. A empresa troca quando quiser em Ajustes, na aba Marca. Agora: ${p.label}.`}>
+            {ownP && (
+              <div role="status" className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl bg-warn-soft p-4 text-sm text-warn">
+                <span className="min-w-0 flex-1 basis-60">Esta empresa escolheu a própria cor (<b>{ownP.label}</b>) em Ajustes. Ela vale no painel e no cardápio, no lugar da cor que você escolher aqui.</span>
+                <Button type="button" loading={busy} disabled={!canWrite} onClick={() => void useUpvoColor()}>Usar a cor da UPVO na empresa</Button>
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4" role="group" aria-label="Cor da marca">
               {meta.brandPresets.map((x) => (
                 <button

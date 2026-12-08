@@ -7,8 +7,8 @@ import { prepareImage } from '../../../lib/image'
 import { brl } from '../../../lib/format'
 import type { BrandPreset, NicheInfo } from '../../../lib/types'
 import { Button, ErrorBox, Field, Input, Select, cx, useToast } from '../../../panel/ui'
-import type { CompanyRole } from '../../types'
-import { ROLE_LABEL } from '../kit'
+import { personRole } from '../kit'
+import { PositionPicker, accessBody, type Access } from '../PositionPicker'
 import type { AddedPerson, Onboarding } from './types'
 
 export type MenuChoice = 'sample' | 'later'
@@ -165,7 +165,7 @@ export function TeamStep({ c }: { c: Ctx }) {
   const toast = useToast()
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
-  const [role, setRole] = useState<CompanyRole>('STAFF')
+  const [access, setAccess] = useState<Access>({ role: 'STAFF', position: 'COUNTER' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -173,9 +173,9 @@ export function TeamStep({ c }: { c: Ctx }) {
     setBusy(true)
     setError(null)
     try {
-      const r = await api<{ tempPassword: string }>('/tenant/admin/team', { method: 'POST', body: { name: name.trim(), email: email.trim(), role } })
-      c.addPerson({ name: name.trim(), email: email.trim(), role, tempPassword: r.tempPassword })
-      setName(''); setEmail(''); setRole('STAFF')
+      const r = await api<{ tempPassword: string }>('/tenant/admin/team', { method: 'POST', body: { name: name.trim(), email: email.trim(), ...accessBody(access) } })
+      c.addPerson({ name: name.trim(), email: email.trim(), role: access.role, position: access.position, tempPassword: r.tempPassword })
+      setName(''); setEmail(''); setAccess({ role: 'STAFF', position: 'COUNTER' })
     } catch (e) {
       setError(errMsg(e))
     } finally {
@@ -185,13 +185,13 @@ export function TeamStep({ c }: { c: Ctx }) {
   const valid = name.trim().length >= 2 && /.+@.+\..+/.test(email.trim())
   return (
     <>
-      <Lead>Crie o acesso de quem vai usar o painel: garçom, cozinha, caixa. Cada pessoa entra com a própria senha. Se preferir, deixe para depois em <b className="text-ink">Equipe e PINs</b>.</Lead>
+      <Lead>Crie o acesso de quem vai usar o painel e escolha o cargo: a cozinha vê só os pedidos chegando, o garçom cuida das mesas e o balcão recebe e envia. Cada pessoa entra com a própria senha. Se preferir, deixe para depois em <b className="text-ink">Equipe e PINs</b>.</Lead>
 
       {c.people.length > 0 && (
         <ul className="mt-6 grid max-w-xl gap-2.5" aria-label="Pessoas adicionadas">
           {c.people.map((p) => (
             <li key={p.email} className="rounded-2xl bg-ok-soft p-4">
-              <p className="flex items-center gap-2 font-semibold text-ok"><Check className="size-4" aria-hidden /> {p.name} · {ROLE_LABEL[p.role]}</p>
+              <p className="flex items-center gap-2 font-semibold text-ok"><Check className="size-4" aria-hidden /> {p.name} · {personRole(p)}</p>
               <p className="mt-1 text-sm text-ink/80">{p.email}. Passe esta senha temporária (ela só aparece agora; a pessoa troca no primeiro acesso):</p>
               <div className="mt-2 flex items-center gap-2 rounded-xl bg-white p-2.5">
                 <code className="min-w-0 flex-1 break-all font-mono text-base">{p.tempPassword}</code>
@@ -206,9 +206,7 @@ export function TeamStep({ c }: { c: Ctx }) {
         <p className="text-[17px] font-semibold">{c.people.length ? 'Adicionar outra pessoa' : 'Adicionar uma pessoa'}</p>
         <Field label="Nome">{(id) => <Input id={id} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />}</Field>
         <Field label="E-mail" hint="É com ele que a pessoa entra.">{(id) => <Input id={id} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoCapitalize="none" autoComplete="off" />}</Field>
-        <Field label="O que a pessoa pode fazer" hint={role === 'OWNER' ? 'Dono mexe em tudo, inclusive na equipe e nos ajustes.' : 'Equipe cuida dos pedidos, comandas, caixa e cardápio. Não mexe em ajustes nem na equipe.'}>
-          {(id) => <Select id={id} value={role} onChange={(e) => setRole(e.target.value as CompanyRole)}><option value="STAFF">Equipe</option><option value="OWNER">Dono</option></Select>}
-        </Field>
+        <PositionPicker value={access} onChange={setAccess} label="Qual é o cargo" />
         {error && <ErrorBox message={error} />}
         <div><Button type="submit" variant="dark" loading={busy} disabled={!valid}><Plus className="size-4" aria-hidden /> Criar acesso</Button></div>
       </form>

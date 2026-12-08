@@ -3,7 +3,11 @@ import { useState } from 'react'
 import { api, errMsg } from '../../../lib/api'
 import { brl } from '../../../lib/format'
 import { Button, Empty, ErrorBox, Spinner, cx, useToast } from '../../../panel/ui'
+import type { TenantInfo } from '../../types'
+import { useCompanyAuth } from '../auth'
+import { BrandMark } from '../brandTheme'
 import { SegTabs, StateDot, type UiState } from '../kit'
+import { UserCard } from '../Sidebar'
 import { useLiveLoad } from './live'
 import { LivePill, ReasonModal, SoundButton, StatusBadge, choicesLine, minutesSince, useServerClock, waitLabel } from './parts'
 import type { OrderStatus, StaffOrder } from './types'
@@ -29,7 +33,7 @@ const waitTone = (min: number) => (min >= 15 ? 'bg-bad-soft text-bad' : min >= 8
 /** Mesa como no Salão: "7" vira "07". */
 const pad = (n: string) => (/^\d$/.test(n) ? `0${n}` : n)
 
-function OrderCard({ o, now, busy, onMove, onCancel }: { o: StaffOrder; now: number; busy: boolean; onMove: (to: OrderStatus) => void; onCancel: () => void }) {
+function OrderCard({ o, now, busy, onMove, onCancel }: { o: StaffOrder; now: number; busy: boolean; onMove: (to: OrderStatus) => void; onCancel?: () => void }) {
   const waiting = o.status === 'RECEIVED' || o.status === 'PREPARING'
   // Esperando: tempo desde que o pedido chegou. Pronto: tempo desde que ficou pronto (quanto ele já está esperando o garçom).
   const min = minutesSince(o.status === 'READY' && o.readyAt ? o.readyAt : o.createdAt, now)
@@ -70,7 +74,7 @@ function OrderCard({ o, now, busy, onMove, onCancel }: { o: StaffOrder; now: num
           {o.status === 'RECEIVED' && <button disabled={busy} onClick={() => onMove('READY')} title="Café simples: já sai pronto" className="min-h-11 rounded-lg px-2 text-sm font-semibold text-muted hover:bg-soft hover:text-ink disabled:opacity-50">Já está pronto</button>}
           {back && <button disabled={busy} onClick={() => onMove(back)} title="Voltar o pedido um passo" aria-label="Voltar o pedido um passo" className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm text-muted hover:bg-soft hover:text-ink disabled:opacity-50"><Undo2 className="size-4" aria-hidden /> Voltar</button>}
         </span>
-        {o.status !== 'DELIVERED' && o.status !== 'CANCELED' && <button disabled={busy} onClick={onCancel} title="Cancelar este pedido" aria-label={`Cancelar o pedido ${o.number}`} className="min-h-11 rounded-lg px-2 text-sm text-bad hover:bg-bad-soft disabled:opacity-50">Cancelar</button>}
+        {onCancel && o.status !== 'DELIVERED' && o.status !== 'CANCELED' && <button disabled={busy} onClick={onCancel} title="Cancelar este pedido" aria-label={`Cancelar o pedido ${o.number}`} className="min-h-11 rounded-lg px-2 text-sm text-bad hover:bg-bad-soft disabled:opacity-50">Cancelar</button>}
       </div>
     </article>
   )
@@ -90,8 +94,14 @@ function RecentRow({ o, busy, onMove }: { o: StaffOrder; busy: boolean; onMove: 
   )
 }
 
-export default function Kitchen() {
+/**
+ * `kiosk`: a pessoa tem o cargo Cozinha. Tela cheia, sem menu lateral: logo e nome da casa no alto, quem está usando (com o "Trocar") e só os pedidos.
+ * A Cozinha não cancela pedido (isso é do balcão): o botão some e o servidor também recusa.
+ */
+export default function Kitchen({ kiosk }: { kiosk?: TenantInfo }) {
   const toast = useToast()
+  const { position } = useCompanyAuth()
+  const canCancel = position !== 'KITCHEN'
   const [scope, setScope] = useState<'active' | 'recent'>('active')
   const [mobileCol, setMobileCol] = useState<Col>('RECEIVED')
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -103,7 +113,8 @@ export default function Kitchen() {
   )
   const clock = useServerClock(data?.now)
   const now = clock()
-  const orders = data?.orders ?? []
+  // Pedido que ainda espera o envio do balcão não é da cozinha: aparece só em "Balcão".
+  const orders = (data?.orders ?? []).filter((o) => o.sentToKitchenAt !== null || o.status === 'CANCELED')
   // O relógio grande usa a hora do servidor (a do tablet pode estar errada), no fuso de São Paulo.
   const hhmm = new Date(now).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })
 
@@ -127,12 +138,17 @@ export default function Kitchen() {
     <>
       <header className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <h1 className="text-3xl font-bold leading-tight md:text-4xl">Cozinha</h1>
+          {kiosk && <BrandMark name={kiosk.name} className="size-11" />}
+          <div className="min-w-0">
+            {kiosk && <p className="truncate text-sm font-semibold text-muted">{kiosk.name}</p>}
+            <h1 className="text-3xl font-bold leading-tight md:text-4xl">Cozinha</h1>
+          </div>
           <LivePill />
         </div>
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-4">
           <SoundButton />
           <p className="text-[32px] font-bold leading-none tabular-nums" aria-label={`Agora são ${hhmm}`}>{hhmm}</p>
+          {kiosk && <UserCard className="w-full sm:w-64" />}
         </div>
       </header>
       <SegTabs label="O que mostrar" className="mb-4" value={scope} onChange={setScope} options={[['active', 'Em andamento'], ['recent', 'Últimas 12 horas']] as const} />
@@ -154,7 +170,7 @@ export default function Kitchen() {
                       <h2 className="mb-3 hidden items-center gap-2 px-2 pt-1 text-lg font-bold md:flex"><StateDot state={c.dot} /> {c.title} <span className="ml-auto grid min-w-8 place-items-center rounded-full bg-card px-2 text-sm font-bold leading-8 tabular-nums">{byCol(c.key).length}</span></h2>
                       <div className="space-y-3">
                         {byCol(c.key).length === 0 ? <p className="rounded-2xl border border-dashed border-edge/40 px-3 py-8 text-center text-[15px] text-muted">{c.empty}</p> : byCol(c.key).map((o) => (
-                          <OrderCard key={o.id} o={o} now={now} busy={busyId === o.id} onMove={(to) => void move(o, to)} onCancel={() => setCancel(o)} />
+                          <OrderCard key={o.id} o={o} now={now} busy={busyId === o.id} onMove={(to) => void move(o, to)} onCancel={canCancel ? () => setCancel(o) : undefined} />
                         ))}
                       </div>
                     </section>

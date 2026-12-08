@@ -33,15 +33,15 @@ function FeaturedCard({ product, onOpen }: { product: MenuProduct; onOpen: () =>
   return (
     <button
       type="button" onClick={onOpen}
-      className="relative flex-none w-[252px] h-[290px] rounded-[26px] overflow-hidden border border-[#221F1C] bg-[#2A1A10] text-left snap-start active:scale-[0.985] transition"
+      className="relative flex-none w-[252px] h-[290px] rounded-[26px] overflow-hidden border border-[#221F1C] bg-[color-mix(in_srgb,var(--menu-accent)_12%,#14100C)] text-left snap-start active:scale-[0.985] transition"
     >
       {img
         ? <img src={img} alt="" loading="lazy" draggable={false} className="absolute inset-0 w-full h-full object-cover" />
-        : <span aria-hidden className="absolute inset-0 grid place-items-center bg-[radial-gradient(circle_at_50%_40%,#5A3D29_0%,#1E1611_75%)] text-[120px] font-bold text-white/10">{product.name.trim().slice(0, 1).toUpperCase()}</span>}
+        : <span aria-hidden className="absolute inset-0 grid place-items-center bg-[radial-gradient(circle_at_50%_40%,color-mix(in_srgb,var(--menu-accent)_30%,#14100C)_0%,color-mix(in_srgb,var(--menu-accent)_8%,#14100C)_75%)] text-[120px] font-bold text-white/10">{product.name.trim().slice(0, 1).toUpperCase()}</span>}
       <span aria-hidden className="absolute inset-0 bg-[linear-gradient(180deg,rgba(11,10,9,0)_30%,rgba(17,15,13,0.85)_62%,#13110F_78%)]" />
       <span className="absolute left-[18px] right-[18px] bottom-[18px] flex flex-col gap-1.5">
-        <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-[#F2A65A]">
-          <span className="w-1.5 h-1.5 rounded-full bg-[#F2A65A]" aria-hidden />
+        <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-[color:var(--menu-accent)]">
+          <span className="w-1.5 h-1.5 rounded-full bg-[var(--menu-accent)]" aria-hidden />
           Destaque{product.prep ? ` · ${rangeLabel(product.prep, 'min')}` : ''}
         </span>
         <span className="text-[20px] font-semibold tracking-tight leading-tight line-clamp-2">{product.name}</span>
@@ -65,7 +65,7 @@ function Row({ product, onOpen }: { product: MenuProduct; onOpen: () => void }) 
         <span className="flex-1 min-w-0 flex flex-col gap-1">
           <span className="text-[14.5px] font-semibold leading-tight line-clamp-2 break-words">{product.name}</span>
           {product.description && <span className={cn('text-[12px] leading-snug line-clamp-1', NIGHT.faint)}>{product.description}</span>}
-          {custom && !product.soldOut && <span className="text-[11px] font-semibold text-[#F2A65A]">Monte do seu jeito</span>}
+          {custom && !product.soldOut && <span className="text-[11px] font-semibold text-[color:var(--menu-accent)]">Monte do seu jeito</span>}
         </span>
         <span className="flex flex-col items-end gap-1 pr-2 flex-shrink-0">
           <span className={cn('text-[14px] font-bold tabular-nums whitespace-nowrap', product.soldOut && 'line-through text-[#8F887F]')}>{brl(product.priceCents)}</span>
@@ -81,11 +81,11 @@ function NavItem({ label, icon, active, badge, onClick, disabled }: { label: str
   return (
     <button
       type="button" onClick={onClick} disabled={disabled} aria-current={active ? 'page' : undefined}
-      className={cn('relative flex flex-col items-center gap-1 py-1 text-[11px]', active ? 'font-bold text-[#F2A65A]' : 'font-medium text-[#8F887F]', disabled && 'opacity-80')}
+      className={cn('relative flex flex-col items-center gap-1 py-1 text-[11px]', active ? 'font-bold text-[color:var(--menu-accent)]' : 'font-medium text-[#8F887F]', disabled && 'opacity-80')}
     >
       {icon}
       {label}
-      {!!badge && <span className="absolute -top-0.5 left-1/2 ml-2 min-w-4 h-4 px-1 rounded-full bg-[#F2A65A] text-[#1A120C] text-[10px] font-extrabold grid place-items-center">{badge}</span>}
+      {!!badge && <span className="absolute -top-0.5 left-1/2 ml-2 min-w-4 h-4 px-1 rounded-full bg-[var(--menu-accent)] text-[#1A120C] text-[10px] font-extrabold grid place-items-center">{badge}</span>}
     </button>
   )
 }
@@ -129,7 +129,7 @@ export function Cardapio(p: Props) {
               type="button" onClick={p.hasHome ? p.onHome : undefined} aria-label={`Mesa ${p.tableNumber}${p.hasHome ? ', voltar ao início' : ''}`}
               className="flex-shrink-0 flex items-center gap-2 rounded-full bg-[#171513] border border-[#262320] pl-1.5 pr-3 py-1.5 active:scale-95 transition"
             >
-              <span className="w-[34px] h-[34px] rounded-full grid place-items-center bg-gradient-to-br from-[#F6B774] to-[#D9853D] text-[#1A120C]"><UtensilsCrossed className="w-[17px] h-[17px]" strokeWidth={2} /></span>
+              <span className="w-[34px] h-[34px] rounded-full grid place-items-center bg-gradient-to-br from-[var(--menu-accent-2)] to-[color-mix(in_srgb,var(--menu-accent)_80%,#000)] text-[#1A120C]"><UtensilsCrossed className="w-[17px] h-[17px]" strokeWidth={2} /></span>
               <span className="text-[12px] font-bold">Mesa {p.tableNumber}</span>
             </button>
           )}
@@ -138,7 +138,7 @@ export function Cardapio(p: Props) {
         {/* Busca e categorias ficam à vista enquanto a lista rola */}
         <div className="sticky top-0 z-10 mt-5 pb-3 pt-1 bg-[#0B0A09]/95 backdrop-blur-md">
           <div className="px-5">
-            <label className="flex items-center gap-2.5 h-12 rounded-full border border-[#262320] bg-[#171513] px-4 focus-within:border-[#F2A65A]/60 transition-colors">
+            <label className="flex items-center gap-2.5 h-12 rounded-full border border-[#262320] bg-[#171513] px-4 focus-within:border-[color:var(--menu-accent)]/60 transition-colors">
               <Search className="w-[18px] h-[18px] flex-shrink-0 text-[#8F887F]" strokeWidth={2} aria-hidden />
               <input
                 type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar cafés, salgados, doces…" aria-label="Buscar no cardápio"
@@ -154,7 +154,7 @@ export function Cardapio(p: Props) {
                 key={c.id} type="button" onClick={() => setActive(c.id)} aria-pressed={active === c.id}
                 className={cn(
                   'flex-none h-10 px-[18px] rounded-full text-[13px] whitespace-nowrap transition-colors',
-                  active === c.id ? 'bg-gradient-to-br from-[#F6B774] to-[#E08E45] text-[#1A120C] font-bold' : 'bg-[#171513] border border-[#262320] text-[#D8D1C9] font-medium',
+                  active === c.id ? 'bg-gradient-to-br from-[var(--menu-accent-2)] to-[color-mix(in_srgb,var(--menu-accent)_84%,#000)] text-[#1A120C] font-bold' : 'bg-[#171513] border border-[#262320] text-[#D8D1C9] font-medium',
                 )}
               >{c.name}</button>
             ))}
@@ -163,7 +163,7 @@ export function Cardapio(p: Props) {
 
         {p.notice && (
           <div role="status" className="mx-5 mt-1 flex items-start gap-2.5 rounded-2xl border border-[#2A2724] bg-[#1A1816] px-3.5 py-3">
-            <Info className="w-[18px] h-[18px] flex-shrink-0 mt-px text-[#F2A65A]" strokeWidth={2} aria-hidden />
+            <Info className="w-[18px] h-[18px] flex-shrink-0 mt-px text-[color:var(--menu-accent)]" strokeWidth={2} aria-hidden />
             <span className={cn('text-[13px] leading-snug', 'text-[#D8D1C9]')}>{p.notice}</span>
           </div>
         )}

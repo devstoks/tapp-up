@@ -1,14 +1,15 @@
 /** "Equipe e PINs": as contas do restaurante, o PIN de cada pessoa e os tablets onde o PIN vale. Só o dono, e só entrando com a senha. */
-import { Copy, Grid3x3, KeyRound, LockKeyhole, Plus } from 'lucide-react'
+import { ArrowRightLeft, Copy, Grid3x3, KeyRound, LockKeyhole, Plus } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { api, errMsg } from '../../lib/api'
 import { dateTime } from '../../lib/format'
 import { useLoad } from '../../lib/hooks'
 import { Badge, Button, CancelButton, Card, Empty, ErrorBox, Field, Input, Modal, PageHeader, Select, Spinner, Switch, useToast } from '../../panel/ui'
-import type { CompanyRole, TeamMember } from '../types'
+import type { TeamMember } from '../types'
 import { Devices } from './Devices'
 import { useCompanyAuth } from './auth'
-import { Initial, StateChip } from './kit'
+import { Initial, StateChip, personRole } from './kit'
+import { PositionPicker, accessBody, accessKey, type Access } from './PositionPicker'
 
 function TempPassword({ name, password, onClose }: { name: string; password: string; onClose: () => void }) {
   const toast = useToast()
@@ -27,7 +28,7 @@ function TempPassword({ name, password, onClose }: { name: string; password: str
 function NewMember({ onClose, onCreated }: { onClose: () => void; onCreated: (name: string, pw: string) => void }) {
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
-  const [role, setRole] = useState<CompanyRole>('STAFF')
+  const [access, setAccess] = useState<Access>({ role: 'STAFF', position: 'COUNTER' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   async function submit(e: FormEvent) {
@@ -35,7 +36,7 @@ function NewMember({ onClose, onCreated }: { onClose: () => void; onCreated: (na
     setBusy(true)
     setError(null)
     try {
-      const r = await api<{ tempPassword: string }>('/tenant/admin/team', { method: 'POST', body: { name, email, role } })
+      const r = await api<{ tempPassword: string }>('/tenant/admin/team', { method: 'POST', body: { name, email, ...accessBody(access) } })
       onCreated(name, r.tempPassword)
     } catch (err) {
       setError(errMsg(err))
@@ -47,11 +48,25 @@ function NewMember({ onClose, onCreated }: { onClose: () => void; onCreated: (na
       <form onSubmit={submit} className="space-y-4">
         <Field label="Nome">{(id) => <Input id={id} value={name} onChange={(e) => setName(e.target.value)} required minLength={2} />}</Field>
         <Field label="E-mail">{(id) => <Input id={id} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoCapitalize="none" required />}</Field>
-        <Field label="O que a pessoa pode fazer" hint={role === 'OWNER' ? 'Dono mexe em tudo, inclusive na equipe.' : 'Equipe mexe no cardápio e nas mesas.'}>
-          {(id) => <Select id={id} value={role} onChange={(e) => setRole(e.target.value as CompanyRole)}><option value="STAFF">Equipe</option><option value="OWNER">Dono</option></Select>}
-        </Field>
+        <PositionPicker value={access} onChange={setAccess} label="Qual é o cargo" />
         {error && <ErrorBox message={error} />}
         <div className="flex justify-end gap-2"><Button type="button" onClick={onClose}>Voltar</Button><Button type="submit" variant="primary" loading={busy}>Criar conta</Button></div>
+      </form>
+    </Modal>
+  )
+}
+
+/** Trocar o cargo de alguém. Vale na hora: a pessoa só precisa tocar em qualquer coisa (ou recarregar) para ver o painel do novo cargo. */
+function ChangePosition({ person, isMe, onClose, onSave }: { person: TeamMember; isMe: boolean; onClose: () => void; onSave: (a: Access) => Promise<void> }) {
+  const [access, setAccess] = useState<Access>({ role: person.role, position: person.position })
+  const [busy, setBusy] = useState(false)
+  const same = accessKey(access) === accessKey({ role: person.role, position: person.position })
+  return (
+    <Modal title={`Cargo de ${person.name}`} onClose={onClose} dirty={!same}>
+      <form onSubmit={(e) => { e.preventDefault(); setBusy(true); void onSave(access).finally(() => setBusy(false)) }} className="space-y-4">
+        <PositionPicker value={access} onChange={setAccess} label="Novo cargo" disabledKeys={isMe ? ['COUNTER', 'WAITER', 'KITCHEN'] : []} />
+        {isMe && <p className="text-sm text-muted">Você não pode rebaixar a própria conta. Peça a outro dono.</p>}
+        <div className="flex justify-end gap-2"><CancelButton>Voltar</CancelButton><Button type="submit" variant="primary" loading={busy} disabled={same || isMe}>Salvar cargo</Button></div>
       </form>
     </Modal>
   )
@@ -157,6 +172,7 @@ function TeamPage({ meId }: { meId?: string }) {
   const [temp, setTemp] = useState<{ name: string; password: string } | null>(null)
   const [pinFor, setPinFor] = useState<TeamMember | null>(null)
   const [removeFor, setRemoveFor] = useState<TeamMember | null>(null)
+  const [positionFor, setPositionFor] = useState<TeamMember | null>(null)
 
   async function patch(u: TeamMember, body: Record<string, unknown>, ok: string) {
     try {
@@ -185,7 +201,7 @@ function TeamPage({ meId }: { meId?: string }) {
                   <div className="flex min-w-0 flex-1 basis-64 items-center gap-3.5">
                     <Initial name={u.name} className="size-12 text-lg" />
                     <div className="min-w-0 leading-tight">
-                      <p className="flex flex-wrap items-center gap-2 font-semibold">{u.name} <Badge tone={u.role === 'OWNER' ? 'brand' : 'neutral'}>{u.role === 'OWNER' ? 'Dono' : 'Equipe'}</Badge>{!u.active && <Badge tone="warn">Desativada</Badge>}{u.mustChangePassword && <Badge tone="warn">Ainda não entrou</Badge>}</p>
+                      <p className="flex flex-wrap items-center gap-2 font-semibold">{u.name} <Badge tone={u.role === 'OWNER' ? 'brand' : 'neutral'}>{personRole(u)}</Badge>{!u.active && <Badge tone="warn">Desativada</Badge>}{u.mustChangePassword && <Badge tone="warn">Ainda não entrou</Badge>}</p>
                       <p className="truncate text-sm text-muted">{u.email}</p>
                       <p className="text-xs text-muted">{u.lastLoginAt ? `Último acesso em ${dateTime(u.lastLoginAt)}` : 'Nunca entrou'}</p>
                       <p className="mt-1.5">
@@ -200,6 +216,7 @@ function TeamPage({ meId }: { meId?: string }) {
                       <Grid3x3 className="size-4" aria-hidden /> {u.hasPin ? (u.pinLocked ? 'Trocar PIN e liberar' : 'Trocar PIN') : 'Definir PIN'}
                     </Button>
                     {u.hasPin && <Button variant="ghost" onClick={() => setRemoveFor(u)} aria-label={`Remover o PIN de ${u.name}`}>Remover PIN</Button>}
+                    <Button onClick={() => setPositionFor(u)} aria-label={`Mudar o cargo de ${u.name}`}><ArrowRightLeft className="size-4" aria-hidden /> Mudar cargo</Button>
                     <Button onClick={() => void patch(u, { resetPassword: true }, '')}><KeyRound className="size-4" aria-hidden /> Nova senha</Button>
                     {u.id !== meId && <Switch checked={u.active} label={u.active ? `Desativar ${u.name}` : `Ativar ${u.name}`} onChange={(v) => void patch(u, { active: v }, v ? 'Conta ativada.' : 'Conta desativada.')} />}
                   </div>
@@ -213,6 +230,7 @@ function TeamPage({ meId }: { meId?: string }) {
       {creating && <NewMember onClose={() => setCreating(false)} onCreated={(name, password) => { setCreating(false); setTemp({ name, password }); void reload() }} />}
       {temp && <TempPassword name={temp.name} password={temp.password} onClose={() => setTemp(null)} />}
       {pinFor && <PinDialog person={pinFor} onClose={() => setPinFor(null)} onDone={() => { const p = pinFor; setPinFor(null); toast(`PIN de ${p.name} salvo.`); void reload() }} />}
+      {positionFor && <ChangePosition person={positionFor} isMe={positionFor.id === meId} onClose={() => setPositionFor(null)} onSave={async (a) => { const p = positionFor; setPositionFor(null); await patch(p, accessBody(a), `${p.name} agora é ${personRole(a)}.`) }} />}
       {removeFor && <RemovePin person={removeFor} onClose={() => setRemoveFor(null)} onDone={() => { const p = removeFor; setRemoveFor(null); toast(`PIN de ${p.name} removido.`); void reload() }} />}
     </>
   )

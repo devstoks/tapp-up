@@ -23,6 +23,7 @@ function HouseSettings({ initial, wifiAvailable, reviewsAvailable, onSaved }: { 
   const toast = useToast()
   const [fee, setFee] = useState(bpsToPercent(initial.serviceFeeBps))
   const [staffOpens, setStaffOpens] = useState(initial.staffOpensTables)
+  const [viaCounter, setViaCounter] = useState(initial.ordersViaCounter)
   const [wifiName, setWifiName] = useState(initial.wifiName ?? '')
   const [wifiPass, setWifiPass] = useState(initial.wifiPassword ?? '')
   const [google, setGoogle] = useState(initial.googleReviewUrl ?? '')
@@ -39,7 +40,7 @@ function HouseSettings({ initial, wifiAvailable, reviewsAvailable, onSaved }: { 
     try {
       await api('/tenant/admin/settings', {
         method: 'PUT',
-        body: { serviceFeeBps: bps, staffOpensTables: staffOpens, ...(wifiAvailable ? { wifiName: wifiName.trim() || null, wifiPassword: wifiPass.trim() || null } : {}), ...(reviewsAvailable ? { googleReviewUrl: google.trim() || null } : {}) },
+        body: { serviceFeeBps: bps, staffOpensTables: staffOpens, ordersViaCounter: viaCounter, ...(wifiAvailable ? { wifiName: wifiName.trim() || null, wifiPassword: wifiPass.trim() || null } : {}), ...(reviewsAvailable ? { googleReviewUrl: google.trim() || null } : {}) },
       })
       toast('Ajustes salvos.')
       onSaved()
@@ -64,6 +65,21 @@ function HouseSettings({ initial, wifiAvailable, reviewsAvailable, onSaved }: { 
           </div>
           <Switch checked={staffOpens} onChange={setStaffOpens} label="Só o atendente abre a mesa" />
         </div>
+        <fieldset>
+          <legend className="mb-1 text-sm font-medium">Para onde vai o pedido do cliente</legend>
+          <div role="radiogroup" aria-label="Para onde vai o pedido do cliente" className="grid gap-2 sm:grid-cols-2">
+            {([
+              [false, 'Direto para a cozinha', 'O pedido aparece na hora para quem está na cozinha. O balcão acompanha, sem precisar enviar nada.'],
+              [true, 'Passa pelo balcão', 'O pedido chega primeiro no balcão. Quem está no balcão confere e toca em “Enviar para a cozinha”.'],
+            ] as const).map(([val, title, help]) => (
+              <label key={String(val)} className={cx('flex cursor-pointer items-start gap-3 rounded-2xl border p-3 transition', viaCounter === val ? 'border-accent-ink bg-accent-soft/60 ring-1 ring-accent-ink' : 'border-line bg-card hover:bg-soft')}>
+                <input type="radio" name="fluxo-pedido" checked={viaCounter === val} onChange={() => setViaCounter(val)} className="sr-only" />
+                <span className="min-w-0 leading-snug"><span className="block text-[15px] font-semibold">{title}</span><span className="block text-[13px] text-muted">{help}</span></span>
+              </label>
+            ))}
+          </div>
+          <p className="mt-1.5 text-xs text-muted">Vale para os pedidos feitos pelo celular do cliente. Pedido que o garçom ou o balcão anota na comanda já vai direto para a cozinha. Se voltar para “Direto”, o que estiver esperando no balcão é enviado na hora.</p>
+        </fieldset>
         {wifiAvailable && (
           <fieldset className="space-y-3">
             <legend className="mb-1 text-sm font-medium">Wi-Fi na tela do cliente</legend>
@@ -328,7 +344,7 @@ function ColorCard({ identity, onChanged }: { identity: Identity; onChanged: () 
   return (
     <Card>
       <h2 className="font-display text-xl font-semibold">Cor da loja</h2>
-      <p className="mb-4 mt-1 text-sm text-muted">A cor muda os botões, os ícones e os números de destaque deste painel. Escolha a que combina com a sua marca.</p>
+      <p className="mb-4 mt-1 text-sm text-muted">A cor muda os botões e os destaques deste painel e também o cardápio que o cliente vê na mesa. Escolha a que combina com a sua marca.</p>
       <div role="radiogroup" aria-label="Cor da loja" className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
         {identity.presets.map((p: BrandPreset) => {
           const on = p.id === current

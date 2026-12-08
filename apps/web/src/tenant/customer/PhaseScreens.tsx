@@ -32,8 +32,8 @@ export function WaitingScreen({ kind, tableNumber, totals, payChoice, onReopen, 
         <motion.div {...fade} className="flex-1 flex flex-col items-center justify-center text-center">
           <div className="relative w-20 h-20 mb-6">
             <span className="absolute inset-0 rounded-full border-[3px] border-white/10" />
-            <span className="absolute inset-0 rounded-full border-[3px] border-transparent border-t-[#F2A65A] animate-spin" />
-            <span className="absolute inset-0 grid place-items-center text-[#F2A65A]">{bill ? <Receipt className="w-7 h-7" strokeWidth={1.5} /> : <Users className="w-7 h-7" strokeWidth={1.5} />}</span>
+            <span className="absolute inset-0 rounded-full border-[3px] border-transparent border-t-[color:var(--menu-accent)] animate-spin" />
+            <span className="absolute inset-0 grid place-items-center text-[color:var(--menu-accent)]">{bill ? <Receipt className="w-7 h-7" strokeWidth={1.5} /> : <Users className="w-7 h-7" strokeWidth={1.5} />}</span>
           </div>
           <h2 className="text-[24px] leading-tight font-bold tracking-tight">{bill ? 'Comanda encerrada' : 'Aguardando pagamento'}</h2>
           <p className="mt-2 text-[13.5px] leading-relaxed text-[#A39C94] max-w-[300px]">
@@ -50,7 +50,7 @@ export function WaitingScreen({ kind, tableNumber, totals, payChoice, onReopen, 
             )}
             <div className="mt-2.5 flex justify-between items-center text-[13px]">
               <span className="text-[#A39C94]">Status</span>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F2A65A]/15 text-[#F2A65A] px-2.5 py-1 text-[12px] font-semibold"><span className="w-1.5 h-1.5 rounded-full bg-[#F2A65A] animate-pulse" />{bill ? 'Aguardando o atendente' : 'Aguardando pagamento'}</span>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--menu-accent)]/15 text-[color:var(--menu-accent)] px-2.5 py-1 text-[12px] font-semibold"><span className="w-1.5 h-1.5 rounded-full bg-[var(--menu-accent)] animate-pulse" />{bill ? 'Aguardando o atendente' : 'Aguardando pagamento'}</span>
             </div>
             {payChoice && <div className="mt-2.5 flex justify-between gap-4 text-[13px]"><span className="text-[#A39C94]">Pagamento</span><span className="font-semibold text-right">{payChoice}</span></div>}
             {tableNumber && <div className="mt-2.5 flex justify-between text-[13px]"><span className="text-[#A39C94]">Mesa</span><span className="font-semibold">{tableNumber}</span></div>}
@@ -142,7 +142,7 @@ export function ThankYouScreen({ businessName, tableNumber, paidCents, review, g
                     onClick={() => setRating(star)} onMouseEnter={() => setHover(star)} onMouseLeave={() => setHover(0)}
                     className="p-1 transition active:scale-90"
                   >
-                    <Star className={cn('w-9 h-9 transition', (hover || rating) >= star ? 'fill-[#F2A65A] text-[#F2A65A]' : 'text-white/25')} strokeWidth={1.5} />
+                    <Star className={cn('w-9 h-9 transition', (hover || rating) >= star ? 'fill-[color:var(--menu-accent)] text-[color:var(--menu-accent)]' : 'text-white/25')} strokeWidth={1.5} />
                   </button>
                 ))}
               </div>
@@ -150,7 +150,7 @@ export function ThankYouScreen({ businessName, tableNumber, paidCents, review, g
                 <>
                   <textarea
                     value={comment} onChange={(e) => setComment(e.target.value)} maxLength={500} rows={3} aria-label="Comentário" placeholder="Deixe um comentário (opcional)"
-                    className="w-full mb-4 px-4 py-3 rounded-[18px] border border-[#3A352F] bg-[#131110] text-[14px] text-white placeholder:text-white/40 outline-none focus:border-[#F2A65A] transition resize-none"
+                    className="w-full mb-4 px-4 py-3 rounded-[18px] border border-[#3A352F] bg-[#131110] text-[14px] text-white placeholder:text-white/40 outline-none focus:border-[color:var(--menu-accent)] transition resize-none"
                   />
                   {error && <p role="alert" className="mb-3 text-[12.5px] text-[#ffb4a8]">{error}</p>}
                   <button onClick={() => void submit()} disabled={busy} className={BTN_PRIMARY}><Send className="w-4 h-4" />{busy ? 'Enviando…' : 'Enviar avaliação'}</button>

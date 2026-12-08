@@ -20,7 +20,7 @@ function IlluExplore({ still }: { still: boolean }) {
       <motion.div
         animate={still ? undefined : { y: [0, -9, 0, 9, 0] }}
         transition={{ duration: 3.2, repeat: Infinity, ease: 'easeInOut' }}
-        className="w-[92px] h-[92px] rounded-2xl bg-gradient-to-b from-[#8a5a2b] to-[#3a2410] border border-white/15 p-2.5 flex flex-col justify-end gap-1.5 shadow-lg"
+        className="w-[92px] h-[92px] rounded-2xl bg-gradient-to-b from-[color-mix(in_srgb,var(--menu-accent)_55%,#000)] to-[color-mix(in_srgb,var(--menu-accent)_20%,#000)] border border-white/15 p-2.5 flex flex-col justify-end gap-1.5 shadow-lg"
       >
         <div className="h-2 w-12 rounded-full bg-white/85" />
         <div className="h-1.5 w-16 rounded-full bg-white/45" />
@@ -201,7 +201,7 @@ export function Tutorial({ onClose }: { onClose: () => void }) {
         initial={still ? false : { opacity: 0, y: 24, scale: 0.97 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-        className={cn(GLASS, 'w-full max-w-[360px] max-h-full overflow-y-auto bg-[#2a1a0e]/90 px-5 pt-5 pb-5 flex flex-col')}
+        className={cn(GLASS, 'w-full max-w-[360px] max-h-full overflow-y-auto bg-[color-mix(in_srgb,var(--menu-accent)_12%,#0F0E0D)]/95 px-5 pt-5 pb-5 flex flex-col')}
       >
         <div className="flex items-center justify-between mb-4">
           <div className="text-[10px] uppercase tracking-[3px] text-white/50 font-semibold">Como funciona · {index + 1}/{slides.length}</div>

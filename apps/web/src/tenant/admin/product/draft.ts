@@ -19,6 +19,8 @@ export type DPhoto = {
   crop: Crop
   /** Foto já salva cujo enquadramento foi mexido: ao salvar, o recorte novo vira uma foto nova e a antiga sai. */
   recrop?: boolean
+  /** Foto já salva fora da vertical: o recorte automático (centro) vale ao salvar, sem contar como mudança que a pessoa fez. */
+  autoRecrop?: boolean
 }
 
 export type DChoice = {

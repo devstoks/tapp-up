@@ -97,7 +97,7 @@ async function buildTenantData(tx: Tx, companyId: string) {
     tx.tabMemberCard.findMany({ where: { companyId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }),
   ])
   return {
-    companyUsers: users.map((u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, active: u.active, lastLoginAt: iso(u.lastLoginAt), tutorialSeenAt: iso(u.tutorialSeenAt), createdAt: iso(u.createdAt) })),
+    companyUsers: users.map((u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, position: u.position, active: u.active, lastLoginAt: iso(u.lastLoginAt), tutorialSeenAt: iso(u.tutorialSeenAt), createdAt: iso(u.createdAt) })),
     categories: categories.map((x) => ({ id: x.id, name: x.name, createdAt: iso(x.createdAt) })),
     products: products.map((p) => ({
       id: p.id, categoryId: p.categoryId, name: p.name, description: p.description, priceCents: p.priceCents, active: p.active,
@@ -105,7 +105,7 @@ async function buildTenantData(tx: Tx, companyId: string) {
     })),
     files: files.map((f) => ({ id: f.id, kind: f.kind, fileName: f.fileName, mime: f.mime, bytes: f.bytes, productId: f.productId, choiceId: f.choiceId, position: f.position, createdAt: iso(f.createdAt) })),
     tables: tables.map((t) => ({ id: t.id, number: t.number, qrCode: t.qrCode, nfcCode: t.nfcCode, createdAt: iso(t.createdAt) })),
-    settings: settings ? { serviceFeeBps: settings.serviceFeeBps, staffOpensTables: settings.staffOpensTables, wifiName: settings.wifiName, wifiPassword: settings.wifiPassword, googleReviewUrl: settings.googleReviewUrl, brandPreset: settings.brandPreset, setupCompletedAt: iso(settings.setupCompletedAt) } : null,
+    settings: settings ? { serviceFeeBps: settings.serviceFeeBps, staffOpensTables: settings.staffOpensTables, ordersViaCounter: settings.ordersViaCounter, wifiName: settings.wifiName, wifiPassword: settings.wifiPassword, googleReviewUrl: settings.googleReviewUrl, brandPreset: settings.brandPreset, setupCompletedAt: iso(settings.setupCompletedAt) } : null,
     optionGroups: groups.map((g) => ({
       id: g.id, productId: g.productId, name: g.name, minSelect: g.minSelect, maxSelect: g.maxSelect, position: g.position,
       choices: g.choices.map((c) => ({ id: c.id, name: c.name, priceDeltaCents: c.priceDeltaCents, active: c.active, position: c.position })),
@@ -117,7 +117,7 @@ async function buildTenantData(tx: Tx, companyId: string) {
     })),
     orders: orders.map((o) => ({
       id: o.id, tabId: o.tabId, deviceId: o.deviceId, number: o.number, status: o.status, note: o.note, totalCents: o.totalCents,
-      createdAt: iso(o.createdAt), preparingAt: iso(o.preparingAt), readyAt: iso(o.readyAt), deliveredAt: iso(o.deliveredAt), canceledAt: iso(o.canceledAt), cancelReason: o.cancelReason,
+      createdAt: iso(o.createdAt), sentToKitchenAt: iso(o.sentToKitchenAt), preparingAt: iso(o.preparingAt), readyAt: iso(o.readyAt), deliveredAt: iso(o.deliveredAt), canceledAt: iso(o.canceledAt), cancelReason: o.cancelReason,
       items: o.items.map((i) => ({ id: i.id, productId: i.productId, name: i.name, unitPriceCents: i.unitPriceCents, quantity: i.quantity, note: i.note, dinerName: i.dinerName, choices: i.choices })),
     })),
     payments: payments.map((x) => ({

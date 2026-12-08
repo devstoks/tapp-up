@@ -76,7 +76,7 @@ export function ProductFlow({ product, tableLabel, onClose, onConfirm }: Props) 
                 <label htmlFor="flow-note" className="text-[16px] font-bold">Observações</label>
                 <textarea
                   id="flow-note" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} placeholder="Ex.: sem açúcar, leite sem lactose" rows={3}
-                  className="w-full min-h-[84px] rounded-2xl border border-[#2A2724] bg-[#1A1816] p-3.5 text-[16px] leading-snug text-[#F5F1EC] placeholder:text-[#6F6860] outline-none focus:border-[#F2A65A] transition resize-none"
+                  className="w-full min-h-[84px] rounded-2xl border border-[#2A2724] bg-[#1A1816] p-3.5 text-[16px] leading-snug text-[#F5F1EC] placeholder:text-[#6F6860] outline-none focus:border-[color:var(--menu-accent)] transition resize-none"
                 />
               </div>
             </div>
@@ -113,13 +113,13 @@ export function ProductFlow({ product, tableLabel, onClose, onConfirm }: Props) 
                     <p className="text-[16px] font-bold leading-tight break-words">{product.name}</p>
                     <p className={cn('mt-1 text-[13px]', NIGHT.muted)}>{qty} {qty === 1 ? 'unidade' : 'unidades'}</p>
                   </div>
-                  <button type="button" onClick={() => setStep('choose')} className="text-[13px] font-semibold text-[#F2A65A] px-1 py-2">Editar</button>
+                  <button type="button" onClick={() => setStep('choose')} className="text-[13px] font-semibold text-[color:var(--menu-accent)] px-1 py-2">Editar</button>
                 </div>
                 {picked.map(({ group, choice }) => (
                   <div key={choice.id} className="flex items-center gap-3 border-t border-dashed border-[#2E2A26] pt-3.5">
                     {choice.imageUrl
                       ? <img src={choice.imageUrl} alt="" className="w-11 h-11 rounded-xl object-cover flex-shrink-0" />
-                      : <span aria-hidden className={cn('w-11 h-11 rounded-xl grid place-items-center flex-shrink-0 text-[#F2A65A]', 'bg-[#2A2420]')}><Check className="w-[18px] h-[18px]" strokeWidth={2.4} /></span>}
+                      : <span aria-hidden className={cn('w-11 h-11 rounded-xl grid place-items-center flex-shrink-0 text-[color:var(--menu-accent)]', 'bg-[#2A2420]')}><Check className="w-[18px] h-[18px]" strokeWidth={2.4} /></span>}
                     <span className="flex-1 min-w-0">
                       <span className="block text-[14px] font-semibold leading-tight break-words">{choice.name}</span>
                       <span className={cn('block text-[11.5px]', NIGHT.faint)}>{group}</span>
@@ -129,14 +129,14 @@ export function ProductFlow({ product, tableLabel, onClose, onConfirm }: Props) 
                 ))}
                 {note.trim() && (
                   <div className="flex items-start gap-2.5 rounded-[14px] bg-[#221E1B] p-3">
-                    <FileText className="w-[18px] h-[18px] flex-shrink-0 mt-px text-[#F2A65A]" strokeWidth={2} aria-hidden />
+                    <FileText className="w-[18px] h-[18px] flex-shrink-0 mt-px text-[color:var(--menu-accent)]" strokeWidth={2} aria-hidden />
                     <span className="text-[13px] leading-snug text-[#D8D1C9] break-words min-w-0">{note.trim()}</span>
                   </div>
                 )}
               </section>
 
               <section className={cn('rounded-[22px] p-[18px] flex flex-col gap-2.5', NIGHT.card)} aria-label="Resumo">
-                <h2 className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#F2A65A]">Resumo</h2>
+                <h2 className="text-[11px] font-bold uppercase tracking-[0.14em] text-[color:var(--menu-accent)]">Resumo</h2>
                 <div className="flex justify-between gap-3 text-[14px] text-[#D8D1C9]"><span>{product.name}</span><span className="tabular-nums whitespace-nowrap">{brl(baseCents)}</span></div>
                 {picked.filter((x) => x.choice.priceDeltaCents !== 0).map(({ group, choice }) => (
                   <div key={choice.id} className="flex justify-between gap-3 text-[14px] text-[#D8D1C9]">

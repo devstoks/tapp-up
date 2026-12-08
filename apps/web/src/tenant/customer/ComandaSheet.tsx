@@ -80,7 +80,7 @@ function Pill({ active, onClick, children }: { active: boolean; onClick: () => v
       aria-pressed={active}
       className={cn(
         'flex-shrink-0 h-9 px-4 rounded-full border text-[13px] font-medium whitespace-nowrap transition-colors',
-        active ? 'bg-[#F2A65A] border-[#F2A65A] text-[#1A120C] font-bold' : 'bg-[#171513] border-[#262320] text-[#D8D1C9]',
+        active ? 'bg-[var(--menu-accent)] border-[color:var(--menu-accent)] text-[#1A120C] font-bold' : 'bg-[#171513] border-[#262320] text-[#D8D1C9]',
       )}
     >{children}</button>
   )
@@ -113,7 +113,7 @@ function NoteEditor({ note, onSave }: { note: string; onSave: (n: string) => voi
       autoFocus value={text} maxLength={200} onChange={(e) => setText(e.target.value)} onBlur={done}
       onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); done() } }}
       placeholder="Ex.: sem açúcar" aria-label="Observação do item"
-      className="mt-1.5 w-full h-9 px-3 rounded-full border border-[#3A352F] bg-[#171513] text-[13px] text-white placeholder:text-white/40 outline-none focus:border-[#F2A65A]"
+      className="mt-1.5 w-full h-9 px-3 rounded-full border border-[#3A352F] bg-[#171513] text-[13px] text-white placeholder:text-white/40 outline-none focus:border-[color:var(--menu-accent)]"
     />
   )
 }
@@ -292,7 +292,7 @@ export function ComandaSheet(p: Props) {
                 <button
                   onClick={p.onSend}
                   disabled={p.submitting || !p.canOrder || blocked}
-                  className="w-full h-[54px] rounded-2xl bg-[#F2A65A] text-[#1A120C] text-[15px] font-bold flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed active:scale-[0.98] transition"
+                  className="w-full h-[54px] rounded-2xl bg-[var(--menu-accent)] text-[#1A120C] text-[15px] font-bold flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed active:scale-[0.98] transition"
                 >
                   {p.submitting ? 'Enviando…' : blocked ? 'Remova o item esgotado' : 'Enviar pedido'}
                 </button>
@@ -303,7 +303,7 @@ export function ComandaSheet(p: Props) {
                   <button
                     onClick={p.onCloseTab}
                     disabled={hasDraft}
-                    className="w-full h-[54px] rounded-2xl bg-[#F2A65A] text-[#1A120C] text-[13.5px] font-bold tracking-[0.12em] flex items-center justify-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] transition"
+                    className="w-full h-[54px] rounded-2xl bg-[var(--menu-accent)] text-[#1A120C] text-[13.5px] font-bold tracking-[0.12em] flex items-center justify-center gap-2 disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.98] transition"
                   >
                     <Receipt className="w-4 h-4" strokeWidth={1.8} /> ENCERRAR COMANDA
                   </button>

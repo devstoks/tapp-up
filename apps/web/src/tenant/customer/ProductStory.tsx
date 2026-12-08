@@ -122,8 +122,8 @@ export function ProductStory({ product, businessName, logoUrl, categoryName, can
 
         <div className="absolute left-3.5 right-3.5 top-[calc(env(safe-area-inset-top)+30px)] flex items-center gap-2.5">
           {logoUrl
-            ? <img src={logoUrl} alt="" className="w-9 h-9 rounded-full object-cover bg-[#F2A65A] flex-shrink-0" />
-            : <span aria-hidden className="w-9 h-9 rounded-full grid place-items-center bg-[#F2A65A] text-[#1A120C] flex-shrink-0"><Coffee className="w-[18px] h-[18px]" strokeWidth={2} /></span>}
+            ? <img src={logoUrl} alt="" className="w-9 h-9 rounded-full object-cover bg-[var(--menu-accent)] flex-shrink-0" />
+            : <span aria-hidden className="w-9 h-9 rounded-full grid place-items-center bg-[var(--menu-accent)] text-[#1A120C] flex-shrink-0"><Coffee className="w-[18px] h-[18px]" strokeWidth={2} /></span>}
           <span className="flex-1 min-w-0 flex flex-col leading-tight">
             <span className="text-[14px] font-bold truncate">{businessName}</span>
             <span className="text-[12px] text-white/75">{label}</span>
@@ -135,7 +135,7 @@ export function ProductStory({ product, businessName, logoUrl, categoryName, can
 
         <div className="absolute inset-x-0 bottom-0 px-5 pb-[calc(env(safe-area-inset-bottom)+16px)] flex flex-col gap-3 pointer-events-none">
           <div className="flex flex-wrap gap-2">
-            {categoryName && <span className="self-start rounded-full bg-[#F2A65A]/20 text-[#F2A65A] text-[12px] font-bold px-3 py-1.5">{categoryName}</span>}
+            {categoryName && <span className="self-start rounded-full bg-[var(--menu-accent)]/20 text-[color:var(--menu-accent)] text-[12px] font-bold px-3 py-1.5">{categoryName}</span>}
             {needsChoices && !product.soldOut && <span className="self-start rounded-full bg-white/10 text-white/90 text-[12px] font-semibold px-3 py-1.5">Monte do seu jeito</span>}
           </div>
           <h1 className="text-[34px] leading-[1.05] font-extrabold tracking-tight break-words">{product.name}</h1>

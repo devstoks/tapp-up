@@ -7,7 +7,7 @@ import { NavLink, useLocation } from 'react-router-dom'
 import { PageHeader, cx } from '../../panel/ui'
 import type { TenantInfo } from '../types'
 import { BrandMark } from './brandTheme'
-import { IconSquare, Initial, ROLE_LABEL, type IconTone } from './kit'
+import { IconSquare, Initial, personRole, type IconTone } from './kit'
 import { useCompanyAuth } from './auth'
 import { useLive } from './staff/live'
 import type { LucideIcon } from 'lucide-react'
@@ -30,11 +30,11 @@ export function UserCard({ className }: { className?: string }) {
   if (!user) return null
   return (
     <div className={cx('flex items-center gap-1 rounded-2xl bg-card p-2 shadow-[var(--adm-shadow)]', className)}>
-      <NavLink to="/admin/conta" className="flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-xl px-1 hover:bg-soft" aria-label={`${user.name}, ${ROLE_LABEL[user.role]}. Minha conta`}>
+      <NavLink to="/admin/conta" className="flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-xl px-1 hover:bg-soft" aria-label={`${user.name}, ${personRole(user)}. Minha conta`}>
         <Initial name={user.name} className="size-10 text-base" />
         <span className="min-w-0 leading-tight">
           <span className="block truncate text-[15px] font-semibold">{user.name}</span>
-          <span className="block whitespace-nowrap text-[13px] text-muted">{ROLE_LABEL[user.role]} · Trocar</span>
+          <span className="block whitespace-nowrap text-[13px] text-muted">{personRole(user)} · Trocar</span>
         </span>
       </NavLink>
       <button type="button" onClick={() => void logout()} aria-label="Trocar de pessoa" title="Trocar de pessoa" className="grid size-11 shrink-0 place-items-center rounded-xl text-muted hover:bg-soft hover:text-ink">

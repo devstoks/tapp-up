@@ -11,21 +11,43 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../../lib/api'
 import type { NicheInfo } from '../../../lib/types'
 import { Button, cx, useToast } from '../../../panel/ui'
-import type { CompanyRole, TenantInfo } from '../../types'
+import type { CompanyRole, StaffPosition, TenantInfo } from '../../types'
 import { useCompanyAuth } from '../auth'
 import { BrandMark } from '../brandTheme'
-import { IconSquare, Initial } from '../kit'
+import { IconSquare, Initial, POSITION_HELP, POSITION_LABEL } from '../kit'
+import { useFlow } from '../staff/flow'
 import { playDing, unlockSound } from '../staff/sound'
-import { READY_TEXT, buildSteps, makeSample, type Page, type Target, type TourRole } from './script'
-import { MENU, PAGES, SCREEN } from './Sim'
+import { ROLE_NAME, buildSteps, flagsFrom, makeSample, menuFor, readyText, type Page, type Target, type Toast, type TourRole } from './script'
+import { PAGES, SCREEN } from './Sim'
 
 type Stage = 'intro' | 'tour' | 'ready' | 'cleaning'
 
-export default function Tour({ tenant, role, firstTime, niche, onClose }: { tenant: TenantInfo; role: CompanyRole; firstTime: boolean; niche: NicheInfo | null; onClose: () => void }) {
+/** O passeio de quem entra: o dono vê o do dono; a equipe vê o do próprio cargo (Cozinha, Garçom ou Balcão). */
+const ownRole = (role: CompanyRole, position: StaffPosition | null): TourRole => (role === 'OWNER' ? 'owner' : position === 'KITCHEN' ? 'kitchen' : position === 'WAITER' ? 'waiter' : 'counter')
+
+/** O aviso de mentira no canto: o título e a linha de baixo de cada tipo. */
+const TOAST: Record<Toast, { title: string; sub: string; tone: 'warn' | 'accent' }> = {
+  novo: { title: 'Pedido novo', sub: 'Mesa 5 · 3 itens', tone: 'accent' },
+  balcao: { title: 'Pedido novo no balcão', sub: 'Mesa 5 · envie para a cozinha', tone: 'accent' },
+  conta: { title: 'Mesa 5 pediu a conta', sub: 'Toque na mesa para cobrar', tone: 'warn' },
+  chamado: { title: 'Mesa 5 chamou o garçom', sub: 'Vá até a mesa e toque em Já atendi', tone: 'warn' },
+  pronto: { title: 'Pedido pronto', sub: 'Levar à mesa 5', tone: 'accent' },
+  ocupada: { title: 'Mesa 5 foi ocupada', sub: 'Um cliente abriu a comanda', tone: 'accent' },
+}
+const WHO_INTRO: Record<TourRole, { title: string; help: string; time: string }> = {
+  owner: { title: 'Eu sou o dono', help: 'O turno inteiro, do pedido ao Caixa e ao Cardápio. Uns 4 minutos.', time: '4 min' },
+  counter: { title: POSITION_LABEL.COUNTER, help: POSITION_HELP.COUNTER, time: '2 min' },
+  waiter: { title: POSITION_LABEL.WAITER, help: POSITION_HELP.WAITER, time: '2 min' },
+  kitchen: { title: POSITION_LABEL.KITCHEN, help: POSITION_HELP.KITCHEN, time: '1 min' },
+}
+
+export default function Tour({ tenant, role, position, firstTime, niche, onClose }: { tenant: TenantInfo; role: CompanyRole; position: StaffPosition | null; firstTime: boolean; niche: NicheInfo | null; onClose: () => void }) {
   const toast = useToast()
   const { user } = useCompanyAuth()
+  const { viaCounter } = useFlow()
   const isOwner = role === 'OWNER'
-  const [who, setWho] = useState<TourRole>(isOwner ? 'owner' : 'staff')
+  const mine = ownRole(role, position)
+  const [who, setWho] = useState<TourRole>(mine)
   const [stage, setStage] = useState<Stage>('intro')
   const [idx, setIdx] = useState(0)
   const [sound, setSound] = useState(true)
@@ -36,7 +58,11 @@ export default function Tour({ tenant, role, firstTime, niche, onClose }: { tena
   const [progress, setProgress] = useState(0)
 
   const sample = useMemo(() => makeSample(niche?.items), [niche])
-  const steps = useMemo(() => buildSteps(who, sample), [who, sample])
+  // O passeio só mostra o que a empresa TEM: recursos ligados + o jeito da casa trabalhar (pedido direto ou pelo balcão).
+  const flags = useMemo(() => flagsFrom(tenant.features, viaCounter), [tenant.features, viaCounter])
+  const steps = useMemo(() => buildSteps(who, sample, flags), [who, sample, flags])
+  const menu = useMemo(() => menuFor(who, flags), [who, flags])
+  const pages = useMemo(() => menu.flatMap((g) => g.pages), [menu])
   const step = steps[Math.min(idx, steps.length - 1)]!
   const inTour = stage === 'tour'
   const target: Target | null = inTour ? step.target ?? null : null
@@ -106,9 +132,10 @@ export default function Tour({ tenant, role, firstTime, niche, onClose }: { tena
     }, 1600))
   }
 
-  const name = user?.name ?? (who === 'owner' ? 'Dono' : 'Equipe')
-  const roleLabel = who === 'owner' ? 'Dono' : 'Equipe'
-  const badge = snap.badge
+  const name = user?.name ?? (who === 'owner' ? 'Dono' : POSITION_LABEL[who === 'kitchen' ? 'KITCHEN' : who === 'waiter' ? 'WAITER' : 'COUNTER'])
+  const roleLabel = who === 'owner' ? 'Dono' : POSITION_LABEL[who === 'kitchen' ? 'KITCHEN' : who === 'waiter' ? 'WAITER' : 'COUNTER']
+  const badges = snap.badges
+  const hasMenu = pages.length > 0
   const bell = snap.toast ? 1 : 0
   const overlay = stage !== 'tour'
 
@@ -116,13 +143,13 @@ export default function Tour({ tenant, role, firstTime, niche, onClose }: { tena
     <div role="dialog" aria-modal="true" aria-labelledby="tour-title" className="fixed inset-0 z-[60] flex flex-col overflow-hidden bg-page lg:flex-row">
       <div inert={overlay} aria-hidden={overlay || undefined} className="contents">
         {/* Menu lateral (só computador e tablet deitado) */}
-        <aside className="hidden h-full w-60 shrink-0 flex-col px-3 lg:flex" aria-label="Menu do tutorial">
+        {hasMenu && <aside className="hidden h-full w-60 shrink-0 flex-col px-3 lg:flex" aria-label="Menu do tutorial">
           <div className="flex shrink-0 items-center gap-3 px-2 pb-3 pt-4">
             <BrandMark name={tenant.name} className="size-11" />
             <div className="min-w-0 flex-1 leading-tight"><p className="truncate text-[17px] font-bold">{tenant.name}</p><p className="flex items-center gap-1.5 text-sm font-semibold text-ok"><span className="size-2 rounded-full bg-dot-ok" aria-hidden />Ao vivo</p></div>
           </div>
           <nav className="min-h-0 flex-1 space-y-3 overflow-y-auto pb-2">
-            {MENU[who].map((g, n) => (
+            {menu.map((g, n) => (
               <div key={g.title ?? n}>
                 {g.title && <p className="mb-0.5 px-2.5 text-[12px] font-bold uppercase tracking-wider text-muted">{g.title}</p>}
                 <ul>
@@ -134,7 +161,7 @@ export default function Tour({ tenant, role, firstTime, niche, onClose }: { tena
                         <button type="button" onClick={() => (on ? undefined : nudgeNow())} aria-current={on ? 'page' : undefined} className={cx('flex min-h-11 w-full items-center gap-3 rounded-2xl px-2 py-0.5 text-left text-[15px] font-semibold transition', on ? 'bg-card shadow-[var(--adm-shadow)]' : 'hover:bg-white/60')}>
                           <IconSquare icon={P.icon} tone={P.tone} active={on} className="size-9" />
                           <span className="min-w-0 flex-1 truncate">{P.label}</span>
-                          {p === 'cozinha' && badge > 0 && <span className="grid min-w-6 place-items-center rounded-full bg-accent px-2 text-xs font-bold leading-6 text-ink" aria-label={`${badge} pedido novo`}>{badge}</span>}
+                          {(badges[p] ?? 0) > 0 && <span className="grid min-w-6 place-items-center rounded-full bg-accent px-2 text-xs font-bold leading-6 text-ink" aria-label={`${badges[p]} novo`}>{badges[p]}</span>}
                         </button>
                       </li>
                     )
@@ -149,7 +176,7 @@ export default function Tour({ tenant, role, firstTime, niche, onClose }: { tena
               <span className="min-w-0 leading-tight"><span className="block truncate text-[15px] font-semibold">{name}</span><span className="block text-[13px] text-muted">{roleLabel}</span></span>
             </div>
           </div>
-        </aside>
+        </aside>}
 
         {/* Tela de mentira */}
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
@@ -166,34 +193,34 @@ export default function Tour({ tenant, role, firstTime, niche, onClose }: { tena
             </button>
             <button type="button" onClick={() => setLeaving(true)} aria-label="Sair do tutorial" className="grid size-11 place-items-center rounded-xl text-muted hover:bg-white/70 hover:text-ink"><X className="size-5" aria-hidden /></button>
           </header>
-          <nav aria-label="Telas" className="flex shrink-0 gap-2 overflow-x-auto px-4 pb-2 lg:hidden">
-            {MENU[who].flatMap((g) => g.pages).map((p) => {
+          {hasMenu && <nav aria-label="Telas" className="flex shrink-0 gap-2 overflow-x-auto px-4 pb-2 lg:hidden">
+            {pages.map((p) => {
               const on = p === page
               return (
                 <button key={p} type="button" onClick={() => (on ? undefined : nudgeNow())} aria-current={on ? 'page' : undefined} className={cx('flex min-h-11 shrink-0 items-center gap-2 rounded-full px-4 text-[15px] font-semibold', on ? 'bg-ink text-white' : 'bg-card text-ink shadow-[var(--adm-shadow)]')}>
                   {PAGES[p].label.replace('Visão do dia', 'Hoje')}
-                  {p === 'cozinha' && badge > 0 && <span className="grid min-w-5 place-items-center rounded-full bg-accent px-1 text-[11px] font-bold leading-5 text-ink" aria-label={`${badge} pedido novo`}>{badge}</span>}
+                  {(badges[p] ?? 0) > 0 && <span className="grid min-w-5 place-items-center rounded-full bg-accent px-1 text-[11px] font-bold leading-5 text-ink" aria-label={`${badges[p]} novo`}>{badges[p]}</span>}
                 </button>
               )
             })}
-          </nav>
+          </nav>}
 
           {/* Os três avisos de "pedido novo": o som (botão abaixo), esta notificação e o número no menu Cozinha.
               No celular entra no fluxo (para não cobrir a mesa que a pessoa precisa tocar); no computador fica no canto. */}
           <div className="pointer-events-none shrink-0 px-4 md:px-6 lg:absolute lg:right-4 lg:top-[100px] lg:z-10 lg:w-[320px] lg:px-0" role="status" aria-live="polite">
             {snap.toast && (
               <div className="pointer-events-auto mb-2 flex items-center gap-3 rounded-2xl bg-card p-3.5 shadow-[var(--adm-shadow-lg)] ring-1 ring-line lg:mb-0">
-                <span aria-hidden className={cx('grid size-10 shrink-0 place-items-center rounded-xl', snap.toast === 'conta' ? 'bg-warn-soft text-warn' : 'bg-accent-soft text-accent-ink')}><Bell className="size-5" /></span>
+                <span aria-hidden className={cx('grid size-10 shrink-0 place-items-center rounded-xl', TOAST[snap.toast].tone === 'warn' ? 'bg-warn-soft text-warn' : 'bg-accent-soft text-accent-ink')}><Bell className="size-5" /></span>
                 <span className="min-w-0 leading-tight">
-                  <span className="block text-[15px] font-bold">{snap.toast === 'conta' ? 'Mesa 5 pediu a conta' : 'Pedido novo'}</span>
-                  <span className="block text-[14px] text-muted">{snap.toast === 'conta' ? 'Toque na mesa para cobrar' : 'Mesa 5 · 3 itens'}</span>
+                  <span className="block text-[15px] font-bold">{TOAST[snap.toast].title}</span>
+                  <span className="block text-[14px] text-muted">{TOAST[snap.toast].sub}</span>
                 </span>
               </div>
             )}
           </div>
 
           <div ref={main} id="tour-main" className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-2 md:px-6 lg:px-8">
-            <div className="@container">{SCREEN[page]({ s: sample, snap, act })}</div>
+            <div className="@container">{SCREEN[page]({ s: sample, snap, act, flags })}</div>
           </div>
 
         </div>
@@ -202,7 +229,7 @@ export default function Tour({ tenant, role, firstTime, niche, onClose }: { tena
         {inTour && (
           <aside aria-label="Tutorial" className="flex max-h-[54dvh] shrink-0 flex-col border-t-2 border-accent-ink bg-card shadow-[0_-12px_30px_rgba(0,0,0,0.06)] lg:max-h-none lg:w-[360px] lg:border-l-2 lg:border-t-0 lg:shadow-none">
             <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto p-4 max-lg:pb-9 max-lg:[mask-image:linear-gradient(to_bottom,#000_calc(100%-28px),transparent)] sm:p-5">
-              <span className="inline-flex min-h-8 items-center rounded-full bg-accent-ink px-3.5 text-[14px] font-semibold text-white">Tutorial {who === 'owner' ? 'do Dono' : 'da Equipe'} · passo {idx + 1} de {steps.length}</span>
+              <span className="inline-flex min-h-8 items-center rounded-full bg-accent-ink px-3.5 text-[14px] font-semibold text-white">Tutorial {ROLE_NAME[who]} · passo {idx + 1} de {steps.length}</span>
               <div className="flex gap-1" aria-hidden>{steps.map((_, i) => <span key={i} className={cx('h-1.5 flex-1 rounded-full', i <= idx ? 'bg-accent-ink' : 'bg-line')} />)}</div>
               <h2 id="tour-title" ref={heading} tabIndex={-1} style={{ outline: 'none' }} className="text-[24px] font-bold leading-[1.15] tracking-tight lg:text-[26px]">{step.title}</h2>
               <p className="text-[16px] leading-relaxed lg:text-[17px]">{step.text}</p>
@@ -215,7 +242,7 @@ export default function Tour({ tenant, role, firstTime, niche, onClose }: { tena
               {step.sound && (
                 <>
                   <Button variant="secondary" onClick={() => void hear()} className="!min-h-12 w-full"><Volume2 className="size-5" aria-hidden /> Ouvir o som do aviso</Button>
-                  {soundOk === false && <p className="text-[14px] leading-snug text-muted">Este aparelho não deixou tocar o som agora. Na loja, ligue o som em Cozinha. O aviso na tela aparece do mesmo jeito.</p>}
+                  {soundOk === false && <p className="text-[14px] leading-snug text-muted">Este aparelho não deixou tocar o som agora. Na loja, ligue o som no botão do sino. O aviso na tela aparece do mesmo jeito.</p>}
                 </>
               )}
               {nudge && <p role="status" className="rounded-xl bg-warn-soft px-3.5 py-2.5 text-[14px] font-semibold leading-snug text-warn">{target ? 'Quase! Neste passo o certo é tocar no item destacado.' : 'Neste tutorial o menu segue o roteiro. Use o botão grande para avançar.'}</p>}
@@ -236,20 +263,27 @@ export default function Tour({ tenant, role, firstTime, niche, onClose }: { tena
               <div className="space-y-6">
                 <div className="space-y-3">
                   <h1 id="tour-title" ref={heading} tabIndex={-1} style={{ outline: 'none' }} className="text-[30px] font-bold leading-[1.1] tracking-tight sm:text-[38px]">Vamos entender o fluxo de trabalho</h1>
-                  <p className="text-[17px] leading-relaxed sm:text-[18px]">Vou simular um turno com pedidos de mentira, para você ver o que acontece em cada tela e por quê. Nada do que você tocar aqui fica salvo.{isOwner && ' Quem vai usar o painel?'}</p>
+                  <p className="text-[17px] leading-relaxed sm:text-[18px]">Vou simular um turno com pedidos de mentira, para você ver o que acontece em cada tela e por quê. Nada do que você tocar aqui fica salvo. Só aparece o que a sua casa tem ligado.</p>
                 </div>
                 <div className="flex flex-wrap gap-3.5">
-                  {isOwner && (
-                    <button type="button" onClick={() => start('owner')} className="flex min-w-[240px] flex-1 flex-col items-start gap-1.5 rounded-3xl border-2 border-accent-ink bg-accent-soft p-5 text-left">
-                      <span className="text-[22px] font-bold">Eu sou o dono</span>
-                      <span className="text-[15px] leading-snug">Hoje, Salão, Cozinha, Caixa, Cardápio e Estoque. Uns 4 minutos.</span>
-                    </button>
-                  )}
-                  <button type="button" onClick={() => start('staff')} className={cx('flex min-w-[240px] flex-1 flex-col items-start gap-1.5 rounded-3xl p-5 text-left', isOwner ? 'border-2 border-transparent bg-soft' : 'border-2 border-accent-ink bg-accent-soft')}>
-                    <span className="text-[22px] font-bold">{isOwner ? 'Sou da equipe' : 'Começar o tutorial'}</span>
-                    <span className="text-[15px] leading-snug">{isOwner ? 'Garçom, cozinha ou caixa: Cozinha e Salão. Uns 2 minutos.' : 'Cozinha e Salão, do pedido novo até o pagamento. Uns 2 minutos.'}</span>
+                  <button type="button" onClick={() => start(mine)} className="flex min-w-[240px] flex-1 flex-col items-start gap-1.5 rounded-3xl border-2 border-accent-ink bg-accent-soft p-5 text-left">
+                    <span className="text-[22px] font-bold">{isOwner ? WHO_INTRO.owner.title : `Começar o tutorial · ${WHO_INTRO[mine].title}`}</span>
+                    <span className="text-[15px] leading-snug">{WHO_INTRO[mine].help}</span>
                   </button>
                 </div>
+                {isOwner && (
+                  <div>
+                    <p className="mb-2 text-[15px] font-semibold text-muted">Ou veja como cada cargo da equipe trabalha, para treinar quem entra:</p>
+                    <div className="grid gap-2.5 sm:grid-cols-3">
+                      {(['counter', 'waiter', 'kitchen'] as const).map((r) => (
+                        <button key={r} type="button" onClick={() => start(r)} className="flex flex-col items-start gap-1 rounded-2xl bg-soft p-4 text-left hover:bg-[#e8e8ed]">
+                          <span className="text-[18px] font-bold">{WHO_INTRO[r].title}</span>
+                          <span className="text-[13px] leading-snug text-muted">Uns {WHO_INTRO[r].time}.</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <div className="flex justify-end"><Button variant="ghost" onClick={leave}>Agora não</Button></div>
               </div>
             )}
@@ -257,7 +291,7 @@ export default function Tour({ tenant, role, firstTime, niche, onClose }: { tena
               <div className="space-y-6">
                 <div className="space-y-3">
                   <h1 id="tour-title" ref={heading} tabIndex={-1} style={{ outline: 'none' }} className="text-[30px] font-bold leading-[1.1] tracking-tight sm:text-[38px]">Pronto para começar?</h1>
-                  <p className="text-[17px] leading-relaxed sm:text-[18px]">{READY_TEXT[who]}</p>
+                  <p className="text-[17px] leading-relaxed sm:text-[18px]">{readyText(who, flags)}</p>
                   <p className="text-[16px] leading-relaxed text-muted">Ao tocar em <b className="text-ink">Estou pronto</b>, os pedidos e os valores de teste somem. Nada do que você tocou foi salvo: a loja fica exatamente como você configurou, com mesas livres e o cardápio e a equipe do jeito que você deixou.</p>
                 </div>
                 <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">

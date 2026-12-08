@@ -21,6 +21,8 @@ import { lockCompany } from '../lib/storageUsage.js'
 import { ACTIVE_TAB_STATUSES, deviceDisplay, loadSettings, loadTabTotals, loadTabView, settleIfPaid } from '../lib/tabs.js'
 import { tabTotals } from '../lib/orders.js'
 import { requireFeature } from '../lib/tenant.js'
+import type { StaffEvent } from '../lib/events.js'
+import { effectivePosition, type StaffPosition } from '../lib/position.js'
 import { consumeForOrderDetailed, qtyLabel, type StockShort } from '../lib/stock.js'
 import { loyaltyBlockForStaff } from '../lib/loyalty.js'
 import { loadMembers } from '../lib/members.js'
@@ -35,6 +37,17 @@ const ORDER_FLOW = ['RECEIVED', 'PREPARING', 'READY', 'DELIVERED'] as const
 type Flow = (typeof ORDER_FLOW)[number]
 
 const reasonSchema = z.object({ reason: z.string().trim().min(1, 'Informe o motivo.').max(200, 'Motivo: no máximo 200 letras.') })
+
+/**
+ * Quais avisos cada cargo recebe (controle de fluxo por área). Dono e Balcão recebem tudo.
+ *  - Cozinha: só pedidos, e só os que já foram liberados para ela (pedido parado no balcão não toca a campainha da cozinha).
+ *  - Garçom: tudo do salão (chamados, mesa ocupada, conta pedida, pedido pronto, pagamento) e nada de estoque, avaliação ou fidelidade.
+ */
+export function eventVisibleTo(position: StaffPosition | null, e: StaffEvent): boolean {
+  if (position === 'KITCHEN') return e.type.startsWith('order.') && !(e.type === 'order.created' && e.viaCounter === true)
+  if (position === 'WAITER') return !(e.type === 'stock.updated' || e.type === 'review.created' || e.type.startsWith('loyalty.'))
+  return true
+}
 
 export function tenantStaffRoutes({ db, events }: Ctx) {
   const r = Router()
@@ -63,7 +76,8 @@ export function tenantStaffRoutes({ db, events }: Ctx) {
     send('retry: 3000\n\n') // se cair, o navegador tenta de novo em 3 s, sozinho
     send(`event: hello\ndata: ${JSON.stringify({ at: Date.now() })}\n\n`)
 
-    const unsub = events.subscribe(companyId, (e) => send(`id: ${e.id}\nevent: change\ndata: ${JSON.stringify(e)}\n\n`))
+    const position = effectivePosition(req.companyUser!)
+    const unsub = events.subscribe(companyId, (e) => { if (eventVisibleTo(position, e)) send(`id: ${e.id}\nevent: change\ndata: ${JSON.stringify(e)}\n\n`) })
     const ping = setInterval(() => send(': ping\n\n'), PING_MS)
     const expire = setTimeout(() => res.end(), MAX_STREAM_MS)
     const forget = events.addStream(() => res.end())
@@ -79,12 +93,12 @@ export function tenantStaffRoutes({ db, events }: Ctx) {
   // ───────────── Cozinha: pedidos ─────────────
   const orderDto = (o: {
     id: string; number: number; status: string; note: string | null; totalCents: number; createdAt: Date
-    preparingAt: Date | null; readyAt: Date | null; deliveredAt: Date | null; canceledAt: Date | null; cancelReason: string | null
+    sentToKitchenAt: Date | null; preparingAt: Date | null; readyAt: Date | null; deliveredAt: Date | null; canceledAt: Date | null; cancelReason: string | null
     tabId: string; device: { label: string; name: string | null } | null; tab: { status: string; table: { number: string } }
     items: { id: string; name: string; quantity: number; unitPriceCents: number; note: string | null; dinerName: string | null; choices: unknown }[]
   }) => ({
     id: o.id, number: o.number, status: o.status, note: o.note, totalCents: o.totalCents, createdAt: o.createdAt,
-    preparingAt: o.preparingAt, readyAt: o.readyAt, deliveredAt: o.deliveredAt, canceledAt: o.canceledAt, cancelReason: o.cancelReason,
+    sentToKitchenAt: o.sentToKitchenAt, preparingAt: o.preparingAt, readyAt: o.readyAt, deliveredAt: o.deliveredAt, canceledAt: o.canceledAt, cancelReason: o.cancelReason,
     tabId: o.tabId, tabStatus: o.tab.status, tableNumber: o.tab.table.number, deviceLabel: deviceDisplay(o.device),
     items: o.items.map((i) => ({ id: i.id, name: i.name, quantity: i.quantity, unitPriceCents: i.unitPriceCents, note: i.note, dinerName: i.dinerName, choices: i.choices as { group: string; name: string; priceDeltaCents: number }[] })),
   })
@@ -98,10 +112,12 @@ export function tenantStaffRoutes({ db, events }: Ctx) {
   r.get('/orders', async (req, res) => {
     const companyId = req.tenant!.id
     const scope = req.query.scope === 'recent' ? 'recent' : 'active'
+    // A cozinha só enxerga o que já foi liberado para ela; o balcão e o dono veem também o que ainda espera o envio.
+    const released = effectivePosition(req.companyUser!) === 'KITCHEN' ? { sentToKitchenAt: { not: null } } : {}
     const rows = scope === 'active'
-      ? await db.order.findMany({ where: { companyId, status: { in: ['RECEIVED', 'PREPARING', 'READY'] } }, orderBy: { createdAt: 'asc' }, take: 200, include: orderInclude })
+      ? await db.order.findMany({ where: { companyId, ...released, status: { in: ['RECEIVED', 'PREPARING', 'READY'] } }, orderBy: { createdAt: 'asc' }, take: 200, include: orderInclude })
       : await db.order.findMany({
-        where: { companyId, OR: [{ status: 'DELIVERED', deliveredAt: { gte: new Date(Date.now() - 12 * 3600e3) } }, { status: 'CANCELED', canceledAt: { gte: new Date(Date.now() - 12 * 3600e3) } }] },
+        where: { companyId, ...released, OR: [{ status: 'DELIVERED', deliveredAt: { gte: new Date(Date.now() - 12 * 3600e3) } }, { status: 'CANCELED', canceledAt: { gte: new Date(Date.now() - 12 * 3600e3) } }] },
         orderBy: { createdAt: 'desc' }, take: 100, include: orderInclude,
       })
     res.setHeader('Cache-Control', 'no-store')
@@ -116,10 +132,18 @@ export function tenantStaffRoutes({ db, events }: Ctx) {
     const companyId = req.tenant!.id
     const id = uuidParam(req.params.id)
     const { status: to } = parse(z.object({ status: z.enum(ORDER_FLOW) }), req.body)
-    const order = await db.order.findFirst({ where: { id, companyId } })
+    const position = effectivePosition(req.companyUser!)
+    // O garçom só leva o pedido pronto à mesa: marcar "Entregue" é com ele; preparar é da cozinha.
+    if (position === 'WAITER' && to !== 'DELIVERED') throw new HttpError(403, 'O cargo Garçom só marca o pedido como entregue.', 'FORBIDDEN_POSITION')
+    const order = await db.order.findFirst({ where: { id, companyId }, include: { tab: { select: { table: { select: { number: true } } } } } })
     if (!order) throw new HttpError(404, 'Pedido não encontrado.', 'NOT_FOUND')
     if (order.status === 'CANCELED') throw new HttpError(409, 'Este pedido foi cancelado.', 'ORDER_CANCELED')
     const from = order.status as Flow
+    // Pedido ainda parado no balcão (empresa com "passa pelo balcão"): a cozinha nem o vê; o garçom não prepara.
+    // Quem é do balcão (ou o dono) que mexe nele de frente está, na prática, liberando-o: o envio é registrado junto.
+    const stillAtCounter = order.sentToKitchenAt === null && from !== to
+    if (stillAtCounter && position === 'KITCHEN') throw new HttpError(404, 'Pedido não encontrado.', 'NOT_FOUND')
+    if (stillAtCounter && position === 'WAITER') throw new HttpError(409, 'Este pedido ainda está no balcão, esperando ser enviado para a cozinha.', 'AT_COUNTER')
     let short: StockShort[] = []
     if (from !== to) {
       const iFrom = ORDER_FLOW.indexOf(from)
@@ -128,6 +152,7 @@ export function tenantStaffRoutes({ db, events }: Ctx) {
       const now = new Date()
       const stamps = { PREPARING: 'preparingAt', READY: 'readyAt', DELIVERED: 'deliveredAt' } as const
       const data: Record<string, unknown> = { status: to }
+      if (stillAtCounter) data.sentToKitchenAt = now
       for (const [state, col] of Object.entries(stamps)) {
         const idx = ORDER_FLOW.indexOf(state as Flow)
         if (idx <= iTo && idx > iFrom) data[col] = now // chegou (ou passou) por este estado agora
@@ -153,13 +178,32 @@ export function tenantStaffRoutes({ db, events }: Ctx) {
       } else {
         await move(db)
       }
-      events.publish(companyId, { type: 'order.updated', orderId: id, status: to, tabId: order.tabId })
+      events.publish(companyId, { type: 'order.updated', orderId: id, status: to, tabId: order.tabId, number: order.number, tableNumber: order.tab.table.number })
+      if (stillAtCounter) events.publish(companyId, { type: 'order.sent', orderId: id, number: order.number, tableNumber: order.tab.table.number })
       if (consumed > 0) events.publish(companyId, { type: 'stock.updated' })
     }
     const fresh = await db.order.findFirstOrThrow({ where: { id, companyId }, include: orderInclude })
     // A baixa nunca negativa o saldo: se algo mudou depois do pedido entrar na fila, baixou só o que havia e a tela da cozinha avisa.
     const stockWarning = short.length > 0 ? `Estoque insuficiente: ${short.map((x) => `faltaram ${qtyLabel(x.qty, x.unit)} de ${x.name}`).join('; ')}. A baixa foi parcial; confira o estoque.` : null
     res.json({ order: orderDto(fresh), ...(stockWarning ? { stockWarning } : {}) })
+  })
+
+  /**
+   * Balcão → cozinha. Só para a empresa que escolheu "pedido passa pelo balcão" (Ajustes): o pedido do cliente chega aqui parado e a cozinha só
+   * o vê depois deste toque. Repetir o toque não faz mal (já enviado devolve o pedido como está), e dois balcões tocando juntos mandam uma vez só.
+   */
+  r.post('/orders/:id/send-to-kitchen', async (req, res) => {
+    const companyId = req.tenant!.id
+    const id = uuidParam(req.params.id)
+    const order = await db.order.findFirst({ where: { id, companyId }, include: { tab: { select: { table: { select: { number: true } } } } } })
+    if (!order) throw new HttpError(404, 'Pedido não encontrado.', 'NOT_FOUND')
+    if (order.status === 'CANCELED') throw new HttpError(409, 'Este pedido foi cancelado.', 'ORDER_CANCELED')
+    if (order.sentToKitchenAt === null) {
+      const { count } = await db.order.updateMany({ where: { id, companyId, sentToKitchenAt: null, status: { not: 'CANCELED' } }, data: { sentToKitchenAt: new Date() } })
+      if (count === 1) events.publish(companyId, { type: 'order.sent', orderId: id, number: order.number, tableNumber: order.tab.table.number })
+    }
+    const fresh = await db.order.findFirstOrThrow({ where: { id, companyId }, include: orderInclude })
+    res.json({ order: orderDto(fresh) })
   })
 
   r.post('/orders/:id/cancel', async (req, res) => {
@@ -258,7 +302,7 @@ export function tenantStaffRoutes({ db, events }: Ctx) {
       const tab = await tx.tab.create({ data: { companyId, tableId: table.id, serviceFeeBps: settings.serviceFeeBps, partySize: body.partySize ?? null, openedByUserId: req.companyUser!.id } })
       return { tab, tableNumber: table.number }
     })
-    events.publish(companyId, { type: 'tab.opened', tabId: out.tab.id, tableNumber: out.tableNumber })
+    events.publish(companyId, { type: 'tab.opened', tabId: out.tab.id, tableNumber: out.tableNumber, by: 'staff' })
     res.status(201).json({ tab: { id: out.tab.id, tableNumber: out.tableNumber, status: out.tab.status, partySize: out.tab.partySize } })
   })
 

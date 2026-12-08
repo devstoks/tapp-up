@@ -246,10 +246,10 @@ export default function ProductWizard({ initial, businessName, categories, stora
 
   /** Foto do produto: o que mudou no rascunho vira chamadas ao servidor. Apaga primeiro (libera vaga), depois envia, depois ordena. */
   async function syncPhotos(id: string) {
-    const keep = new Set(photos.filter((p) => p.id && !p.recrop).map((p) => p.id!))
+    const keep = new Set(photos.filter((p) => p.id && !p.recrop && !p.autoRecrop).map((p) => p.id!))
     // 1. prepara os arquivos novos AGORA, antes de apagar qualquer coisa (se falhar aqui, nada mudou)
     const prepared = new Map<string, Blob>()
-    for (const p of photos) if (p.file || p.recrop) prepared.set(p.key, await renderCrop(p.file ?? p.url, p.crop))
+    for (const p of photos) if (p.file || p.recrop || p.autoRecrop) prepared.set(p.key, await renderCrop(p.file ?? p.url, p.crop))
     // 2. apaga as que saíram (ou que vão ser trocadas pelo recorte novo)
     for (const sid of serverIds.current.filter((x) => !keep.has(x))) {
       await api(`/tenant/admin/products/${id}/photos/${sid}`, { method: 'DELETE' })
@@ -330,7 +330,7 @@ export default function ProductWizard({ initial, businessName, categories, stora
         setProductId(id) // se um passo seguinte falhar, tentar de novo atualiza este produto em vez de criar outro
         setBase((b) => ({ ...b, fields: fpFields(fields) }))
       }
-      if (changed.photos) { at = 0; await syncPhotos(id) }
+      if (changed.photos || photos.some((p) => p.autoRecrop)) { at = 0; await syncPhotos(id) }
       if (changed.groups || (wasNew && groups.length > 0)) { at = 1; await syncOptions(id) }
       if (canRecipe && (changed.recipe || (wasNew && rows.length > 0))) {
         at = 2

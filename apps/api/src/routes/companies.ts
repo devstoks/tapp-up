@@ -50,6 +50,8 @@ const patchSchema = z.object({
   billingDay: z.number().int().min(1).max(28).optional(),
   niche: nicheField.optional(),
   brandPreset: presetField.optional(),
+  /** A empresa tinha escolhido a própria cor (Ajustes) e ela vale no lugar da da UPVO; true = apagar essa escolha e usar a da UPVO. */
+  clearCompanyBrandPreset: z.literal(true).optional(),
 })
 
 export function companyRoutes({ db, cfg, tenants }: Ctx) {
@@ -148,6 +150,7 @@ export function companyRoutes({ db, cfg, tenants }: Ctx) {
     // Empresa no servidor principal: número AO VIVO (a tabela está aqui). Em servidor secundário: o último resumo que ele mandou.
     const live = c.server.isPrimary ? await companyUsage(db, c.id) : null
     const now = new Date()
+    const own = c.server.isPrimary ? await db.companySettings.findUnique({ where: { companyId: c.id }, select: { brandPreset: true } }) : null
     res.json({
       storage: {
         quotaBytes: c.storageQuotaMb * MB,
@@ -161,7 +164,7 @@ export function companyRoutes({ db, cfg, tenants }: Ctx) {
         id: c.id, slug: c.slug, name: c.name, status: c.status, statusReason: c.statusReason, contactName: c.contactName,
         contactPhone: c.contactPhone, contactEmail: c.contactEmail, tablesCount: c.tablesCount, contractMonths: c.contractMonths,
         basePriceCents: canBilling ? c.basePriceCents : null, billingDay: c.billingDay, storageQuotaMb: c.storageQuotaMb, notes: c.notes,
-        niche: c.niche, brandPreset: c.brandPreset,
+        niche: c.niche, brandPreset: c.brandPreset, companyBrandPreset: own?.brandPreset ?? null,
         createdAt: c.createdAt, server: c.server,
       },
       // Logo e banner moram no disco do servidor da empresa. Caminhos relativos: a tela os abre no endereço da própria empresa.
@@ -271,8 +274,20 @@ export function companyRoutes({ db, cfg, tenants }: Ctx) {
     await db.$transaction(async (tx) => {
       const before = await tx.company.findUnique({ where: { id } })
       if (!before) throw new HttpError(404, 'Empresa não encontrada.', 'NOT_FOUND')
-      const data = Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined))
+      const { clearCompanyBrandPreset, ...rest } = body
+      const data = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined))
       const after = await tx.company.update({ where: { id }, data })
+      if (clearCompanyBrandPreset) {
+        const had = await tx.companySettings.findUnique({ where: { companyId: id }, select: { brandPreset: true } })
+        if (had?.brandPreset) {
+          await tx.companySettings.update({ where: { companyId: id }, data: { brandPreset: null } })
+          await writeAudit(tx, {
+            action: 'company.updated', actor, company: after, ip: req.ip,
+            summary: `${at(actor)} fez a empresa ${after.name} voltar a usar a cor da UPVO`,
+            details: { corPropriaApagada: had.brandPreset },
+          })
+        }
+      }
       const changed = Object.keys(data).filter((k) => (before as Record<string, unknown>)[k] !== (after as Record<string, unknown>)[k])
       if (!changed.length) return
       await writeAudit(tx, {

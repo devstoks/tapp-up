@@ -322,12 +322,15 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
         companyId, tabId, deviceId, idempotencyKey: body.idempotencyKey, note: body.note, expectedTotalCents: body.expectedTotalCents,
         items: body.items.map((i) => ({ productId: i.productId, quantity: i.quantity, note: i.note ?? null, choices: i.choices, dinerName: i.dinerName ?? null })),
         capPending: !newTab, stock: req.tenant!.features.includes('stock'),
+        sendToKitchen: !settings.ordersViaCounter, // "pedido passa pelo balcão": fica esperando o balcão enviar à cozinha
       })
       return { order, tabId, replay: false as const, newTab }
     })
 
     // O aviso para a cozinha sai DEPOIS de gravar de verdade (se saísse antes e a gravação falhasse, a cozinha veria um pedido fantasma).
-    if (!done.replay) events.publish(companyId, { type: 'order.created', orderId: done.order.id, number: done.order.number, tabId: done.tabId, tableNumber: table.number })
+    // Pedido que abriu a comanda também ocupa a mesa: o garçom é avisado de "mesa ocupada" como quando a mesa abre pelo cadastro.
+    if (!done.replay && done.newTab) events.publish(companyId, { type: 'tab.opened', tabId: done.tabId, tableNumber: table.number })
+    if (!done.replay) events.publish(companyId, { type: 'order.created', orderId: done.order.id, number: done.order.number, tabId: done.tabId, tableNumber: table.number, viaCounter: done.order.sentToKitchenAt == null })
 
     res.status(done.replay ? 200 : 201).json({
       replay: done.replay,

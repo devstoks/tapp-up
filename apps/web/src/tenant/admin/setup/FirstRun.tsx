@@ -10,6 +10,7 @@ import { api } from '../../../lib/api'
 import { useLoad } from '../../../lib/hooks'
 import type { TenantInfo } from '../../types'
 import { useCompanyAuth } from '../auth'
+import { useFlow } from '../staff/flow'
 import type { Onboarding } from './types'
 
 const SetupWizard = lazy(() => import('./SetupWizard'))
@@ -21,6 +22,7 @@ export const useFirstRun = () => useContext(Ctx)
 
 export function FirstRunProvider({ tenant, children }: { tenant: TenantInfo; children: ReactNode }) {
   const { user } = useCompanyAuth()
+  const flow = useFlow()
   const ob = useLoad(() => api<Onboarding>('/tenant/admin/onboarding'), [])
   const [phase, setPhase] = useState<Phase>(null)
   const decided = useRef(false)
@@ -47,9 +49,9 @@ export function FirstRunProvider({ tenant, children }: { tenant: TenantInfo; chi
           />
         </Suspense>
       )}
-      {phase === 'tour' && data && user && (
+      {phase === 'tour' && flow.ready && data && user && (
         <Suspense fallback={null}>
-          <Tour tenant={tenant} role={user.role} firstTime={!data.tutorial.seen} niche={data.identity.niche} onClose={() => { setPhase(null); void ob.reload() }} />
+          <Tour tenant={tenant} role={user.role} position={user.position} firstTime={!data.tutorial.seen} niche={data.identity.niche} onClose={() => { setPhase(null); void ob.reload() }} />
         </Suspense>
       )}
     </Ctx.Provider>

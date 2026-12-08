@@ -13,7 +13,7 @@ export type Meta = {
 }
 
 /** Cor da marca: `main` é a cor viva, `deep` a escura (para texto sobre fundo claro) e `soft` o fundo suave. */
-export type BrandPreset = { id: string; label: string; main: string; deep: string; soft: string }
+export type BrandPreset = { id: string; label: string; main: string; deep: string; soft: string; night: string; night2: string }
 /** Tipo de negócio com o que a prévia precisa: 3 categorias e 2 itens de exemplo. */
 export type NicheInfo = { key: string; label: string; categories: string[]; items: { name: string; priceCents: number }[] }
 
@@ -50,6 +50,8 @@ export type CompanyDetail = {
     contactEmail: string | null; tablesCount: number; contractMonths: number | null; basePriceCents: number | null; billingDay: number
     storageQuotaMb: number; notes: string | null; createdAt: string
     niche: string | null; brandPreset: string
+    /** A cor que a própria empresa escolheu em Ajustes (vale no lugar da da UPVO). Nulo = ela não escolheu (ou mora em outro servidor). */
+    companyBrandPreset: string | null
     server: ServerRef & { slug: string; publicHost: string | null }
   }
   /** Logo e banner. `path` é relativo: abre no endereço da própria empresa. `editable: false` = a empresa mora em outro servidor. */

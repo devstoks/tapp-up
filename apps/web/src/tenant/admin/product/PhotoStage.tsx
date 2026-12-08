@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight, ImagePlus, Loader2, Minus, Plus, Replace, Star, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent, type ReactNode } from 'react'
 import { cx } from '../../../panel/ui'
-import { MAX_ZOOM, MIN_ZOOM, clampCrop, isDefaultCrop, loadBitmap, shownSize } from './crop'
+import { MAX_ZOOM, MIN_ZOOM, clampCrop, isDefaultCrop, isOffVertical, loadBitmap, shownSize } from './crop'
 import { NO_CROP, type Crop, type DPhoto } from './draft'
 import { PhoneFrame, ROW_B, ROW_H } from './PhoneFrame'
 
@@ -181,7 +181,10 @@ export default function PhotoStage({ photos, onChange, max, onError, phone, over
   const iconOnly = tier === 'icon'
   const showIcon = tier !== 'text'
   const label = (t: string) => (iconOnly ? null : t)
-  const caption = cur ? `Foto ${i + 1} de ${photos.length}${i === 0 ? ' (capa)' : ''} · arraste para enquadrar` : `Até ${max} fotos · toque no celular`
+  const off = !!nat && isOffVertical(nat.w, nat.h)
+  const caption = cur
+    ? off ? `Fora da vertical · arraste e use o zoom` : `Foto ${i + 1} de ${photos.length}${i === 0 ? ' (capa)' : ''} · arraste para enquadrar`
+    : `Até ${max} fotos · toque no celular`
 
   return (
     <div className="flex items-stretch justify-center gap-3" style={{ height: phone.h + ROW_H + ROW_B }}>
@@ -228,7 +231,12 @@ export default function PhotoStage({ photos, onChange, max, onError, phone, over
               >
                 <img
                   key={cur.key} src={cur.url} alt={`Foto ${i + 1} do produto`} draggable={false}
-                  onLoad={(e) => { const t = e.currentTarget; setNatural((m) => ({ ...m, [cur.key]: { w: t.naturalWidth, h: t.naturalHeight } })) }}
+                  onLoad={(e) => {
+                    const t = e.currentTarget
+                    setNatural((m) => ({ ...m, [cur.key]: { w: t.naturalWidth, h: t.naturalHeight } }))
+                    // Foto já salva que NÃO é vertical (de antes do recorte automático): marca para ser recortada de novo ao salvar, do jeito que está na prévia.
+                    if (cur.id && !cur.autoRecrop && isOffVertical(t.naturalWidth, t.naturalHeight)) onChange(photos.map((p) => (p.key === cur.key ? { ...p, autoRecrop: true } : p)))
+                  }}
                   className={size ? 'pointer-events-none absolute left-1/2 top-1/2 max-w-none' : 'pointer-events-none absolute inset-0 size-full object-cover'}
                   style={size ? { width: size.w, height: size.h, transform: `translate(calc(-50% + ${cur.crop.x * stage.w}px), calc(-50% + ${cur.crop.y * stage.h}px))` } : undefined}
                 />

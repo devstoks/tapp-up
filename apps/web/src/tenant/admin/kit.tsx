@@ -65,6 +65,18 @@ export function Initial({ name, className }: { name: string; className?: string 
 
 export const ROLE_LABEL = { OWNER: 'Dono', STAFF: 'Equipe' } as const
 
+/** O cargo de cada um, em palavras do dia a dia. */
+export const POSITION_LABEL = { KITCHEN: 'Cozinha', COUNTER: 'Balcão', WAITER: 'Garçom' } as const
+/** Uma linha para o dono entender o que cada cargo vê e recebe (aparece ao criar ou editar a conta). */
+export const POSITION_HELP = {
+  KITCHEN: 'Vê só os pedidos chegando, em tela cheia e sem menu. Marca o preparo e o pronto.',
+  COUNTER: 'Recebe os pedidos e envia para a cozinha (se a casa escolher passar pelo balcão). Cardápio, mesas, comandas e caixa.',
+  WAITER: 'Salão, mesas e comandas. É avisado quando a mesa chama, é ocupada ou pede a conta, e quando um pedido fica pronto para levar.',
+} as const
+/** "Dono", "Cozinha", "Balcão" ou "Garçom": o que mostrar ao lado do nome de alguém. */
+export const personRole = (p: { role: 'OWNER' | 'STAFF'; position: keyof typeof POSITION_LABEL | null }) =>
+  p.role === 'OWNER' ? ROLE_LABEL.OWNER : POSITION_LABEL[p.position ?? 'COUNTER']
+
 // ───────── Abas em pílula ─────────
 /**
  * Escolha entre poucas opções ("Todas / Ocupadas / Chamando"). É um grupo de abas de verdade (role="tab") para quem usa leitor de tela.

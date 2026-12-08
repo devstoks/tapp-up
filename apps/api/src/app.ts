@@ -6,6 +6,7 @@ import type { Config } from './env.js'
 import { requireUser } from './lib/auth.js'
 import { HttpError, errorHandler } from './lib/errors.js'
 import { requireCompanyUser } from './lib/companyAuth.js'
+import { requirePositionAccess } from './lib/position.js'
 import { localControl, remoteControl, type Control } from './lib/control.js'
 import { EventHub } from './lib/events.js'
 import { publicIdentity } from './lib/identity.js'
@@ -129,6 +130,8 @@ export function createApp(db: Db, cfg: Config, deps: Deps = {}) {
   // Admin do restaurante: precisa de login da EMPRESA (cookie próprio, preso à empresa do endereço).
   const admin = Router()
   admin.use(requireCompanyUser(db, cfg))
+  // Cargo: Cozinha e Garçom só alcançam as rotas deles (Dono e Balcão passam direto). Ver lib/position.ts.
+  admin.use(requirePositionAccess)
   admin.use(tenantMenuRoutes(ctx))
   admin.use(tenantOptionsRoutes(ctx))
   admin.use(tenantSettingsRoutes(ctx))

@@ -126,9 +126,9 @@ export function EntryFlow(p: Props) {
                     key={n}
                     type="button"
                     onClick={() => pick([n])}
-                    className="w-full h-14 px-4 rounded-2xl border border-[#2A2724] bg-[#1A1816] flex items-center gap-3 text-left active:scale-[0.98] active:border-[#F2A65A] transition"
+                    className="w-full h-14 px-4 rounded-2xl border border-[#2A2724] bg-[#1A1816] flex items-center gap-3 text-left active:scale-[0.98] active:border-[color:var(--menu-accent)] transition"
                   >
-                    <span className="w-8 h-8 rounded-full bg-[#2A2724] grid place-items-center text-[13px] font-bold text-[#F2A65A]" aria-hidden>{n.trim().charAt(0).toLocaleUpperCase('pt-BR')}</span>
+                    <span className="w-8 h-8 rounded-full bg-[#2A2724] grid place-items-center text-[13px] font-bold text-[color:var(--menu-accent)]" aria-hidden>{n.trim().charAt(0).toLocaleUpperCase('pt-BR')}</span>
                     <span className="flex-1 min-w-0 truncate text-[16px] font-semibold">{n}</span>
                   </button>
                 ))}
@@ -139,7 +139,7 @@ export function EntryFlow(p: Props) {
                   onClick={() => { setParty(1); setStep('party') }}
                   className="w-full h-14 rounded-2xl border border-dashed border-[#3A352F] text-[15px] font-semibold text-[#F5F1EC] flex items-center justify-center gap-2 active:scale-[0.98] transition"
                 >
-                  <UserRound className="w-4 h-4 text-[#F2A65A]" strokeWidth={2} /> Sou uma pessoa nova
+                  <UserRound className="w-4 h-4 text-[color:var(--menu-accent)]" strokeWidth={2} /> Sou uma pessoa nova
                 </button>
               </div>
             </motion.div>
@@ -188,7 +188,7 @@ export function EntryFlow(p: Props) {
                     autoComplete={i === 0 ? 'given-name' : 'off'}
                     maxLength={40}
                     enterKeyHint={i === shown.length - 1 ? 'go' : 'next'}
-                    className="w-full h-14 px-5 rounded-2xl border border-[#2A2724] bg-[#1A1816] text-[16px] text-[#F5F1EC] placeholder:text-[#6F6860] outline-none focus:border-[#F2A65A] transition"
+                    className="w-full h-14 px-5 rounded-2xl border border-[#2A2724] bg-[#1A1816] text-[16px] text-[#F5F1EC] placeholder:text-[#6F6860] outline-none focus:border-[color:var(--menu-accent)] transition"
                   />
                 ))}
                 {dupName === 'same' && <p role="alert" className="px-2 text-[13px] text-[#ffb4a8]">Use um nome diferente para cada pessoa, senão a cozinha não consegue separar.</p>}

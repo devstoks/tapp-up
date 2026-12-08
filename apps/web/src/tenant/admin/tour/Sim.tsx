@@ -2,29 +2,27 @@
  * As telas "de mentira" do passeio. Parecem o painel de verdade (mesmas cores, mesmos estados, mesmas palavras), mas só leem a
  * foto (`Snap`) do passo atual: nenhuma delas fala com a API. O que for tocado e não for o alvo do passo só faz o aviso "neste passo...".
  */
-import { Banknote, Boxes, ChefHat, LayoutDashboard, LayoutGrid, UtensilsCrossed, type LucideIcon } from 'lucide-react'
+import { Banknote, Boxes, ChefHat, ConciergeBell, LayoutDashboard, LayoutGrid, ReceiptText, Send, Store, UtensilsCrossed, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { brl } from '../../../lib/format'
 import { cx } from '../../../panel/ui'
 import { IconSquare, StateChip, type IconTone, type UiState } from '../kit'
-import type { Page, Sample, Snap, Target } from './script'
+import type { Flags, Page, Sample, Snap, Target } from './script'
 
 export const PAGES: Record<Page, { label: string; icon: LucideIcon; tone: IconTone }> = {
   hoje: { label: 'Visão do dia', icon: LayoutDashboard, tone: 'day' },
   salao: { label: 'Salão', icon: LayoutGrid, tone: 'day' },
+  comandas: { label: 'Comandas', icon: ReceiptText, tone: 'day' },
   cozinha: { label: 'Cozinha', icon: ChefHat, tone: 'day' },
+  balcao: { label: 'Balcão', icon: Store, tone: 'day' },
+  levar: { label: 'Para levar', icon: ConciergeBell, tone: 'day' },
   caixa: { label: 'Caixa', icon: Banknote, tone: 'day' },
   cardapio: { label: 'Cardápio', icon: UtensilsCrossed, tone: 'house' },
   estoque: { label: 'Estoque', icon: Boxes, tone: 'house' },
 }
-/** Os menus de cada cargo, como no painel de verdade: o dono vê tudo do dia a dia + a casa; a equipe, só o que usa no turno. */
-export const MENU: Record<'owner' | 'staff', { title?: string; pages: Page[] }[]> = {
-  owner: [{ title: 'No dia a dia', pages: ['hoje', 'salao', 'cozinha', 'caixa'] }, { title: 'Minha casa', pages: ['cardapio', 'estoque'] }],
-  staff: [{ pages: ['cozinha', 'salao'] }],
-}
 
 type Act = { target: Target | null; hit: (t: Target) => void; nudge: () => void }
-type P = { s: Sample; snap: Snap; act: Act }
+type P = { s: Sample; snap: Snap; act: Act; flags: Flags }
 
 /** Reais inteiros ("R$ 1.240"): nos quadrinhos do topo os centavos só atrapalham. */
 const reais = (cents: number) => `R$ ${Math.round(cents / 100).toLocaleString('pt-BR')}`
@@ -47,6 +45,7 @@ const BASE: { n: number; st: UiState; cents: number }[] = [
 function tables(s: Sample, snap: Snap) {
   return BASE.map((m) => {
     if (m.n !== 5) return m
+    if (snap.m5free) return { ...m, st: 'free' as UiState, cents: 0 }
     if (snap.bill === 'pago') return { ...m, st: 'free' as UiState, cents: 0 }
     if (snap.bill === 'pediu') return { ...m, st: 'bill' as UiState, cents: s.totalCents }
     return snap.order === 'none' ? m : { ...m, cents: s.totalCents }
@@ -67,7 +66,7 @@ function Tile({ label, value, sub, tint }: { label: string; value: string; sub: 
     </div>
   )
 }
-export function Hoje({ s, snap }: P) {
+export function Hoje({ s, snap, flags }: P) {
   const paid = snap.bill === 'pago'
   const sales = 124000 + (paid ? s.totalCents : 0)
   const orders = 26 + (paid ? 1 : 0)
@@ -84,13 +83,15 @@ export function Hoje({ s, snap }: P) {
       <div className="mt-4 grid gap-4 @2xl:grid-cols-2">
         <section className={card} aria-labelledby="sim-need">
           <h4 id="sim-need" className="text-lg font-bold">Precisa de você</h4>
-          <ul className="mt-3">
-            <li className="flex items-center gap-3 rounded-2xl bg-warn-soft px-3 py-3">
-              <span aria-hidden className="size-2.5 shrink-0 rounded-full bg-dot-warn" />
-              <span className="min-w-0 flex-1 text-[15px] font-semibold text-warn">O insumo principal está abaixo do mínimo</span>
-              <span className="shrink-0 text-sm text-muted">Estoque</span>
-            </li>
-          </ul>
+          {flags.stock ? (
+            <ul className="mt-3">
+              <li className="flex items-center gap-3 rounded-2xl bg-warn-soft px-3 py-3">
+                <span aria-hidden className="size-2.5 shrink-0 rounded-full bg-dot-warn" />
+                <span className="min-w-0 flex-1 text-[15px] font-semibold text-warn">O insumo principal está abaixo do mínimo</span>
+                <span className="shrink-0 text-sm text-muted">Estoque</span>
+              </li>
+            </ul>
+          ) : <p className="mt-3 rounded-2xl bg-ok-soft px-3 py-3 text-[15px] font-semibold text-ok">Nada precisando de você agora.</p>}
         </section>
         <section className={card} aria-labelledby="sim-top">
           <h4 id="sim-top" className="text-lg font-bold">Mais pedidos hoje</h4>
@@ -105,48 +106,66 @@ export function Hoje({ s, snap }: P) {
   )
 }
 
+// ───────── Comanda da Mesa 5 (a mesma no Salão e em Comandas) ─────────
+function Mesa5Panel({ s, act }: { s: Sample; act: Act }) {
+  return (
+    <section className={cx(card, 'mb-4')} aria-label="Comanda da Mesa 5">
+      <div className="flex flex-wrap items-center gap-2"><h4 className="text-xl font-bold">Mesa 5</h4><StateChip state="bill" /></div>
+      <ul className="mt-3 divide-y divide-line text-[15px]">
+        <li className="flex justify-between gap-3 py-2.5"><span>2 × {s.a.name}</span><span className="font-semibold">{brl(s.a.priceCents * 2)}</span></li>
+        <li className="flex justify-between gap-3 py-2.5"><span>1 × {s.b.name}</span><span className="font-semibold">{brl(s.b.priceCents)}</span></li>
+      </ul>
+      <p className="flex justify-between border-t border-line pt-3 text-lg font-bold"><span>Total</span><span>{s.total}</span></p>
+      <div className="mt-4 grid gap-2 sm:grid-cols-3">
+        <button type="button" onClick={() => act.hit('receber')} className={cx('min-h-12 rounded-2xl bg-ink px-4 text-[15px] font-bold text-white', hl(act, 'receber'))}>Receber no Pix</button>
+        <button type="button" onClick={act.nudge} className="min-h-12 rounded-2xl bg-soft px-4 text-[15px] font-semibold">Cartão na maquininha</button>
+        <button type="button" onClick={act.nudge} className="min-h-12 rounded-2xl bg-soft px-4 text-[15px] font-semibold">Dinheiro</button>
+      </div>
+    </section>
+  )
+}
+const PaidNote = ({ s }: { s: Sample }) => <p role="status" className="mb-4 rounded-2xl bg-ok-soft px-4 py-3 text-[15px] font-semibold text-ok">Pagamento recebido: Mesa 5, {s.total} no Pix. A mesa voltou a Livre.</p>
+/** O aviso de "Mesa 5 chamou o garçom", com o botão "Já atendi" (só com o recurso Chamar o garçom). */
+function CallBanner({ act }: { act: Act }) {
+  return (
+    <section className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl bg-bad-soft px-4 py-3" aria-label="Chamados">
+      <span aria-hidden className="size-2.5 shrink-0 rounded-full bg-dot-bad" />
+      <span className="min-w-0 flex-1 text-[15px] font-semibold text-bad">Mesa 5 chamou o garçom</span>
+      <button type="button" onClick={() => act.hit('atendi')} className={cx('min-h-11 rounded-xl bg-ink px-4 text-[15px] font-bold text-white', hl(act, 'atendi'))}>Já atendi</button>
+    </section>
+  )
+}
+
 // ───────── Salão ─────────
-export function Salao({ s, snap, act }: P) {
+export function Salao({ s, snap, act, flags }: P) {
   const list = tables(s, snap)
   const paid = snap.bill === 'pago'
   return (
     <>
       <Head title="Salão" sub={`${busy(s, snap)} de 10 mesas ocupadas.`} />
-      {paid && !snap.panel && <p role="status" className="mb-4 rounded-2xl bg-ok-soft px-4 py-3 text-[15px] font-semibold text-ok">Pagamento recebido: Mesa 5, {s.total} no Pix. A mesa voltou a Livre.</p>}
-      {snap.panel && (
-        <section className={cx(card, 'mb-4')} aria-label="Comanda da Mesa 5">
-          <div className="flex flex-wrap items-center gap-2"><h4 className="text-xl font-bold">Mesa 5</h4><StateChip state="bill" /></div>
-          <ul className="mt-3 divide-y divide-line text-[15px]">
-            <li className="flex justify-between gap-3 py-2.5"><span>2 × {s.a.name}</span><span className="font-semibold">{brl(s.a.priceCents * 2)}</span></li>
-            <li className="flex justify-between gap-3 py-2.5"><span>1 × {s.b.name}</span><span className="font-semibold">{brl(s.b.priceCents)}</span></li>
-          </ul>
-          <p className="flex justify-between border-t border-line pt-3 text-lg font-bold"><span>Total</span><span>{s.total}</span></p>
-          <div className="mt-4 grid gap-2 sm:grid-cols-3">
-            <button type="button" onClick={() => act.hit('receber')} className={cx('min-h-12 rounded-2xl bg-ink px-4 text-[15px] font-bold text-white', hl(act, 'receber'))}>Receber no Pix</button>
-            <button type="button" onClick={act.nudge} className="min-h-12 rounded-2xl bg-soft px-4 text-[15px] font-semibold">Cartão na maquininha</button>
-            <button type="button" onClick={act.nudge} className="min-h-12 rounded-2xl bg-soft px-4 text-[15px] font-semibold">Dinheiro</button>
-          </div>
-        </section>
-      )}
+      {paid && !snap.panel && <PaidNote s={s} />}
+      {flags.bell && snap.call && <CallBanner act={act} />}
+      {snap.panel && <Mesa5Panel s={s} act={act} />}
       <ul className="grid grid-cols-2 gap-3 @xl:grid-cols-3 @2xl:grid-cols-4 @4xl:grid-cols-5" aria-label="Mesas">
         {list.map((m) => {
           const free = m.st === 'free'
           const label = `Mesa ${m.n}`
+          const calling = m.n === 5 && snap.call
           const isTarget = m.n === 5 && act.target === 'mesa5'
           return (
             <li key={m.n}>
               <button
                 type="button"
                 onClick={() => (m.n === 5 ? act.hit('mesa5') : act.nudge())}
-                aria-label={`${label}, ${m.st === 'free' ? 'Livre' : m.st === 'open' ? 'Aberta' : 'Pediu a conta'}${m.cents ? `, ${brl(m.cents)}` : ''}`}
+                aria-label={`${label}, ${calling ? 'Chamando o garçom' : m.st === 'free' ? 'Livre' : m.st === 'open' ? 'Aberta' : 'Pediu a conta'}${m.cents ? `, ${brl(m.cents)}` : ''}`}
                 className={cx(
                   'flex min-h-[116px] w-full flex-col items-start gap-2 rounded-3xl p-3.5 text-left',
-                  free ? 'border-2 border-dashed border-dot-free bg-card/60' : m.st === 'bill' ? 'border-2 border-dot-warn bg-card shadow-[var(--adm-shadow)]' : 'border-2 border-transparent bg-card shadow-[var(--adm-shadow)]',
+                  calling ? 'border-2 border-dot-bad bg-card shadow-[var(--adm-shadow)]' : free ? 'border-2 border-dashed border-dot-free bg-card/60' : m.st === 'bill' ? 'border-2 border-dot-warn bg-card shadow-[var(--adm-shadow)]' : 'border-2 border-transparent bg-card shadow-[var(--adm-shadow)]',
                   isTarget && 'tour-hl',
                 )}
               >
                 <span className="text-lg font-bold">{label}</span>
-                <StateChip state={m.st} className="!text-[13px]" />
+                <StateChip state={calling ? 'alert' : m.st} className="!text-[13px]">{calling ? 'Chamando' : undefined}</StateChip>
                 <span className="text-[15px] font-semibold">{m.cents ? brl(m.cents) : ' '}</span>
               </button>
             </li>
@@ -157,14 +176,74 @@ export function Salao({ s, snap, act }: P) {
   )
 }
 
+// ───────── Comandas (a lista de contas abertas; é o lugar das mesas quando a empresa não tem o Salão) ─────────
+export function Comandas({ s, snap, act, flags }: P) {
+  const rows = tables(s, snap).filter((m) => m.st !== 'free')
+  const paid = snap.bill === 'pago'
+  return (
+    <>
+      <Head title="Comandas" sub={`${rows.length} ${rows.length === 1 ? 'conta aberta' : 'contas abertas'}.`} />
+      {paid && !snap.panel && <PaidNote s={s} />}
+      {flags.bell && snap.call && <CallBanner act={act} />}
+      {snap.panel && <Mesa5Panel s={s} act={act} />}
+      {rows.length === 0 ? <p className="rounded-2xl border border-dashed border-edge/40 px-3 py-8 text-center text-[15px] text-muted">Nenhuma comanda aberta.</p> : (
+        <ul className="space-y-2.5" aria-label="Comandas abertas">
+          {rows.map((m) => {
+            const isTarget = m.n === 5 && act.target === 'mesa5'
+            return (
+              <li key={m.n}>
+                <button type="button" onClick={() => (m.n === 5 ? act.hit('mesa5') : act.nudge())} className={cx('flex w-full flex-wrap items-center gap-3 rounded-2xl bg-card p-3.5 text-left shadow-[var(--adm-shadow)] border-2 border-transparent', isTarget && 'tour-hl')}>
+                  <span className="min-w-0 flex-1 basis-32 text-lg font-bold">Mesa {m.n}</span>
+                  <StateChip state={m.n === 5 && snap.call ? 'alert' : m.st} className="!text-[13px]">{m.n === 5 && snap.call ? 'Chamando' : undefined}</StateChip>
+                  <span className="w-24 text-right text-[15px] font-semibold">{m.cents ? brl(m.cents) : ' '}</span>
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </>
+  )
+}
+
+// ───────── Balcão (quando o pedido passa por ele antes da cozinha) ─────────
+export function Balcao({ s, snap, act }: P) {
+  const waiting = snap.order === 'balcao'
+  return (
+    <>
+      <Head title="Balcão" sub="Os pedidos chegam aqui primeiro. Confira e envie para a cozinha." />
+      {waiting ? (
+        <ul className="grid gap-3 @2xl:grid-cols-2">
+          <Ticket mark hot title="Mesa 5" age="agora" text={s.order.replace(' e ', ', ')} note="Obs.: tudo junto, por favor" primary hlc={hl(act, 'send')} label="Enviar para a cozinha" action={() => act.hit('send')} icon={<Send className="size-4" aria-hidden />} />
+        </ul>
+      ) : <p className="rounded-2xl border border-dashed border-edge/40 px-3 py-8 text-center text-[15px] text-muted">Nenhum pedido esperando. Quando uma mesa pedir, ele aparece aqui.</p>}
+    </>
+  )
+}
+
+// ───────── Para levar (garçom) ─────────
+export function Levar({ s, snap, act }: P) {
+  const ready = snap.order === 'pronto'
+  return (
+    <>
+      <Head title="Para levar" sub="Pedidos prontos esperando na cozinha." />
+      {ready ? (
+        <ul className="grid gap-3 @2xl:grid-cols-2">
+          <Ticket mark hot title="Mesa 5" age="pronto há 1 min" text={s.order.replace(' e ', ', ')} primary hlc={hl(act, 'deliver')} label="Entregue na mesa" action={() => act.hit('deliver')} />
+        </ul>
+      ) : <p className="rounded-2xl border border-dashed border-edge/40 px-3 py-8 text-center text-[15px] text-muted">Nada pronto para levar agora. Quando a cozinha terminar um pedido, você é avisado.</p>}
+    </>
+  )
+}
+
 // ───────── Cozinha ─────────
-function Ticket({ title, age, text, note, hot, action, label, primary, mark, hlc }: { title: string; age: string; text: string; note?: string; hot?: boolean; action?: () => void; label?: string; primary?: boolean; mark?: boolean; hlc?: string }) {
+function Ticket({ title, age, text, note, hot, action, label, primary, mark, hlc, icon }: { title: string; age: string; text: string; note?: string; hot?: boolean; action?: () => void; label?: string; primary?: boolean; mark?: boolean; hlc?: string; icon?: ReactNode }) {
   return (
     <li className={cx('flex flex-col gap-2 rounded-2xl bg-card p-3.5 shadow-[var(--adm-shadow)] border-2', hot ? 'border-accent-ink' : 'border-transparent')} {...(mark ? { 'data-tour-new': '' } : {})}>
       <div className="flex items-baseline justify-between gap-2"><span className="text-lg font-bold">{title}</span><span className="text-[13px] text-muted">{age}</span></div>
       <p className="text-[15px] leading-snug">{text}</p>
       {note && <p className="text-[14px] font-semibold text-warn">{note}</p>}
-      {label && action && <button type="button" onClick={action} className={cx('mt-1 min-h-12 rounded-xl px-3 text-[15px]', primary ? 'bg-ink font-bold text-white' : 'bg-soft font-semibold', hlc)}>{label}</button>}
+      {label && action && <button type="button" onClick={action} className={cx('mt-1 inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-3 text-[15px]', primary ? 'bg-ink font-bold text-white' : 'bg-soft font-semibold', hlc)}>{icon}{label}</button>}
     </li>
   )
 }
@@ -281,6 +360,7 @@ export function Estoque({ act }: P) {
 }
 
 export const SCREEN: Record<Page, (p: P) => ReactNode> = {
-  hoje: (p) => <Hoje {...p} />, salao: (p) => <Salao {...p} />, cozinha: (p) => <Cozinha {...p} />,
+  hoje: (p) => <Hoje {...p} />, salao: (p) => <Salao {...p} />, comandas: (p) => <Comandas {...p} />, cozinha: (p) => <Cozinha {...p} />,
+  balcao: (p) => <Balcao {...p} />, levar: (p) => <Levar {...p} />,
   caixa: (p) => <Caixa {...p} />, cardapio: (p) => <Cardapio {...p} />, estoque: (p) => <Estoque {...p} />,
 }

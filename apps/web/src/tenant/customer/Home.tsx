@@ -18,7 +18,7 @@ function Tile({ icon, title, hint, onClick, disabled, done }: { icon: ReactNode;
       type="button" onClick={onClick} disabled={disabled}
       className={cn('text-left rounded-[20px] p-4 flex flex-col gap-2.5 min-h-[112px] transition', NIGHT.card, disabled ? 'opacity-80' : 'active:scale-[0.98]')}
     >
-      <span className={cn('w-10 h-10 rounded-xl grid place-items-center', done ? 'bg-[#7BC47F]/15 text-[#7BC47F]' : 'bg-[#2A2420] text-[#F2A65A]')}>{icon}</span>
+      <span className={cn('w-10 h-10 rounded-xl grid place-items-center', done ? 'bg-[#7BC47F]/15 text-[#7BC47F]' : 'bg-[#2A2420] text-[color:var(--menu-accent)]')}>{icon}</span>
       <span className="text-[15px] font-semibold leading-tight">{title}</span>
       <span className={cn('text-[12px] leading-snug', NIGHT.muted)}>{hint}</span>
     </button>
@@ -29,7 +29,7 @@ function Tile({ icon, title, hint, onClick, disabled, done }: { icon: ReactNode;
 function Line({ icon, title, hint, onClick, href, disabled }: { icon: ReactNode; title: string; hint?: string; onClick?: () => void; href?: string; disabled?: boolean }) {
   const body = (
     <>
-      <span className="w-10 h-10 rounded-xl grid place-items-center flex-shrink-0 bg-[#2A2420] text-[#F2A65A]">{icon}</span>
+      <span className="w-10 h-10 rounded-xl grid place-items-center flex-shrink-0 bg-[#2A2420] text-[color:var(--menu-accent)]">{icon}</span>
       <span className="flex-1 min-w-0 text-left">
         <span className="block text-[15px] font-semibold leading-tight">{title}</span>
         {hint && <span className={cn('block mt-0.5 text-[12.5px] leading-snug break-words', NIGHT.muted)}>{hint}</span>}
@@ -136,7 +136,7 @@ export function Home({ company, tableNumber, customerName, state, hasTable, onOp
         <div className="relative h-[230px] flex-shrink-0 overflow-hidden">
           {company.bannerUrl
             ? <img src={company.bannerUrl} alt="" className="absolute inset-0 w-full h-full object-cover" />
-            : <div aria-hidden className="absolute inset-0 bg-gradient-to-br from-[#6B4A31] via-[#3A2418] to-[#1A110B]" />}
+            : <div aria-hidden className="absolute inset-0 bg-gradient-to-br from-[color-mix(in_srgb,var(--menu-accent)_50%,#000)] via-[color-mix(in_srgb,var(--menu-accent)_22%,#000)] to-[#1A110B]" />}
           <div aria-hidden className="absolute inset-0 bg-gradient-to-b from-[#0F0E0D]/10 via-[#0F0E0D]/20 to-[#0F0E0D]" />
           <div className="absolute top-[calc(env(safe-area-inset-top)+16px)] left-5 flex items-center gap-1.5 rounded-full bg-[#0F0E0D]/65 backdrop-blur-sm px-3 py-1.5 text-[12px] font-semibold">
             <span className="w-2 h-2 rounded-full bg-[#7BC47F]" aria-hidden /> Aberto agora
@@ -145,8 +145,8 @@ export function Home({ company, tableNumber, customerName, state, hasTable, onOp
 
         <div className="relative -mt-[54px] px-5 flex items-end gap-3.5">
           {company.logoUrl
-            ? <img src={company.logoUrl} alt={`Logo de ${company.name}`} className="w-[68px] h-[68px] rounded-[22px] object-cover border-[3px] border-[#0F0E0D] bg-[#F2A65A] flex-shrink-0" />
-            : <span aria-hidden className="w-[68px] h-[68px] rounded-[22px] grid place-items-center bg-[#F2A65A] text-[#1A120C] border-[3px] border-[#0F0E0D] flex-shrink-0"><Coffee className="w-8 h-8" strokeWidth={1.9} /></span>}
+            ? <img src={company.logoUrl} alt={`Logo de ${company.name}`} className="w-[68px] h-[68px] rounded-[22px] object-cover border-[3px] border-[#0F0E0D] bg-[var(--menu-accent)] flex-shrink-0" />
+            : <span aria-hidden className="w-[68px] h-[68px] rounded-[22px] grid place-items-center bg-[var(--menu-accent)] text-[#1A120C] border-[3px] border-[#0F0E0D] flex-shrink-0"><Coffee className="w-8 h-8" strokeWidth={1.9} /></span>}
           <div className="min-w-0 pb-1">
             <h1 className="text-[24px] leading-tight font-bold tracking-tight break-words">{company.name}</h1>
             {tableNumber && <span className={cn('text-[13px]', NIGHT.muted)}>Mesa {tableNumber}</span>}
@@ -163,7 +163,7 @@ export function Home({ company, tableNumber, customerName, state, hasTable, onOp
 
           <button
             type="button" onClick={onOpenMenu}
-            className="w-full flex items-center gap-3.5 rounded-[22px] bg-[#F2A65A] text-[#1A120C] p-[18px] text-left active:scale-[0.985] transition cta-nudge"
+            className="w-full flex items-center gap-3.5 rounded-[22px] bg-[var(--menu-accent)] text-[#1A120C] p-[18px] text-left active:scale-[0.985] transition cta-nudge"
           >
             <span className="w-[46px] h-[46px] rounded-[14px] bg-[#1A120C]/12 grid place-items-center flex-shrink-0"><UtensilsCrossed className="w-6 h-6" strokeWidth={2} /></span>
             <span className="flex-1 min-w-0">

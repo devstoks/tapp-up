@@ -26,10 +26,18 @@ const contrast = (a: string, b: string) => {
 }
 
 describe('catálogo de nichos e cores (sem banco)', () => {
-  it('tem 12 cores com ids únicos e hex válidos', () => {
-    assert.equal(BRAND_PRESETS.length, 12)
-    assert.equal(new Set(BRAND_PRESETS.map((p) => p.id)).size, 12)
-    for (const p of BRAND_PRESETS) for (const hex of [p.main, p.deep, p.soft]) assert.match(hex, /^#[0-9A-F]{6}$/, `${p.id} ${hex}`)
+  it('tem 24 cores com ids únicos e hex válidos', () => {
+    assert.equal(BRAND_PRESETS.length, 24)
+    assert.equal(new Set(BRAND_PRESETS.map((p) => p.id)).size, 24)
+    for (const p of BRAND_PRESETS) for (const hex of [p.main, p.deep, p.soft, p.night, p.night2]) assert.match(hex, /^#[0-9A-F]{6}$/, `${p.id} ${hex}`)
+  })
+
+  it('a cor do cardápio do cliente (night) fica legível no fundo escuro e com o texto escuro dos botões (contraste ≥ 7)', () => {
+    for (const p of BRAND_PRESETS) {
+      assert.ok(contrast(p.night, '#0F0D0C') >= 7, `${p.id}: night sobre o fundo = ${contrast(p.night, '#0F0D0C').toFixed(2)}`)
+      assert.ok(contrast(p.night, '#1A120C') >= 7, `${p.id}: texto escuro sobre night = ${contrast(p.night, '#1A120C').toFixed(2)}`)
+      assert.ok(contrast(p.night2, '#1A120C') >= 7, `${p.id}: texto escuro sobre night2 = ${contrast(p.night2, '#1A120C').toFixed(2)}`)
+    }
   })
 
   it('o tom escuro (deep) lê bem como TEXTO sobre branco e sobre o fundo suave (contraste ≥ 4,5)', () => {
@@ -115,7 +123,7 @@ describe('primeiros passos (Postgres real)', { skip }, () => {
       assert.equal(r.status, 200)
       assert.equal(r.body.niches.length, 10)
       assert.deepEqual(r.body.niches[0], { key: 'cafeteria', label: 'Cafeteria', categories: ['Cafés', 'Salgados', 'Doces'], items: [{ name: 'Cappuccino', priceCents: 1200 }, { name: 'Pão de queijo', priceCents: 900 }] })
-      assert.equal(r.body.brandPresets.length, 12)
+      assert.equal(r.body.brandPresets.length, 24)
     })
 
     it('cria empresa já com nicho e cor; sem informar, fica sem nicho e com a cor padrão', async () => {
@@ -247,14 +255,29 @@ describe('primeiros passos (Postgres real)', { skip }, () => {
       assert.equal(back.body.identity.companyPresetId, null)
     })
 
+    it('a UPVO vê a cor própria da empresa e pode apagá-la ("Usar a cor da UPVO na empresa")', async () => {
+      await co(A, 'PUT', '/settings', { brandPreset: 'marinho' })
+      await panelCall('PATCH', `/api/platform/companies/${A.id}`, { body: { brandPreset: 'terracota' } })
+      const d1 = await panelCall('GET', `/api/platform/companies/${A.id}`)
+      assert.equal(d1.body.company.brandPreset, 'terracota')
+      assert.equal(d1.body.company.companyBrandPreset, 'marinho')
+      assert.equal((await h.t(A.slug, 'GET', '/api/public/surface')).body.tenant.identity.presetId, 'marinho')
+
+      assert.equal((await panelCall('PATCH', `/api/platform/companies/${A.id}`, { body: { brandPreset: 'terracota', clearCompanyBrandPreset: true } })).status, 200)
+      assert.equal((await panelCall('GET', `/api/platform/companies/${A.id}`)).body.company.companyBrandPreset, null)
+      assert.equal((await h.t(A.slug, 'GET', '/api/public/surface')).body.tenant.identity.presetId, 'terracota')
+      assert.equal((await co(A, 'GET', '/settings')).body.identity.presetId, 'terracota')
+      assert.equal((await panelCall('PATCH', `/api/platform/companies/${A.id}`, { body: { clearCompanyBrandPreset: false } })).status, 400)
+    })
+
     it('quem abre o endereço da empresa já recebe a cor que vale e o logo (para pintar sem piscar)', async () => {
       await co(A, 'PUT', '/settings', { brandPreset: 'petroleo' })
       const s1 = await h.t(A.slug, 'GET', '/api/public/surface')
       assert.equal(s1.body.surface, 'tenant')
       const petroleo = BRAND_PRESETS.find((p) => p.id === 'petroleo')!
       assert.deepEqual(
-        { presetId: s1.body.tenant.identity.presetId, main: s1.body.tenant.identity.main, deep: s1.body.tenant.identity.deep, soft: s1.body.tenant.identity.soft },
-        { presetId: 'petroleo', main: petroleo.main, deep: petroleo.deep, soft: petroleo.soft },
+        { presetId: s1.body.tenant.identity.presetId, main: s1.body.tenant.identity.main, deep: s1.body.tenant.identity.deep, soft: s1.body.tenant.identity.soft, night: s1.body.tenant.identity.night, night2: s1.body.tenant.identity.night2 },
+        { presetId: 'petroleo', main: petroleo.main, deep: petroleo.deep, soft: petroleo.soft, night: petroleo.night, night2: petroleo.night2 },
       )
       assert.equal(s1.body.tenant.identity.logoUrl, null)
       await co(A, 'PUT', '/settings', { brandPreset: null }) // volta para a da UPVO

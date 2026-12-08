@@ -100,7 +100,7 @@ describe('PIN da equipe (Postgres real)', { skip }, () => {
     assert.equal(list.body.deviceName, 'Balcão')
     const names = list.body.people.map((p: { name: string }) => p.name)
     assert.deepEqual(names, ['Ana'])
-    assert.deepEqual(Object.keys(list.body.people[0]).sort(), ['id', 'locked', 'name', 'role'])
+    assert.deepEqual(Object.keys(list.body.people[0]).sort(), ['id', 'locked', 'name', 'position', 'role'])
     assert.ok(!JSON.stringify(list.body).includes(PIN))
     void sem
   })

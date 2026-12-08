@@ -90,10 +90,10 @@ export async function createHarness(adminUrl: string, deps: Deps = {}) {
     return { id, slug, cookie: act.cookie! }
   }
 
-  /** Cria um funcionário (STAFF) da empresa, já com a senha trocada e logado. */
-  const mkStaff = async (owner: Co, name = 'Caio Caixa'): Promise<Co> => {
+  /** Cria um funcionário (STAFF) da empresa (cargo opcional; sem cargo vale Balcão), já com a senha trocada e logado. */
+  const mkStaff = async (owner: Co, name = 'Caio Caixa', position?: 'KITCHEN' | 'COUNTER' | 'WAITER'): Promise<Co> => {
     const email = `${name.toLowerCase().replace(/\W+/g, '.')}@${owner.slug}.com`
-    const made = await adm(owner, 'POST', '/team', { body: { name, email } })
+    const made = await adm(owner, 'POST', '/team', { body: { name, email, ...(position ? { position } : {}) } })
     assert.equal(made.status, 201, JSON.stringify(made.body))
     const login = await t(owner.slug, 'POST', '/api/tenant/auth/login', { body: { email, password: made.body.tempPassword } })
     assert.equal(login.status, 200, JSON.stringify(login.body))

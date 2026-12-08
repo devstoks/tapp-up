@@ -11,6 +11,8 @@ export type StaffItem = { id: string; name: string; quantity: number; unitPriceC
 
 export type StaffOrder = {
   id: string; number: number; status: OrderStatus; note: string | null; totalCents: number; createdAt: string
+  /** Quando o balcão liberou o pedido para a cozinha. Nulo = ainda está no balcão (só acontece quando a empresa escolhe "passa pelo balcão"). */
+  sentToKitchenAt: string | null
   preparingAt: string | null; readyAt: string | null; deliveredAt: string | null; canceledAt: string | null; cancelReason: string | null
   tabId: string; tabStatus: TabStatus; tableNumber: string; deviceLabel: string; items: StaffItem[]
 }
@@ -54,7 +56,7 @@ export type TabMember = {
 export type WaiterCall = { id: string; tableId: string; tableNumber: string; createdAt: string }
 export type SalonTable = { id: string; number: string; tab: TabRow | null; call: { id: string; since: string } | null }
 
-export type Settings = { serviceFeeBps: number; staffOpensTables: boolean; wifiName: string | null; wifiPassword: string | null; googleReviewUrl: string | null }
+export type Settings = { serviceFeeBps: number; staffOpensTables: boolean; ordersViaCounter: boolean; wifiName: string | null; wifiPassword: string | null; googleReviewUrl: string | null }
 /** A cor da empresa: a que vale agora, a que ela escolheu (null = ainda a da UPVO) e a que a UPVO definiu. */
 export type Identity = { presetId: string; companyPresetId: string | null; upvoPresetId: string; presets: import('../../../lib/types').BrandPreset[] }
 export type BrandImage = { url: string; bytes: number } | null

@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ApiError, PASSWORD_REQUIRED, SESSION_EXPIRED, api } from '../../lib/api'
 import { Button, Modal } from '../../panel/ui'
-import type { CompanyMe } from '../types'
+import type { CompanyMe, StaffPosition } from '../types'
 
 /** O que a tela de entrada deve mostrar ao reaparecer: ir direto para e-mail e senha, ou um aviso ("bloqueado por falta de uso"). */
 export type LoginHint = { toPassword?: boolean; notice?: string }
@@ -13,6 +13,8 @@ type State = {
   /** Sai da sessão. O crachá do tablet (cookie do PIN) fica: com ele a entrada volta no "Quem está usando?". `toPassword` abre e-mail e senha. */
   logout: (opts?: { toPassword?: boolean }) => Promise<void>
   isOwner: boolean
+  /** Cargo de quem é Equipe (Cozinha, Balcão ou Garçom). Dono: nulo. */
+  position: StaffPosition | null
   /** Entrou com PIN (sessão "de balcão"): equipe, aparelhos, Mercado Pago, exportação e troca de senha pedem a senha. */
   viaPin: boolean
   loginHint: LoginHint
@@ -95,7 +97,7 @@ export function CompanyAuthProvider({ children }: { children: ReactNode }) {
     setUser(null)
   })
 
-  const value = useMemo<State>(() => ({ user, loading, refresh, logout, isOwner: user?.role === 'OWNER', viaPin, loginHint, clearLoginHint }), [user, loading, refresh, logout, viaPin, loginHint, clearLoginHint])
+  const value = useMemo<State>(() => ({ user, loading, refresh, logout, isOwner: user?.role === 'OWNER', position: user?.position ?? null, viaPin, loginHint, clearLoginHint }), [user, loading, refresh, logout, viaPin, loginHint, clearLoginHint])
   return (
     <Ctx.Provider value={value}>
       {children}

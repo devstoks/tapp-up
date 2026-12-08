@@ -123,7 +123,7 @@ export default function Companies() {
 
   return (
     <>
-      <PageHeader title="Empresas" subtitle="Abra o painel de cada empresa ou ajuste a identidade dela." actions={can('companies.write') && <Button variant="primary" onClick={() => setCreating(true)}><Plus className="size-4" aria-hidden /> Nova empresa</Button>} />
+      <PageHeader title="Empresas" subtitle="Abra o painel de cada empresa ou toque em Ver mais para os detalhes e a identidade." actions={can('companies.write') && <Button variant="primary" onClick={() => setCreating(true)}><Plus className="size-4" aria-hidden /> Nova empresa</Button>} />
 
       <div className="mb-4 space-y-3">
         <div className="relative">
@@ -154,7 +154,7 @@ export default function Companies() {
               <div className="w-28 shrink-0"><StorageBar used={c.storage.usedBytes} quota={c.storage.quotaBytes} compact /><p className="mt-1 text-xs text-muted">{bytesLabel(c.storage.usedBytes)} de fotos</p></div>
               <div className="flex w-[150px] shrink-0 flex-col items-start gap-1.5"><StatusChip status={c.status} /><PaymentBadge payment={c.payment} /></div>
               <div className="flex shrink-0 flex-wrap gap-2">
-                <Link to={`/empresas/${c.id}/identidade`} className={cx(linkBtn, 'bg-white shadow-[0_1px_2px_rgba(23,21,31,.1)] hover:bg-[#f7f6fc]')}>Identidade</Link>
+                <Link to={`/empresas/${c.id}`} className={cx(linkBtn, 'bg-white shadow-[0_1px_2px_rgba(23,21,31,.1)] hover:bg-[#f7f6fc]')}>Ver mais</Link>
                 <a href={`${tenantUrl(c.slug)}/admin`} target="_blank" rel="noreferrer" className={cx(linkBtn, 'bg-brand text-white hover:bg-brand-dark')}>Abrir painel</a>
               </div>
             </li>

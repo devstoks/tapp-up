@@ -29,6 +29,9 @@
   --color-accent-ink: #b05409; /* = tom escuro do preset Laranja (shared/identity.ts): contraste 4,5:1 também sobre o fundo suave */
   --color-accent-soft: #fdebd6;
   --color-house: #248a3d;
+  /* Cardápio do cliente (fundo escuro): a cor da marca, na versão legível sobre o escuro (preset.night / night2). TenantApp troca estes dois pela cor da empresa. */
+  --menu-accent: #f2a65a;
+  --menu-accent-2: #f6b774;
   /* bolinhas de estado (sempre com a palavra do lado): Livre / Aberta / Pediu a conta / Em pagamento / Alerta */
   --color-dot-free: #c7c7cc;
   --color-dot-ok: #34c759;

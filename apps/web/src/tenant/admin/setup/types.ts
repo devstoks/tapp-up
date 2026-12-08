@@ -1,5 +1,5 @@
 import type { NicheInfo } from '../../../lib/types'
-import type { CompanyRole } from '../../types'
+import type { CompanyRole, StaffPosition } from '../../types'
 import type { Identity } from '../staff/types'
 
 /** O que a API diz sobre a "primeira vez" desta empresa e desta pessoa (GET /tenant/admin/onboarding). */
@@ -13,6 +13,6 @@ export type Onboarding = {
 }
 
 /** Quem entrou na equipe durante o assistente (para mostrar a senha temporária e o resumo no fim). */
-export type AddedPerson = { name: string; email: string; role: CompanyRole; tempPassword: string }
+export type AddedPerson = { name: string; email: string; role: CompanyRole; position: StaffPosition | null; tempPassword: string }
 
 export type StepId = 'intro' | 'wifi' | 'google' | 'brand' | 'colors' | 'team' | 'tables' | 'menu' | 'done'

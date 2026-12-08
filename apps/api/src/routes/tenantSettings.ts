@@ -25,6 +25,8 @@ const optionalText = (max: number, label: string) =>
 const putSchema = z.object({
   serviceFeeBps: z.number().int('A taxa precisa ser um número inteiro (1000 = 10%).').min(0, 'A taxa não pode ser negativa.').max(3000, 'A taxa máxima é 30%.').optional(),
   staffOpensTables: z.boolean().optional(),
+  /** Pedido do cliente passa pelo balcão antes da cozinha. */
+  ordersViaCounter: z.boolean().optional(),
   wifiName: optionalText(32, 'Nome do Wi-Fi').optional(),
   wifiPassword: optionalText(63, 'Senha do Wi-Fi').optional(),
   googleReviewUrl: z
@@ -36,7 +38,7 @@ const putSchema = z.object({
   brandPreset: z.union([z.string().trim().refine(isPresetId, 'Escolha uma cor da lista.'), z.null()]).optional(),
 })
 
-export function tenantSettingsRoutes({ db, cfg }: Ctx) {
+export function tenantSettingsRoutes({ db, cfg, events }: Ctx) {
   const r = Router()
   const syncUsage = async (companyId: string) => {
     if (cfg.role !== 'main') return
@@ -69,12 +71,19 @@ export function tenantSettingsRoutes({ db, cfg }: Ctx) {
     const data = {
       ...(body.serviceFeeBps !== undefined ? { serviceFeeBps: body.serviceFeeBps } : {}),
       ...(body.staffOpensTables !== undefined ? { staffOpensTables: body.staffOpensTables } : {}),
+      ...(body.ordersViaCounter !== undefined ? { ordersViaCounter: body.ordersViaCounter } : {}),
       ...(body.wifiName !== undefined ? { wifiName: body.wifiName } : {}),
       ...(body.wifiPassword !== undefined ? { wifiPassword: body.wifiPassword } : {}),
       ...(body.googleReviewUrl !== undefined ? { googleReviewUrl: body.googleReviewUrl } : {}),
       ...(body.brandPreset !== undefined ? { brandPreset: body.brandPreset } : {}),
     }
     await db.companySettings.upsert({ where: { companyId }, create: { companyId, ...data }, update: data })
+    // Voltou para "vai direto à cozinha": o que estava parado no balcão não pode ficar esquecido; libera tudo para a cozinha agora.
+    if (now.ordersViaCounter && body.ordersViaCounter === false) {
+      const { count } = await db.order.updateMany({ where: { companyId, sentToKitchenAt: null, status: 'RECEIVED' }, data: { sentToKitchenAt: new Date() } })
+      if (count > 0) events.publish(companyId, { type: 'order.sent', released: count })
+    }
+    events.publish(companyId, { type: 'settings.updated' }) // as telas do painel releem os ajustes (ex.: aparece ou some o "Balcão" no menu)
     res.json({ settings: await loadSettings(db, companyId), identity: await loadIdentity(db, req.tenant!) })
   })
 

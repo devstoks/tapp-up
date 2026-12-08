@@ -7,6 +7,7 @@ import { writeAudit } from '../lib/audit.js'
 import { HttpError, parse, uuidParam } from '../lib/errors.js'
 import { MAX_IMAGE_BYTES, MAX_PHOTOS_PER_PRODUCT } from '../lib/files.js'
 import { generatePassword, hashPassword } from '../lib/passwords.js'
+import { STAFF_POSITIONS, effectivePosition } from '../lib/position.js'
 import { generatePin, hashPin, pinProblem } from '../lib/pin.js'
 import { MB, companyUsage } from '../lib/storageUsage.js'
 import { emailSchema } from './tenantAuth.js'
@@ -81,8 +82,8 @@ export function tenantAdminRoutes({ db, cfg }: Ctx) {
   const team = Router()
   team.use(requireOwner, requirePasswordLogin)
 
-  const userDto = (u: { id: string; name: string; email: string; role: string; active: boolean; lastLoginAt: Date | null; mustChangePassword: boolean; pinHash: string | null; pinSetAt: Date | null; pinLockedUntil: Date | null }) => ({
-    id: u.id, name: u.name, email: u.email, role: u.role, active: u.active, lastLoginAt: u.lastLoginAt, mustChangePassword: u.mustChangePassword,
+  const userDto = (u: { id: string; name: string; email: string; role: string; position: string | null; active: boolean; lastLoginAt: Date | null; mustChangePassword: boolean; pinHash: string | null; pinSetAt: Date | null; pinLockedUntil: Date | null }) => ({
+    id: u.id, name: u.name, email: u.email, role: u.role, position: effectivePosition(u), active: u.active, lastLoginAt: u.lastLoginAt, mustChangePassword: u.mustChangePassword,
     // O PIN em si nunca sai daqui (nem existe em texto): só se a pessoa tem PIN, desde quando e se está bloqueada.
     hasPin: !!u.pinHash, pinSetAt: u.pinSetAt, pinLocked: !!u.pinLockedUntil && u.pinLockedUntil > new Date(),
   })
@@ -95,17 +96,17 @@ export function tenantAdminRoutes({ db, cfg }: Ctx) {
   /** Cria uma conta. A senha temporária aparece UMA vez, agora; a pessoa troca no primeiro acesso. */
   team.post('/', async (req, res) => {
     const companyId = req.tenant!.id
-    const body = parse(z.object({ name: z.string().trim().min(2, 'Informe o nome.').max(80), email: emailSchema, role: z.enum(['OWNER', 'STAFF']).default('STAFF') }), req.body)
+    const body = parse(z.object({ name: z.string().trim().min(2, 'Informe o nome.').max(80), email: emailSchema, role: z.enum(['OWNER', 'STAFF']).default('STAFF'), position: z.enum(STAFF_POSITIONS).optional() }), req.body)
     if (await db.companyUser.findFirst({ where: { companyId, email: body.email }, select: { id: true } })) throw new HttpError(409, 'Já existe uma conta com esse e-mail.', 'CONFLICT')
     const tempPassword = generatePassword()
-    const u = await db.companyUser.create({ data: { companyId, name: body.name, email: body.email, role: body.role, passwordHash: await hashPassword(tempPassword), mustChangePassword: true } })
+    const u = await db.companyUser.create({ data: { companyId, name: body.name, email: body.email, role: body.role, position: body.role === 'STAFF' ? (body.position ?? 'COUNTER') : null, passwordHash: await hashPassword(tempPassword), mustChangePassword: true } })
     res.status(201).json({ user: userDto(u), tempPassword })
   })
 
   team.patch('/:id', async (req, res) => {
     const companyId = req.tenant!.id
     const id = uuidParam(req.params.id)
-    const body = parse(z.object({ name: z.string().trim().min(2).max(80).optional(), role: z.enum(['OWNER', 'STAFF']).optional(), active: z.boolean().optional(), resetPassword: z.boolean().optional() }), req.body)
+    const body = parse(z.object({ name: z.string().trim().min(2).max(80).optional(), role: z.enum(['OWNER', 'STAFF']).optional(), position: z.enum(STAFF_POSITIONS).optional(), active: z.boolean().optional(), resetPassword: z.boolean().optional() }), req.body)
     const tempPassword = body.resetPassword ? generatePassword() : null
     const passwordHash = tempPassword ? await hashPassword(tempPassword) : null
     const updated = await db.$transaction(async (tx) => {
@@ -119,9 +120,11 @@ export function tenantAdminRoutes({ db, cfg }: Ctx) {
         const owners = await tx.companyUser.count({ where: { companyId, role: 'OWNER', active: true } })
         if (owners <= 1) throw new HttpError(409, 'A empresa precisa de pelo menos um dono ativo.', 'CONFLICT')
       }
+      // Cargo só existe para funcionário: dono fica sem; quem vira funcionário sem escolher cargo começa no Balcão.
+      const nextPosition = nextRole === 'OWNER' ? null : (body.position ?? effectivePosition(u) ?? 'COUNTER')
       return tx.companyUser.update({
         where: { id },
-        data: { name: body.name, role: body.role, active: body.active, ...(passwordHash ? { passwordHash, mustChangePassword: true } : {}) },
+        data: { name: body.name, role: body.role, position: nextPosition, active: body.active, ...(passwordHash ? { passwordHash, mustChangePassword: true } : {}) },
       })
     })
     res.json({ user: userDto(updated), tempPassword })

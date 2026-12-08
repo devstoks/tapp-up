@@ -34,7 +34,7 @@
 
 ## 4. Onde mexer (arquivos)
 
-**API** (`apps/api/src`): `shared/identity.ts` (12 cores, 10 nichos, `nichePreview`), `lib/identity.ts` (`publicIdentity`), `routes/tenantOnboarding.ts`, `routes/tenantPublic.ts` (cabeçalho do logo), `routes/companies.ts` e `routes/overview.ts` (painel da UPVO), testes em `primeiros-passos.test.ts`.
+**API** (`apps/api/src`): `shared/identity.ts` (24 cores, 10 nichos, `nichePreview`), `lib/identity.ts` (`publicIdentity`), `routes/tenantOnboarding.ts`, `routes/tenantPublic.ts` (cabeçalho do logo), `routes/companies.ts` e `routes/overview.ts` (painel da UPVO), testes em `primeiros-passos.test.ts`.
 
 **Painel da UPVO** (`apps/web/src/panel`): `Overview.tsx`, `Companies.tsx`, `CompanyDetail.tsx`; peças de marca em `lib/brandUi.tsx` (`LogoMark`, `BannerBlock`, `MenuPreview`, `MiniPreview`).
 
@@ -48,9 +48,42 @@
 
 Na API: `npm run db:generate` e `npm run db:deploy` (migration `20261208000000_marca_nicho_primeiros_passos`, só de acréscimo) e **reinicie a API**. No front: `npm run build` (o passeio é um pedaço separado, carregado só quando alguém o abre).
 
+## 5b. Cores: 24 opções e o cardápio da mesa na cor da empresa
+
+- **24 cores** em `shared/identity.ts` (as 12 de antes + Terracota, Cobre, Champanhe, Esmeralda, Pinho, Marinho, Índigo, Ameixa, Rosé, Lavanda, Salmão, Ardósia). Cada uma tem 5 tons: `main`, `deep`, `soft` (painel, fundo claro) e `night`, `night2` (cardápio do cliente, fundo escuro).
+- `night` é a cor da marca **clareada** só o suficiente para ter contraste ≥ 7:1 com o fundo escuro do cardápio e com o texto escuro dos botões; `night2` é um tom mais claro para o fim dos degradês. O teste da API confere isso para todas as cores (uma cor nova que não passar quebra o teste).
+- O cardápio da mesa lê duas variáveis de CSS, `--menu-accent` e `--menu-accent-2` (padrão laranja em `index.css`). `TenantApp` troca as duas pelas cores da empresa (vêm em `/api/public/surface`, sem piscar). Para pintar algo do cardápio na cor da marca, use `bg-[var(--menu-accent)]` / `text-[color:var(--menu-accent)]`; nunca um hex fixo.
+- Ficam fixos de propósito: neutros (cinzas e off-white), verde de "aberto/pago", vermelho de erro, amarelo de estrela de avaliação e o âmbar dos avisos.
+- A prévia do assistente e da identidade agora é um celular **escuro**, igual ao cardápio de verdade.
+- **Cor da UPVO x cor da empresa:** a cor escolhida na UPVO (Identidade) é só a sugestão inicial. Se a empresa escolheu a própria em Ajustes, a dela vale (painel e cardápio) e a página de Identidade da UPVO mostra um aviso com o botão "Usar a cor da UPVO na empresa", que apaga a escolha da empresa (`PATCH /platform/companies/:id` com `clearCompanyBrandPreset: true`). Se o cardápio não muda quando você troca a cor na UPVO, é quase sempre isso.
+- Para criar uma cor nova: acrescente uma linha em `BRAND_PRESETS` com os 5 tons e rode o teste (`primeiros-passos.test.ts`) — ele diz qual contraste falhou.
+
+## 5c. Fotos do produto sempre na vertical
+
+- Foto nova: o editor de produto já recorta em 9:16 (720×1280) antes de enviar; o dono arrasta e dá zoom para escolher o que fica.
+- Foto antiga fora da vertical: ao abrir o produto, a legenda do celular avisa "Fora da vertical · arraste e use o zoom"; ao **salvar**, a foto é recortada de novo do jeito que está na prévia (sem contar como alteração feita pelo dono).
+- No cardápio do cliente a foto **sempre preenche a tela** (sem faixas pretas nem fundo desfocado). Foto antiga que ainda não foi reenquadrada é cortada no centro.
+
+## 5d. Cargos da equipe, fluxo do balcão e passeio que só mostra o que a casa tem
+
+**Cargos (quem não é dono escolhe um):**
+
+| Cargo | O que vê | O que recebe |
+|---|---|---|
+| **Cozinha** | só a tela da cozinha, em tela cheia, **sem barra lateral** | pedidos chegando; marca preparo e pronto (não cancela) |
+| **Balcão** (é o funcionário de antes) | Balcão (se a casa passa pelo balcão), Cozinha, Comandas, Caixa, Cardápio, Mesas, Estoque (se ligado) | pedido novo do cliente; envia para a cozinha |
+| **Garçom** | Salão (ou Comandas, sem o recurso Salão), Comandas, Para levar | mesa ocupada, mesa chamando, conta pedida, pedido pronto para levar |
+
+- O dono escolhe o cargo ao criar a conta (Equipe e PINs → Nova conta, e no assistente da primeira vez) e muda depois em **Mudar cargo**. Vale na hora no servidor; a tela da pessoa acompanha no próximo carregamento.
+- Servidor: `company_users.position` (`KITCHEN`/`COUNTER`/`WAITER`, só para quem não é dono; vazio = Balcão). Cada cargo tem uma lista do que pode chamar (`lib/position.ts`); fora dela a API responde 403 `FORBIDDEN_POSITION`. O aviso ao vivo também é filtrado por cargo.
+- **Para onde vai o pedido do cliente** (Ajustes): *Direto para a cozinha* (padrão) ou *Passa pelo balcão*. Com o balcão ligado, o pedido do cliente nasce "esperando o balcão" (`orders.sentToKitchenAt` vazio) e só aparece na cozinha depois de **Enviar para a cozinha**. Pedido que a equipe lança vai direto. Desligar o ajuste libera tudo que estava parado.
+- **Tutorial só mostra o que existe:** Estoque só se o recurso `stock` está ligado; Salão só com `staff_panel` (sem ele, as mesas ficam em Comandas); avisos de chamado só com `waiter_bell`; passo do Balcão só se a casa passa pelo balcão. O dono vê o passeio dele e pode treinar Balcão, Garçom e Cozinha; a equipe vê direto o passeio do próprio cargo (o da Cozinha não tem menu).
+- Migration: `20261208120000_cargos_e_fluxo_do_balcao` (quem já era funcionário vira Balcão; pedidos antigos contam como já enviados).
+
 ## 6. O que ficou de fora (de propósito)
 
-- **O cardápio do cliente (visual noturno) não segue a cor da loja.** Ele tem uns 60 usos fixos do laranja em fundo escuro e precisa de uma variação mais clara de cada cor. A prévia do assistente (celular de prévia) é uma aproximação clara do cardápio, não o cardápio real.
+
+
 - Estado de backup e validade do certificado na visão geral da UPVO (dependem de leitura do servidor).
 - Passeios separados por função da equipe (garçom, cozinha, caixa): hoje há um para o dono e um para a equipe.
 - No celular o painel da empresa não mostra o logo no topo das telas, só no menu e na entrada.

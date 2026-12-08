@@ -37,6 +37,11 @@ export type PlaceOrderInput = {
   capPending: boolean
   /** Empresa com o recurso Estoque: o pedido só entra se couber no que sobra (saldo menos a fila). */
   stock?: boolean
+  /**
+   * O pedido já nasce liberado para a cozinha? Padrão: sim. Falso = fica no balcão até alguém enviar (empresa com "pedido passa pelo balcão").
+   * Pedido anotado por atendente é sempre enviado: quem anotou já está com o pedido na mão.
+   */
+  sendToKitchen?: boolean
 }
 
 export async function placeOrder(tx: Tx, o: PlaceOrderInput) {
@@ -74,6 +79,7 @@ export async function placeOrder(tx: Tx, o: PlaceOrderInput) {
     data: {
       companyId, tabId, deviceId: o.deviceId, number: await nextOrderNumber(tx, companyId), totalCents: priced.totalCents,
       idempotencyKey: o.idempotencyKey, note: o.note || null,
+      sentToKitchenAt: o.sendToKitchen === false ? null : new Date(),
     },
   })
   await tx.orderItem.createMany({

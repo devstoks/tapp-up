@@ -31,8 +31,16 @@ export const nextMonth = () => {
 }
 
 /** Endereço público de uma empresa, derivado do endereço atual do painel (painel.dominio → slug.dominio). */
-export const tenantUrl = (slug: string) => `${location.protocol}//${slug}.${location.host.split('.').slice(1).join('.')}`
-export const tenantHost = (slug: string) => `${slug}.${location.host.split('.').slice(1).join('.')}`
+/**
+ * Endereço de uma empresa a partir do endereço do painel da UPVO: troca o "painel." pelo apelido da empresa
+ * (painel.up-vo.com → terrasse.up-vo.com). Quem abre o painel em "localhost:5173" (sem nada antes do ponto) fica com
+ * "terrasse.localhost:5173": o Chrome já resolve qualquer *.localhost para o próprio computador.
+ */
+export const tenantHost = (slug: string) => {
+  const rest = location.host.includes('.') ? location.host.split('.').slice(1).join('.') : location.host
+  return `${slug}.${rest}`
+}
+export const tenantUrl = (slug: string) => `${location.protocol}//${tenantHost(slug)}`
 
 export const slugify = (name: string) =>
   name.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/g, '')

@@ -1,5 +1,5 @@
 /** A cor que vale para a empresa (preset: viva, escura, suave) e o endereço do logo. Vem junto com a abertura do endereço, para pintar sem piscar. */
-export type TenantIdentity = { presetId: string; main: string; deep: string; soft: string; logoUrl: string | null }
+export type TenantIdentity = { presetId: string; main: string; deep: string; soft: string; night?: string; night2?: string; logoUrl: string | null }
 export type TenantInfo = { slug: string; name: string; status: 'ONBOARDING' | 'ACTIVE' | 'SUSPENDED' | 'CANCELED'; features: string[]; identity?: TenantIdentity | null }
 
 /** `imageUrl`: a foto da opção (o cartão da opção aparece com foto quando existe). */
@@ -38,11 +38,13 @@ export type CafeTable = { id: string; number: string; qrCode: string; nfcCode: s
 export type Storage = { usedBytes: number; files: number; quotaBytes: number; maxPhotoBytes: number; maxPhotosPerProduct: number }
 
 export type CompanyRole = 'OWNER' | 'STAFF'
-export type CompanyMe = { id: string; email: string; name: string; role: CompanyRole; mustChangePassword: boolean; /** Entrou com o PIN do tablet do balcão (não com a senha): algumas ações pedem a senha. */ viaPin: boolean }
+/** Cargo de quem é "Equipe": Cozinha (só pedidos), Balcão (o funcionário de sempre) ou Garçom (salão e comandas). Dono não tem cargo (nulo). */
+export type StaffPosition = 'KITCHEN' | 'COUNTER' | 'WAITER'
+export type CompanyMe = { id: string; email: string; name: string; role: CompanyRole; position: StaffPosition | null; mustChangePassword: boolean; /** Entrou com o PIN do tablet do balcão (não com a senha): algumas ações pedem a senha. */ viaPin: boolean }
 /** `hasPin`/`pinSetAt`/`pinLocked`: o PIN em si nunca vem da API, só se existe, desde quando e se está bloqueado por erros. */
-export type TeamMember = { id: string; name: string; email: string; role: CompanyRole; active: boolean; lastLoginAt: string | null; mustChangePassword: boolean; hasPin: boolean; pinSetAt: string | null; pinLocked: boolean }
+export type TeamMember = { id: string; name: string; email: string; role: CompanyRole; position: StaffPosition | null; active: boolean; lastLoginAt: string | null; mustChangePassword: boolean; hasPin: boolean; pinSetAt: string | null; pinLocked: boolean }
 /** Quem aparece no "Quem está usando?" de um tablet pareado. */
-export type PinPerson = { id: string; name: string; role: CompanyRole; locked: boolean }
+export type PinPerson = { id: string; name: string; role: CompanyRole; position: StaffPosition | null; locked: boolean }
 export type PinPeople = { paired: boolean; deviceName?: string; people: PinPerson[] }
 /** Tablet pareado para entrar com PIN. `current`: é o aparelho que está aberto agora. */
 export type PinDevice = { id: string; name: string; createdAt: string; lastUsedAt: string | null; current: boolean }

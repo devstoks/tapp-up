@@ -13,10 +13,10 @@ export type Tone = 'dark' | 'light' | 'night'
 const T = {
   /** O redesign do cliente: fundo #0F0E0D, cartões #1A1816 e seleção âmbar. */
   night: {
-    title: 'text-[#F5F1EC]', sub: 'text-[#A39C94]', badgeReq: 'bg-[#F2A65A] text-[#1A120C]', badgeOpt: 'border border-[#3A352F] text-[#A39C94]',
-    card: 'bg-[#1A1816] border-[#2A2724] text-[#F5F1EC]', cardOn: 'border-[#F2A65A] bg-[#F2A65A]/10 ring-1 ring-[#F2A65A]',
-    check: 'bg-[#F2A65A] text-[#1A120C]', box: 'bg-[#1A1816] border-[#2A2724] text-[#F5F1EC]', line: 'border-[#2A2724]', muted: 'text-[#A39C94]',
-    hoverCard: 'hover:outline-[#F2A65A]', hoverHead: 'hover:bg-white/10',
+    title: 'text-[#F5F1EC]', sub: 'text-[#A39C94]', badgeReq: 'bg-[var(--menu-accent)] text-[#1A120C]', badgeOpt: 'border border-[#3A352F] text-[#A39C94]',
+    card: 'bg-[#1A1816] border-[#2A2724] text-[#F5F1EC]', cardOn: 'border-[color:var(--menu-accent)] bg-[var(--menu-accent)]/10 ring-1 ring-[color:var(--menu-accent)]',
+    check: 'bg-[var(--menu-accent)] text-[#1A120C]', box: 'bg-[#1A1816] border-[#2A2724] text-[#F5F1EC]', line: 'border-[#2A2724]', muted: 'text-[#A39C94]',
+    hoverCard: 'hover:outline-[color:var(--menu-accent)]', hoverHead: 'hover:bg-white/10',
   },
   dark: {
     title: 'text-white', sub: 'text-white/60', badgeReq: 'bg-white text-[#1f1a14]', badgeOpt: 'bg-white/12 text-white/80',

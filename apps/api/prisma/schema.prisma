@@ -203,6 +203,14 @@ enum CompanyRole {
   STAFF // funcionário: cardápio e mesas
 }
 
+/// Cargo de quem tem papel STAFF. Decide o que a pessoa vê e quais avisos recebe (controle de fluxo por área).
+/// Dono (OWNER) não tem cargo: vê tudo. STAFF sem cargo (nulo) vale como COUNTER, que é o funcionário de antes.
+enum StaffPosition {
+  KITCHEN // cozinha: só vê os pedidos chegando, sem menu lateral
+  COUNTER // balcão: recebe o pedido e manda para a cozinha (quando a empresa escolhe passar pelo balcão); cardápio, mesas e comandas
+  WAITER // garçom: salão, comandas, chamados, pedido de conta e pedido pronto para levar à mesa
+}
+
 enum StoredFileKind {
   PRODUCT_IMAGE
   OPTION_IMAGE
@@ -218,6 +226,8 @@ model CompanyUser {
   name               String
   passwordHash       String
   role               CompanyRole
+  /// Só vale para STAFF. Nulo = COUNTER (funcionário como era antes do cargo existir).
+  position           StaffPosition?
   active             Boolean     @default(true)
   mustChangePassword Boolean     @default(false)
   lastLoginAt        DateTime?
@@ -388,6 +398,8 @@ model CompanySettings {
   companyId        String   @unique @db.Uuid
   serviceFeeBps    Int      @default(1000)
   staffOpensTables Boolean  @default(false)
+  /// Pedido do cliente passa pelo balcão antes de ir para a cozinha? Falso = vai direto para a cozinha (como era).
+  ordersViaCounter Boolean  @default(false)
   wifiName         String?
   wifiPassword     String?
   /// Link para o cliente avaliar a loja no Google (opcional).
@@ -504,6 +516,8 @@ model Order {
   totalCents     Int
   idempotencyKey String
   createdAt      DateTime    @default(now())
+  /// Quando o pedido foi liberado para a cozinha. Nulo = ainda está no balcão esperando ser enviado (só acontece com `ordersViaCounter`).
+  sentToKitchenAt DateTime?
   preparingAt    DateTime?
   readyAt        DateTime?
   deliveredAt    DateTime?

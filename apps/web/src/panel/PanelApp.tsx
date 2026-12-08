@@ -35,9 +35,9 @@ function Shell({ brand }: { brand: string }) {
   const roleLabel = user ? meta?.roles[user.role]?.label ?? '' : ''
 
   return (
-    <div className="min-h-dvh md:flex md:gap-4 md:p-4">
+    <div className="min-h-dvh md:flex md:gap-6 md:p-5">
       {/* Menu lateral (computador) */}
-      <aside className="glass hidden w-[232px] shrink-0 flex-col gap-1.5 rounded-3xl px-3.5 py-5 md:sticky md:top-4 md:flex md:h-[calc(100dvh-2rem)]">
+      <aside className="glass hidden w-[228px] shrink-0 flex-col gap-1.5 rounded-3xl px-3.5 py-5 md:sticky md:top-5 md:flex md:h-[calc(100dvh-2.5rem)]">
         <div className="mb-3 flex items-center gap-3 px-2.5">
           <div className="grid size-[42px] place-items-center rounded-[14px] text-white" style={{ background: 'linear-gradient(145deg, #7c5cf0, #4a31c7)' }}>
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M6 4v9a6 6 0 0 0 12 0V4" /></svg>
@@ -48,7 +48,7 @@ function Shell({ brand }: { brand: string }) {
           {items.map((i) => (
             <NavLink
               key={i.to} to={i.to} end={i.end}
-              className={({ isActive }) => cx('flex min-h-[46px] items-center gap-3 rounded-2xl px-3.5 text-[15px] font-semibold transition', isActive ? 'bg-white text-ink shadow-[0_1px_2px_rgba(23,21,31,.06),0_6px_16px_rgba(60,50,120,.08)]' : 'text-muted hover:bg-white/60')}
+              className={({ isActive }) => cx('flex min-h-[42px] items-center gap-3 rounded-2xl px-3.5 text-[14px] font-semibold transition', isActive ? 'bg-white text-ink shadow-[0_1px_2px_rgba(23,21,31,.06),0_6px_16px_rgba(60,50,120,.08)]' : 'text-muted hover:bg-white/60')}
             >
               {({ isActive }) => (<><i.icon className={cx('size-5', isActive && 'text-brand')} aria-hidden /> {i.label}</>)}
             </NavLink>
@@ -61,7 +61,7 @@ function Shell({ brand }: { brand: string }) {
       </aside>
 
       <div className="min-w-0 flex-1">
-        <main className="mx-auto max-w-6xl px-4 pb-28 pt-5 md:px-3 md:pb-10 md:pt-3">
+        <main className="mx-auto max-w-[1180px] px-4 pb-28 pt-5 md:px-6 md:pb-12 md:pt-5">
           <Routes>
             <Route path="/" element={can('companies.read') ? <Overview /> : <Navigate to="/conta" replace />} />
             <Route path="/empresas" element={<Companies />} />

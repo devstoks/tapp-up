@@ -227,8 +227,12 @@ describe('pedidos do cliente (Postgres real)', { skip }, () => {
       assert.equal(await h.db.order.count({ where: { companyId: A.id, idempotencyKey: key } }), 1)
       off()
       assert.equal(seen.filter((e) => e.type === 'order.created').length, 1)
-      assert.equal(seen[0].orderId, first.body.order.id)
-      assert.equal(seen[0].tableNumber, t.number)
+      const created = seen.find((e) => e.type === 'order.created')
+      assert.equal(created.orderId, first.body.order.id)
+      assert.equal(created.tableNumber, t.number)
+      assert.equal(created.viaCounter, false, 'por padrão o pedido vai direto para a cozinha')
+      // O pedido que abriu a comanda também ocupa a mesa: o garçom recebe "mesa ocupada" (uma vez só, mesmo com o envio repetido).
+      assert.equal(seen.filter((e) => e.type === 'tab.opened').length, 1)
     })
 
     it('a chave de outro aparelho ou de outra mesa não "reproduz" o pedido de ninguém', async () => {

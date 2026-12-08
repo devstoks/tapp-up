@@ -37,15 +37,15 @@ function Choice({ icon, title, hint, active, onClick }: { icon: ReactNode; title
       type="button" role="radio" aria-checked={active} onClick={onClick}
       className={cn(
         'w-full min-h-[72px] px-4 py-3 rounded-[22px] flex items-center gap-3.5 border text-left transition active:scale-[0.985]',
-        active ? 'bg-[#2A1E12] text-[#F5F1EC] border-[#F2A65A]' : 'bg-[#1A1816] text-[#F5F1EC] border-[#2A2724]',
+        active ? 'bg-[#2A1E12] text-[#F5F1EC] border-[color:var(--menu-accent)]' : 'bg-[#1A1816] text-[#F5F1EC] border-[#2A2724]',
       )}
     >
-      <span className={cn('w-12 h-12 rounded-2xl grid place-items-center flex-shrink-0', active ? 'bg-[#F2A65A]/15 text-[#F2A65A]' : 'bg-[#262320] text-[#D8D1C9]')}>{icon}</span>
+      <span className={cn('w-12 h-12 rounded-2xl grid place-items-center flex-shrink-0', active ? 'bg-[var(--menu-accent)]/15 text-[color:var(--menu-accent)]' : 'bg-[#262320] text-[#D8D1C9]')}>{icon}</span>
       <span className="flex-1 min-w-0">
         <span className="block text-[15.5px] font-semibold leading-tight">{title}</span>
         {hint && <span className={cn('block mt-0.5 text-[12.5px] leading-snug break-words', 'text-[#A39C94]')}>{hint}</span>}
       </span>
-      <span aria-hidden className={cn('w-6 h-6 rounded-full grid place-items-center flex-shrink-0 border', active ? 'bg-[#F2A65A] text-[#1A120C] border-[#F2A65A]' : 'border-[#4A443D]')}>
+      <span aria-hidden className={cn('w-6 h-6 rounded-full grid place-items-center flex-shrink-0 border', active ? 'bg-[var(--menu-accent)] text-[#1A120C] border-[color:var(--menu-accent)]' : 'border-[#4A443D]')}>
         {active && <Check className="w-3.5 h-3.5" strokeWidth={2.8} />}
       </span>
     </button>
@@ -118,7 +118,7 @@ export function PaymentChoice(p: Props) {
               <button
                 onClick={() => p.onConfirm({ method: method ?? undefined, ...(split ? { scope } : {}) })}
                 disabled={!method || p.busy}
-                className="w-full h-[54px] rounded-2xl bg-[#F2A65A] text-[#1A120C] text-[15px] font-bold flex items-center justify-center gap-2 disabled:opacity-35 disabled:cursor-not-allowed active:scale-[0.98] transition"
+                className="w-full h-[54px] rounded-2xl bg-[var(--menu-accent)] text-[#1A120C] text-[15px] font-bold flex items-center justify-center gap-2 disabled:opacity-35 disabled:cursor-not-allowed active:scale-[0.98] transition"
               >
                 {p.busy ? 'Pedindo a conta…' : method ? 'Pedir a conta' : 'Escolha a forma de pagamento'}
               </button>

@@ -16,6 +16,19 @@ const PublicMenu = lazy(() => import('./PublicMenu'))
  *   /m/<código>  → cardápio já sabendo a mesa (é o que o QR e a tag NFC abrem)
  *   /admin/...   → painel do restaurante (login do dono e da equipe)
  */
+/** Pinta o cardápio do cliente na cor da empresa (versão para fundo escuro). Sem cor vinda da API, fica a laranja padrão do CSS. */
+function MenuTheme({ tenant }: { tenant: TenantInfo }) {
+  const night = tenant.identity?.night
+  const night2 = tenant.identity?.night2
+  useEffect(() => {
+    const root = document.documentElement
+    if (night) root.style.setProperty('--menu-accent', night)
+    if (night2) root.style.setProperty('--menu-accent-2', night2)
+    return () => { root.style.removeProperty('--menu-accent'); root.style.removeProperty('--menu-accent-2') }
+  }, [night, night2])
+  return null
+}
+
 export default function TenantApp({ tenant }: { tenant: TenantInfo }) {
   useEffect(() => { document.title = tenant.name }, [tenant.name])
 
@@ -31,8 +44,8 @@ export default function TenantApp({ tenant }: { tenant: TenantInfo }) {
     <BrowserRouter>
       <Routes>
         <Route path="/admin/*" element={<Suspense fallback={<Spinner />}><AdminApp tenant={tenant} /></Suspense>} />
-        <Route path="/m/:code" element={<Suspense fallback={<Spinner />}><PublicMenu tenant={tenant} /></Suspense>} />
-        <Route path="*" element={<Suspense fallback={<Spinner />}><PublicMenu tenant={tenant} /></Suspense>} />
+        <Route path="/m/:code" element={<Suspense fallback={<Spinner />}><MenuTheme tenant={tenant} /><PublicMenu tenant={tenant} /></Suspense>} />
+        <Route path="*" element={<Suspense fallback={<Spinner />}><MenuTheme tenant={tenant} /><PublicMenu tenant={tenant} /></Suspense>} />
       </Routes>
     </BrowserRouter>
   )

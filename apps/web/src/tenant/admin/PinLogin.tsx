@@ -10,7 +10,7 @@ import { cx } from '../../panel/ui'
 import type { PinPerson, TenantInfo } from '../types'
 import { AuthShell } from './AuthShell'
 import { useCompanyAuth } from './auth'
-import { Initial, ROLE_LABEL, StateChip } from './kit'
+import { Initial, personRole, StateChip } from './kit'
 
 const LEN = 4
 
@@ -94,7 +94,7 @@ export function WhoIsUsing({ tenant, people: first, deviceName, notice, onPasswo
                 <Initial name={p.name} className={cx('size-12 text-lg', p.locked && 'opacity-50')} />
                 <span className={cx('min-w-0 flex-1 leading-tight', p.locked && 'opacity-60')}>
                   <span className="block truncate text-[17px] font-bold">{p.name}</span>
-                  <span className="block text-sm text-muted">{ROLE_LABEL[p.role]}</span>
+                  <span className="block text-sm text-muted">{personRole(p)}</span>
                 </span>
                 {p.locked && <StateChip state="alert">Bloqueado por erros</StateChip>}
               </button>

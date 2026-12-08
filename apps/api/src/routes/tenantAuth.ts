@@ -6,6 +6,7 @@ import { at, writeAudit } from '../lib/audit.js'
 import { HttpError, parse } from '../lib/errors.js'
 import { FailLimiter, LoginGuard } from '../lib/limiter.js'
 import { DUMMY_HASH, hashPassword, passwordProblem, verifyPassword } from '../lib/passwords.js'
+import { effectivePosition } from '../lib/position.js'
 import { BADGE_COOKIE, DEVICE_MAX_FAILS, DUMMY_PIN_HASH, PIN_LOCK_MINUTES, PIN_MAX_FAILS, verifyDeviceToken, verifyPin } from '../lib/pin.js'
 import { SETUP_CODE_RE } from '../lib/setup.js'
 import type { Ctx } from '../app.js'
@@ -75,9 +76,9 @@ export function tenantAuthRoutes({ db, cfg, control }: Ctx) {
     const users = await db.companyUser.findMany({
       where: { companyId: req.tenant!.id, active: true, pinHash: { not: null }, mustChangePassword: false },
       orderBy: [{ role: 'asc' }, { name: 'asc' }],
-      select: { id: true, name: true, role: true, pinLockedUntil: true },
+      select: { id: true, name: true, role: true, position: true, pinLockedUntil: true },
     })
-    res.json({ paired: true, deviceName: device.name, people: users.map((u) => ({ id: u.id, name: u.name, role: u.role, locked: !!u.pinLockedUntil && u.pinLockedUntil > now })) })
+    res.json({ paired: true, deviceName: device.name, people: users.map((u) => ({ id: u.id, name: u.name, role: u.role, position: effectivePosition(u), locked: !!u.pinLockedUntil && u.pinLockedUntil > now })) })
   })
 
   /**

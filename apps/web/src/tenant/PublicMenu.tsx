@@ -51,7 +51,7 @@ function Fatal({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <div role="alert" className="h-dvh bg-[#0F0E0D] text-[#F5F1EC] flex flex-col items-center justify-center gap-5 px-8 text-center">
       <p className="text-[15px] leading-relaxed">{message}</p>
-      <button onClick={onRetry} className="h-12 px-7 rounded-2xl bg-[#F2A65A] text-[#1A120C] text-[14px] font-bold active:scale-[0.98] transition">Tentar novamente</button>
+      <button onClick={onRetry} className="h-12 px-7 rounded-2xl bg-[var(--menu-accent)] text-[#1A120C] text-[14px] font-bold active:scale-[0.98] transition">Tentar novamente</button>
     </div>
   )
 }
@@ -394,9 +394,9 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
             style={{ bottom: `calc(env(safe-area-inset-bottom) + ${toastBase}px)` }}
             className="fixed left-1/2 -translate-x-1/2 z-[80] w-[calc(100%-32px)] max-w-[440px] rounded-2xl bg-[#1A1816] border border-[#2A2724] shadow-[0_18px_40px_-12px_rgba(0,0,0,0.7)] text-[#F5F1EC] pl-2.5 pr-2 py-2 flex items-center gap-3 cursor-pointer"
           >
-            <span className="w-8 h-8 rounded-full bg-[#F2A65A]/15 text-[#F2A65A] grid place-items-center flex-shrink-0"><Check className="w-4 h-4" strokeWidth={2.2} /></span>
+            <span className="w-8 h-8 rounded-full bg-[var(--menu-accent)]/15 text-[color:var(--menu-accent)] grid place-items-center flex-shrink-0"><Check className="w-4 h-4" strokeWidth={2.2} /></span>
             <span className="flex-1 min-w-0 text-[13px] leading-snug font-medium line-clamp-2 break-words">{added}</span>
-            <span className="h-8 px-3.5 rounded-xl bg-[#F2A65A] text-[#1A120C] text-[12px] font-bold grid place-items-center flex-shrink-0">Ver comanda</span>
+            <span className="h-8 px-3.5 rounded-xl bg-[var(--menu-accent)] text-[#1A120C] text-[12px] font-bold grid place-items-center flex-shrink-0">Ver comanda</span>
           </motion.div>
         )}
       </AnimatePresence>
@@ -615,7 +615,7 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
           <Dialog.Portal>
             <Dialog.Overlay className={cn(MODAL_OVERLAY, 'z-[65]')} />
             <Dialog.Content className={cn(MODAL_CARD, 'z-[66] text-center px-6 py-7')} aria-describedby={undefined}>
-              <motion.div initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 220, damping: 16, delay: 0.05 }} className="w-14 h-14 rounded-full bg-[#F2A65A]/15 text-[#F2A65A] grid place-items-center mx-auto mb-4"><Check className="w-7 h-7" strokeWidth={1.8} /></motion.div>
+              <motion.div initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 220, damping: 16, delay: 0.05 }} className="w-14 h-14 rounded-full bg-[var(--menu-accent)]/15 text-[color:var(--menu-accent)] grid place-items-center mx-auto mb-4"><Check className="w-7 h-7" strokeWidth={1.8} /></motion.div>
               <Dialog.Title className="text-[22px] font-bold tracking-tight">Pedido enviado!</Dialog.Title>
               <p className="mt-1.5 text-[13px] text-white/75">{state?.table.number ? `Mesa ${state.table.number} · ` : ''}Pedido #{success?.number} · {brl(success?.totalCents ?? 0)}</p>
               <p className="mt-1 mb-5 text-[12px] leading-relaxed text-white/55">A cozinha já foi avisada. Acompanhe o andamento na comanda da mesa.</p>

@@ -4,7 +4,7 @@ import { cn } from './cn'
 export function Thumb({ src, name, className }: { src: string | null | undefined; name: string; className?: string }) {
   if (src) return <img src={src} alt="" loading="lazy" draggable={false} className={cn('object-cover bg-black/30', className)} />
   return (
-    <span aria-hidden className={cn('grid place-items-center bg-gradient-to-br from-[#4a2a12] to-[#24160c] text-[#F5F1E8]/80 font-bold', className)}>
+    <span aria-hidden className={cn('grid place-items-center bg-gradient-to-br from-[color-mix(in_srgb,var(--menu-accent)_28%,#14100C)] to-[color-mix(in_srgb,var(--menu-accent)_10%,#14100C)] text-[#F5F1E8]/80 font-bold', className)}>
       {name.trim().slice(0, 1).toUpperCase()}
     </span>
   )

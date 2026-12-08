@@ -37,13 +37,14 @@ const ATTENTION: Record<string, string> = {
 
 export function LiveProvider({ children }: { children: ReactNode }) {
   const toast = useToast()
-  const { isOwner } = useCompanyAuth()
+  const { isOwner, position } = useCompanyAuth()
   const [connected, setConnected] = useState(false)
   const [soundOn, setSoundOn] = useState(soundWanted)
   const listeners = useRef(new Set<Listener>())
   const soundRef = useRef(soundOn)
   const ownerRef = useRef(isOwner)
-  useEffect(() => { soundRef.current = soundOn; ownerRef.current = isOwner })
+  const positionRef = useRef(position)
+  useEffect(() => { soundRef.current = soundOn; ownerRef.current = isOwner; positionRef.current = position })
 
   const emit = useCallback((e: LiveEvent | { type: 'resync' }) => { for (const fn of [...listeners.current]) { try { fn(e) } catch { /* uma tela com defeito não pode calar as outras */ } } }, [])
   const subscribe = useCallback((fn: Listener) => { listeners.current.add(fn); return () => void listeners.current.delete(fn) }, [])
@@ -51,7 +52,27 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   // Alertas que valem em QUALQUER tela (a cozinha pode estar com o painel aberto em Comandas, por exemplo).
   const alert = useCallback((e: LiveEvent) => {
     const table = typeof e.tableNumber === 'string' ? e.tableNumber : ''
-    if (e.type === 'order.created') {
+    const pos = positionRef.current
+    const ding = (urgent = false) => { if (soundRef.current) playDing(urgent) }
+    // Cada cargo recebe só os avisos da sua área (o servidor já filtra o que cada um nem precisa receber).
+    if (pos === 'KITCHEN') {
+      if (e.type === 'order.created') { ding(); if (e.by !== 'staff') toast(`Pedido ${String(e.number)} novo${table ? ` · mesa ${table}` : ''}.`) }
+      else if (e.type === 'order.sent') { ding(); if (typeof e.number === 'number') toast(`Pedido ${e.number} chegou do balcão${table ? ` · mesa ${table}` : ''}.`) }
+      return
+    }
+    if (pos === 'WAITER') {
+      if (e.type === 'call.created') { ding(true); toast(`Mesa ${table} chamou o garçom.`) }
+      else if (e.type === 'tab.bill_requested') { ding(true); toast(`Mesa ${table} pediu a conta.`) }
+      else if (e.type === 'tab.opened' && e.by !== 'staff') { ding(); toast(`Mesa ${table} foi ocupada.`) }
+      else if (e.type === 'order.updated' && e.status === 'READY') { ding(); toast(`Pedido ${String(e.number)} pronto. Levar à mesa ${table}.`) }
+      else if (e.type === 'payment.attention') { ding(true); toast(ATTENTION[String(e.reason)] ?? 'Um pagamento precisa de atenção. Abra a comanda e confira.', 'bad') }
+      return
+    }
+    if (e.type === 'order.created' && e.viaCounter === true) {
+      // "Passa pelo balcão": o pedido espera aqui, quem está no balcão precisa saber.
+      ding()
+      toast(`Pedido ${String(e.number)} novo${table ? ` · mesa ${table}` : ''}. Envie para a cozinha.`)
+    } else if (e.type === 'order.created') {
       if (soundRef.current) playDing()
       // Pedido anotado por um atendente: quem anotou já viu "enviado para a cozinha". O som continua, para a cozinha ouvir.
       if (e.by !== 'staff') toast(`Pedido ${e.number} novo${table ? ` · mesa ${table}` : ''}.`)

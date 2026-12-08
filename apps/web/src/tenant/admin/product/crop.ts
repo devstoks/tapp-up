@@ -27,6 +27,9 @@ export function clampCrop(c: Crop, img: { w: number; h: number }, stage: { w: nu
   return { zoom, x: clamp(c.x, -maxX, maxX), y: clamp(c.y, -maxY, maxY) }
 }
 
+/** A foto está longe da vertical 9:16 (mais de ~25% de diferença na proporção)? Então o enquadramento padrão corta bastante e vale a pessoa escolher o que fica. */
+export const isOffVertical = (w: number, h: number) => w > 0 && h > 0 && Math.abs(Math.log(w / h / STAGE_ASPECT)) > 0.22
+
 export const isDefaultCrop = (c: Crop) => c.zoom === 1 && c.x === 0 && c.y === 0
 
 /** Abre a imagem (arquivo novo ou endereço do servidor) já com a orientação do celular aplicada. */

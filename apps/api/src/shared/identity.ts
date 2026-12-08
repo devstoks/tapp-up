@@ -6,25 +6,39 @@
  *   criar com um clique na configuração inicial. Nada no sistema se comporta diferente por nicho.
  * - COR: cada preset tem três tons. `main` é a cor viva (botões, destaques); `deep` é a versão escura, usada em TEXTO
  *   sobre fundo claro (contraste mínimo 4,5:1 sobre branco e sobre `soft`); `soft` é o fundo suave (chips, seleção).
+ *   `night` é a versão da cor para o cardápio do cliente (fundo escuro): contraste ≥ 7:1 com o fundo e com o texto escuro dos botões;
+ *   `night2` é a mesma cor mais clara (fim dos degradês).
  */
 
-export type BrandPreset = { id: string; label: string; main: string; deep: string; soft: string }
+export type BrandPreset = { id: string; label: string; main: string; deep: string; soft: string; night: string; night2: string }
 
 export const DEFAULT_PRESET_ID = 'laranja'
 
 export const BRAND_PRESETS: readonly BrandPreset[] = [
-  { id: 'laranja', label: 'Laranja', main: '#F08A24', deep: '#B05409', soft: '#FDF1E5' },
-  { id: 'cafe', label: 'Café', main: '#A0693F', deep: '#7A4A26', soft: '#F4EDE8' },
-  { id: 'tomate', label: 'Tomate', main: '#E5484D', deep: '#C4271C', soft: '#FCE9EA' },
-  { id: 'framboesa', label: 'Framboesa', main: '#E0457B', deep: '#B8205A', soft: '#FBE9EF' },
-  { id: 'violeta', label: 'Violeta', main: '#7C5CF0', deep: '#5B3FD9', soft: '#EFEBFD' },
-  { id: 'azul', label: 'Azul', main: '#3B82F6', deep: '#1D5FD6', soft: '#E7F0FE' },
-  { id: 'petroleo', label: 'Petróleo', main: '#0E9BB5', deep: '#0A6F85', soft: '#E2F3F6' },
-  { id: 'menta', label: 'Menta', main: '#27B07A', deep: '#137A52', soft: '#E5F6EF' },
-  { id: 'oliva', label: 'Oliva', main: '#8AA13A', deep: '#5C6E1E', soft: '#F1F4E7' },
-  { id: 'mostarda', label: 'Mostarda', main: '#E3A21A', deep: '#8A5A00', soft: '#FCF4E4' },
-  { id: 'grafite', label: 'Grafite', main: '#4B4B57', deep: '#2B2B33', soft: '#E9E9EB' },
-  { id: 'vinho', label: 'Vinho', main: '#A02D4E', deep: '#7E1F3B', soft: '#F4E6EA' },
+  { id: 'laranja', label: 'Laranja', main: '#F08A24', deep: '#B05409', soft: '#FDF1E5', night: '#F2A65A', night2: '#F6B774' },
+  { id: 'cafe', label: 'Café', main: '#A0693F', deep: '#7A4A26', soft: '#F4EDE8', night: '#BE997C', night2: '#D2B8A3' },
+  { id: 'tomate', label: 'Tomate', main: '#E5484D', deep: '#C4271C', soft: '#FCE9EA', night: '#ED7F82', night2: '#F2A5A8' },
+  { id: 'framboesa', label: 'Framboesa', main: '#E0457B', deep: '#B8205A', soft: '#FBE9EF', night: '#EA81A5', night2: '#F0A7C0' },
+  { id: 'violeta', label: 'Violeta', main: '#7C5CF0', deep: '#5B3FD9', soft: '#EFEBFD', night: '#A993F5', night2: '#C3B3F8' },
+  { id: 'azul', label: 'Azul', main: '#3B82F6', deep: '#1D5FD6', soft: '#E7F0FE', night: '#6AA0F8', night2: '#97BCFA' },
+  { id: 'petroleo', label: 'Petróleo', main: '#0E9BB5', deep: '#0A6F85', soft: '#E2F3F6', night: '#3EAFC4', night2: '#78C7D6' },
+  { id: 'menta', label: 'Menta', main: '#27B07A', deep: '#137A52', soft: '#E5F6EF', night: '#34B582', night2: '#71CBA8' },
+  { id: 'oliva', label: 'Oliva', main: '#8AA13A', deep: '#5C6E1E', soft: '#F1F4E7', night: '#93A94A', night2: '#B3C380' },
+  { id: 'mostarda', label: 'Mostarda', main: '#E3A21A', deep: '#8A5A00', soft: '#FCF4E4', night: '#E3A21A', night2: '#EBBE5F' },
+  { id: 'grafite', label: 'Grafite', main: '#4B4B57', deep: '#2B2B33', soft: '#E9E9EB', night: '#A1A1A8', night2: '#BDBDC2' },
+  { id: 'vinho', label: 'Vinho', main: '#A02D4E', deep: '#7E1F3B', soft: '#F4E6EA', night: '#CE92A3', night2: '#DDB3BF' },
+  { id: 'terracota', label: 'Terracota', main: '#C8643C', deep: '#9A3F1C', soft: '#F8EAE3', night: '#D78F73', night2: '#E3B19D' },
+  { id: 'cobre', label: 'Cobre', main: '#B87333', deep: '#86501F', soft: '#F5EBDF', night: '#C99564', night2: '#D9B592' },
+  { id: 'champanhe', label: 'Champanhe', main: '#C9A66B', deep: '#7A5A22', soft: '#F6F0E3', night: '#C9A66B', night2: '#D9C197' },
+  { id: 'esmeralda', label: 'Esmeralda', main: '#0F8A6A', deep: '#0A5F48', soft: '#E0F1EB', night: '#5CAF9A', night2: '#8DC7B8' },
+  { id: 'pinho', label: 'Pinho', main: '#2F5D50', deep: '#1F443A', soft: '#E6EEEB', night: '#8FA8A0', night2: '#B1C2BC' },
+  { id: 'marinho', label: 'Marinho', main: '#2C4A7C', deep: '#1C3560', soft: '#E5EAF3', night: '#91A1BB', night2: '#B2BDCF' },
+  { id: 'indigo', label: 'Índigo', main: '#4F46C8', deep: '#3730A3', soft: '#ECEBFB', night: '#A09BE1', night2: '#BCB9EA' },
+  { id: 'ameixa', label: 'Ameixa', main: '#7B3F73', deep: '#5C2655', soft: '#F1E7F0', night: '#B897B3', night2: '#CDB6CA' },
+  { id: 'rose', label: 'Rosé', main: '#D98A9B', deep: '#9E4259', soft: '#FAEDF0', night: '#D98A9B', night2: '#E4ADB9' },
+  { id: 'lavanda', label: 'Lavanda', main: '#9B8AC4', deep: '#65509A', soft: '#F0ECF7', night: '#A798CB', night2: '#C1B7DB' },
+  { id: 'salmao', label: 'Salmão', main: '#F08A6E', deep: '#B0401F', soft: '#FDEDE7', night: '#F08A6E', night2: '#F4AD9A' },
+  { id: 'ardosia', label: 'Ardósia', main: '#5B6B7B', deep: '#3C4957', soft: '#E8ECEF', night: '#99A3AD', night2: '#B8BFC6' },
 ]
 
 export const isPresetId = (v: unknown): v is string => typeof v === 'string' && BRAND_PRESETS.some((p) => p.id === v)
