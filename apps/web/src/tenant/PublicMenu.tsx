@@ -1,22 +1,22 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Check } from 'lucide-react'
+import { BellRing, Check } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { ApiError, api, errMsg } from '../lib/api'
 import { brl } from '../lib/format'
 import { useLoad } from '../lib/hooks'
 import { lineKey, optionsProblem, productIndex, useCart } from './customer/cart'
-import { ComandaSheet, type ComandaTab, type DraftLine, type TableOrderView } from './customer/ComandaSheet'
+import { ComandaSheet, type ComandaTab, type DraftLine, type MinePart, type TableOrderView } from './customer/ComandaSheet'
 import { EntryFlow } from './customer/EntryFlow'
-import { PaymentChoice, type PersonShare } from './customer/PaymentChoice'
+import { PaymentChoice } from './customer/PaymentChoice'
 import type { BillMethod, BillScope } from './customer/types'
 import { billChoiceLabel } from './customer/billLabels'
 import { Cardapio } from './customer/Cardapio'
 import { Home } from './customer/Home'
-import { getDiners, getName, saveDiners, saveName } from './customer/identity'
+import { clearDiners, getDiners, getName, saveDiners, saveName } from './customer/identity'
 import { describeChoices, describeSaved } from './customer/options'
-import { CanceledScreen, ThankYouScreen, WaitingScreen } from './customer/PhaseScreens'
+import { CanceledScreen, EndedScreen, ThankYouScreen, WaitingScreen } from './customer/PhaseScreens'
 import { ProductFlow } from './customer/ProductFlow'
 import { ProductStory } from './customer/ProductStory'
 import { cn } from './customer/ui/cn'
@@ -47,11 +47,25 @@ type WhoFor = { product: MenuProduct; choices: string[]; note: string; qty: numb
 const readStore = (k: string): string | null => { try { return sessionStorage.getItem(k) } catch { return null } }
 const writeStore = (k: string, v: string | null) => { try { if (v === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v) } catch { /* sem armazenamento: segue */ } }
 
-function Fatal({ message, onRetry }: { message: string; onRetry: () => void }) {
+/** Mesma ideia do servidor (memberKeys.ts): "Maria", "maria " e "MÁRIA" são a mesma pessoa. */
+const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim()
+
+/**
+ * A página foi aberta do zero (ler o QR code, aproximar o celular, abrir o link) ou só recarregada/voltada?
+ * Só recarregar mantém a visita (o "obrigado" continua ali); abrir de novo começa uma visita nova.
+ */
+function isFreshNavigation(): boolean {
+  try {
+    const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
+    return !nav || (nav.type !== 'reload' && nav.type !== 'back_forward')
+  } catch { return true }
+}
+
+function Fatal({ message, onRetry, hideRetry }: { message: string; onRetry: () => void; hideRetry?: boolean }) {
   return (
     <div role="alert" className="h-dvh bg-[#0F0E0D] text-[#F5F1EC] flex flex-col items-center justify-center gap-5 px-8 text-center">
       <p className="text-[15px] leading-relaxed">{message}</p>
-      <button onClick={onRetry} className="h-12 px-7 rounded-2xl bg-[var(--menu-accent)] text-[#1A120C] text-[14px] font-bold active:scale-[0.98] transition">Tentar novamente</button>
+      {!hideRetry && <button onClick={onRetry} className="h-12 px-7 rounded-2xl bg-[var(--menu-accent)] text-[#1A120C] text-[14px] font-bold active:scale-[0.98] transition">Tentar novamente</button>}
     </div>
   )
 }
@@ -65,7 +79,12 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
   // Duas ou mais pessoas no mesmo celular: o app pergunta "para quem é?" a cada item. O atendente enxerga "Maria e Matheus" no lugar de "Celular 2".
   const dinerNames = diners && diners.names.length >= 2 ? diners.names : []
   const who = diners ? diners.names.join(' e ').slice(0, 40) : name
-  const table = useTable(code, who, diners?.names ?? [])
+  // Visita nova (ler o QR de novo) x só recarregar: decide o que ainda vale do que o celular guardou e se a comanda paga reaparece.
+  const [fresh] = useState(() => !!code && isFreshNavigation())
+  const endedKey = `mc-ended:${slug}:${code ?? '-'}`
+  const [ended, setEnded] = useState(() => !!code && !fresh && readStore(endedKey) === '1')
+  const [identityReady, setIdentityReady] = useState(!fresh)
+  const table = useTable(code, who, diners?.names ?? [], { fresh, viewOnly: ended })
   const cart = useCart(`mc-cart:${slug}:${code ?? '-'}`, menu.data)
 
   const [homeOpen, setHomeOpen] = useState(true)
@@ -87,6 +106,12 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
   const [reopening, setReopening] = useState(false)
   const [reopenError, setReopenError] = useState<string | null>(null)
   const [bellBusy, setBellBusy] = useState(false)
+  /** Confirmação do chamado: 'ask' pergunta, 'done' mostra que o garçom foi avisado, 'open' avisa que já havia um chamado aberto. */
+  const [bellDialog, setBellDialog] = useState<'ask' | 'done' | 'open' | null>(null)
+  const [bellError, setBellError] = useState<string | null>(null)
+  const [addPerson, setAddPerson] = useState(false)
+  const [personName, setPersonName] = useState('')
+  const [personError, setPersonError] = useState<string | null>(null)
 
   const thanksKey = `mc-thanks:${slug}:${code ?? '-'}`
   const [thanksDone, setThanksDone] = useState<string | null>(() => readStore(thanksKey))
@@ -124,17 +149,19 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
   const showHome = hasHome && homeOpen
 
   // Telas que cobrem tudo, decididas pela fase da mesa (que vem do servidor).
-  const overlay: 'bill' | 'paying' | 'paid' | 'canceled' | null =
+  const myBill = phase === 'OPEN' ? (state?.me?.bill ?? null) : null
+  const overlay: 'bill' | 'paying' | 'paid' | 'canceled' | 'mine' | null =
     phase === 'BILL_REQUESTED' ? 'bill'
     : phase === 'PAYING' ? 'paying'
     : phase === 'PAID' && tab && thanksDone !== tab.id ? 'paid'
     : phase === 'CANCELED' && tab && thanksDone !== tab.id ? 'canceled'
+    : myBill ? 'mine'
     : null
 
   // Se a comanda ainda vai ser aberta e o celular só tinha respondido "quantos pedem por aqui", pergunta o total da mesa (vira o nº de pessoas da comanda).
   const stale = !!diners && !!state?.askPartySize && diners.opening === false
   // A entrada é a 1ª tela da visita: vem ANTES do Início (a pessoa responde quem está na mesa e só depois vê o "Boa tarde, Fulano").
-  const gated = hasCode && !overlay && !!state && (!diners || stale)
+  const gated = hasCode && !ended && !overlay && !!state && identityReady && (!diners || stale)
 
   const canAdd = hasCode && !!state?.canOrder
   const canComanda = hasCode && !!state
@@ -147,7 +174,7 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
     : phase === 'CANCELED' ? 'Esta comanda foi cancelada. Fale com um atendente.'
     : 'Não dá para enviar pedidos agora.'
 
-  const anyModalOpen = !!dup || !!whoFor || confirmOpen || !!success || comandaOpen || closeAsk || !!story || !!flow
+  const anyModalOpen = !!dup || !!whoFor || confirmOpen || !!success || comandaOpen || closeAsk || !!story || !!flow || !!bellDialog || addPerson
 
   // ───────── efeitos ─────────
 
@@ -157,14 +184,43 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
   const dinerList = diners?.names ?? []
   useEffect(() => {
     const me = state?.me
-    if (!who || !me) return
+    if (!who || !me || !identityReady || ended) return
     const sameList = dinerList.length === 0 || (me.diners ?? []).join('\u0001') === dinerList.join('\u0001')
     if (me.name === who && sameList) return
     const sig = `${who}\u0002${dinerList.join('\u0001')}`
     if (renamed.current === sig) return
     renamed.current = sig
     table.rename(who, dinerList).catch(() => { renamed.current = '' })
-  }, [who, dinerList.join('\u0001'), state?.me]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [who, dinerList.join('\u0001'), state?.me, identityReady, ended]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Primeira conferência de uma visita NOVA (a página abriu do zero): o que o servidor sabe sobre este celular manda no que o aparelho guardou.
+  //  - celular já está numa comanda aberta com nomes → usa esses nomes (mesmo que o aparelho tenha esquecido);
+  //  - não está em nenhuma comanda aberta → os nomes guardados são de outra visita: esquece e pergunta de novo ("quem é você?").
+  const reconciledId = useRef(false)
+  useEffect(() => {
+    if (!hasCode || !state || reconciledId.current) return
+    reconciledId.current = true
+    table.settle()
+    if (fresh) {
+      writeStore(endedKey, null)
+      writeStore(thanksKey, null)
+      setThanksDone(null)
+      const mine = state.tab && state.me ? state.me.diners ?? [] : []
+      if (mine.length > 0) {
+        const same = !!diners && diners.names.join('\u0001') === mine.join('\u0001')
+        if (!same) {
+          const d = { party: mine.length, names: mine, opening: false }
+          saveName(slug, mine[0]!); setName(mine[0]!)
+          saveDiners(slug, code, d); setDiners(d)
+        }
+      } else if (diners) {
+        clearDiners(slug, code); setDiners(null)
+      }
+    }
+    setIdentityReady(true)
+  }, [state]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => { table.hold(ended) }, [ended]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Pedido guardado de uma visita anterior: tira o que saiu do cardápio (uma vez, assim que o cardápio chega).
   const reconciled = useRef(false)
@@ -329,15 +385,22 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
     }
   }
 
+  /** Toque em "Chamar garçom" (início ou cardápio): primeiro pergunta; se já há um chamado aberto só avisa que a equipe já sabe. */
+  function askBell() {
+    setBellError(null)
+    setBellDialog(state?.bell?.open ? 'open' : 'ask')
+  }
+
   async function callBell() {
     if (!table.base) return
     setBellBusy(true)
+    setBellError(null)
     try {
-      await api(`${table.base}/bell`, { method: 'POST' })
+      const r = await api<{ alreadyOpen: boolean }>(`${table.base}/bell`, { method: 'POST' })
       await table.refresh()
-      showToast('Pronto! O garçom foi avisado.')
+      setBellDialog(r.alreadyOpen ? 'open' : 'done')
     } catch (e) {
-      showToast(errMsg(e), 4000)
+      setBellError(errMsg(e))
     } finally {
       setBellBusy(false)
     }
@@ -349,10 +412,27 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
     await table.refresh()
   }
 
-  function dismissThanks() {
-    if (!tab) return
-    writeStore(thanksKey, tab.id)
-    setThanksDone(tab.id)
+  /** "Concluir" (no obrigado ou na comanda cancelada): a visita acabou. A comanda paga some deste celular e a mesa fica livre para quem chegar. */
+  async function finishVisit() {
+    if (tab) { writeStore(thanksKey, tab.id); setThanksDone(tab.id) }
+    writeStore(endedKey, '1')
+    setEnded(true)
+    table.hold(true)
+    clearDiners(slug, code)
+    setDiners(null)
+    cart.clear()
+    cart.resetAttempt()
+    setHomeOpen(true)
+    await table.leave()
+  }
+  /** "Pedir de novo nesta mesa": recomeça sem precisar ler o QR (volta para "quem é você?"). */
+  async function restartVisit() {
+    writeStore(endedKey, null)
+    writeStore(thanksKey, null)
+    setThanksDone(null)
+    setEnded(false)
+    table.hold(false)
+    await table.enter()
   }
   function reopenThanks() { writeStore(thanksKey, null); setThanksDone(null) }
 
@@ -368,13 +448,37 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
       quantity: it.quantity, unitCents: it.unitPriceCents, options: describeSaved(it.choices), note: it.note, who: it.dinerName ?? null,
     })),
   }))
-  // Quanto cada pessoa deste celular deve (itens com o nome dela + taxa de serviço): só faz sentido com 2+ nomes.
-  const shares: PersonShare[] = (() => {
-    if (dinerNames.length < 2 || !tab) return []
-    const sub = new Map<string, number>()
-    for (const o of tab.orders) if (o.status !== 'CANCELED') for (const it of o.items) if (it.dinerName) sub.set(it.dinerName, (sub.get(it.dinerName) ?? 0) + it.unitPriceCents * it.quantity)
-    return dinerNames.map((n) => ({ name: n, cents: Math.round(((sub.get(n) ?? 0) * (10000 + tab.serviceFeeBps)) / 10000) }))
+  // A parte deste celular: itens das pessoas dele (pedidos feitos por ele, ou itens com o nome de uma delas) + a taxa de serviço.
+  // Com 2+ nomes no celular também mostra quanto cada um deve.
+  const myNames = state?.me?.diners?.length ? state.me.diners : (diners?.names ?? (who ? [who] : []))
+  const myKeys = new Set(myNames.map(norm))
+  const minePart: MinePart = (() => {
+    const fee = tab?.serviceFeeBps ?? 0
+    const items: MinePart['items'] = []
+    const per = new Map<string, number>()
+    let sub = 0
+    for (const o of tab?.orders ?? []) {
+      if (o.status === 'CANCELED') continue
+      for (const it of o.items) {
+        if (!(o.mine || (it.dinerName && myKeys.has(norm(it.dinerName))))) continue
+        const cents = it.unitPriceCents * it.quantity
+        sub += cents
+        if (it.dinerName) per.set(it.dinerName, (per.get(it.dinerName) ?? 0) + cents)
+        items.push({
+          key: it.id, orderNumber: o.number, name: it.name, image: (it.productId ? products.get(it.productId)?.images[0] : null) ?? null,
+          quantity: it.quantity, unitCents: it.unitPriceCents, options: describeSaved(it.choices), note: it.note, who: it.dinerName ?? null,
+        })
+      }
+    }
+    const withFee = (c: number) => Math.round((c * (10000 + fee)) / 10000)
+    const total = withFee(sub)
+    return {
+      label: myNames.length > 0 ? myNames.join(' e ') : 'Você', items, subtotalCents: sub, serviceFeeCents: total - sub, totalCents: total,
+      persons: myNames.length >= 2 ? myNames.map((n) => ({ name: n, cents: withFee(per.get(n) ?? 0) })) : [],
+    }
   })()
+  // Tem mais gente na mesa além deste celular? Só então "Minha parte" e "só a minha parte" fazem sentido.
+  const hasOthers = !!tab && ((state?.people ?? []).filter((n) => !myKeys.has(norm(n))).length > 0 || tab.orders.some((o) => !o.mine && o.status !== 'CANCELED') || (tab.partySize ?? 1) > Math.max(1, myNames.length))
   const canClose = phase === 'OPEN' && orderViews.some((o) => o.status !== 'CANCELED')
   const googleUrl = state?.googleReviewUrl ?? company?.googleReviewUrl ?? null
   const bellAvailable = hasCode && !!company?.features.includes('waiter_bell') && !!state?.bell
@@ -418,14 +522,89 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
       {overlay === 'bill' || overlay === 'paying' ? (
         <WaitingScreen kind={overlay} tableNumber={state?.table.number ?? null} totals={tab} payChoice={billChoiceLabel(tab?.billMethod, tab?.billScope)} onReopen={() => void reopen()} reopening={reopening} error={reopenError} />
       ) : null}
+      {overlay === 'mine' && (
+        <WaitingScreen kind="mine" tableNumber={state?.table.number ?? null} totals={tab} mine={{ label: minePart.label, cents: minePart.totalCents }} payChoice={billChoiceLabel(myBill?.method, 'INDIVIDUAL')} onReopen={() => void reopen()} reopening={reopening} error={reopenError} />
+      )}
       {overlay === 'paid' && tab && company && (
         <ThankYouScreen
           businessName={company.name} tableNumber={state?.table.number ?? null} paidCents={tab.paidCents > 0 ? tab.paidCents : tab.totalCents}
-          review={state?.review ?? null} googleUrl={googleUrl} onReview={sendReview} onClose={dismissThanks}
+          review={state?.review ?? null} googleUrl={googleUrl} onReview={sendReview} onClose={() => void finishVisit()}
           loyalty={state?.loyalty ?? null} memberName={state?.me?.name ?? ''} onLoyaltyJoin={async (b) => { await table.loyaltyJoin(b) }} onLoyaltyUse={async () => { await table.loyaltyUse() }}
         />
       )}
-      {overlay === 'canceled' && company && <CanceledScreen businessName={company.name} onClose={dismissThanks} />}
+      {overlay === 'canceled' && company && <CanceledScreen businessName={company.name} onClose={() => void finishVisit()} />}
+    </>
+  )
+
+  const endedScreen = ended && company ? <EndedScreen businessName={company.name} tableNumber={state?.table.number ?? null} onRestart={() => void restartVisit()} /> : null
+
+  const submitPerson = () => {
+    const n = personName.trim().replace(/\s+/g, ' ')
+    if (!n) { setPersonError('Digite o nome da pessoa.'); return }
+    if (/[\u0000-\u001f\u007f]/.test(n)) { setPersonError('Nome inválido.'); return }
+    if (myNames.length >= 6) { setPersonError('No máximo 6 pessoas por celular. As outras podem pedir pelo próprio celular.'); return }
+    const key = norm(n)
+    if (myKeys.has(key) || (state?.people ?? []).some((x) => norm(x) === key)) { setPersonError('Já tem alguém com esse nome na mesa. Acrescente uma letra (ex.: Ana S.).'); return }
+    const names = [...myNames, n.slice(0, 40)]
+    const next = { party: names.length, names, opening: false }
+    saveDiners(slug, code, next)
+    setDiners(next)
+    if (!name) { saveName(slug, names[0]!); setName(names[0]!) }
+    // O que já estava na sacola era de quem pedia sozinho neste celular (a primeira pessoa): passa a mostrar "para quem é", que dá para trocar.
+    if (myNames[0]) for (const l of cart.lines) if (!l.dinerName) cart.setDiner(l.key, myNames[0])
+    setAddPerson(false); setPersonName(''); setPersonError(null)
+    showToast(`${n} entrou no seu pedido. Agora cada item pergunta “para quem é?”.`, 4200)
+  }
+
+  /** Confirmação do chamado do garçom (a mesma no Início e no cardápio) e "Outra pessoa" neste celular. */
+  const dialogs = (
+    <>
+      <Dialog.Root open={!!bellDialog} onOpenChange={(o) => { if (!o && !bellBusy) setBellDialog(null) }}>
+        <Dialog.Portal>
+          <Dialog.Overlay className={cn(MODAL_OVERLAY, 'z-[130]')} />
+          <Dialog.Content className={cn(MODAL_CARD, 'z-[131] text-center px-6 py-7')} aria-describedby={undefined}>
+            <motion.div initial={{ scale: 0.7, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 220, damping: 16 }} className="w-14 h-14 rounded-full bg-[var(--menu-accent)]/15 text-[color:var(--menu-accent)] grid place-items-center mx-auto mb-4">
+              {bellDialog === 'done' ? <Check className="w-7 h-7" strokeWidth={1.8} /> : <BellRing className="w-7 h-7" strokeWidth={1.6} />}
+            </motion.div>
+            <Dialog.Title className="text-[21px] font-bold tracking-tight">
+              {bellDialog === 'done' ? 'Garçom chamado!' : bellDialog === 'open' ? 'O garçom já foi avisado' : 'Chamar o garçom?'}
+            </Dialog.Title>
+            <p className="mt-1.5 mb-5 text-[13px] leading-relaxed text-white/70">
+              {bellDialog === 'done' ? `A equipe já sabe que a ${state?.table.number ? `mesa ${state.table.number}` : 'sua mesa'} precisa de ajuda. É só aguardar um instante.`
+                : bellDialog === 'open' ? 'Seu chamado continua aberto: a equipe já sabe e vai até a sua mesa. Não precisa chamar de novo.'
+                : `Vamos avisar a equipe de que a ${state?.table.number ? `mesa ${state.table.number}` : 'sua mesa'} precisa de ajuda.`}
+            </p>
+            {bellError && <p role="alert" className="mb-3 rounded-[14px] bg-[#b3261e]/25 border border-[#ff8a80]/40 px-3 py-2 text-[12.5px] leading-snug">{bellError}</p>}
+            {bellDialog === 'ask' ? (
+              <div className="flex gap-2.5">
+                <button onClick={() => setBellDialog(null)} disabled={bellBusy} className={cn(BTN_GHOST_SM, 'flex-1')}>Agora não</button>
+                <button onClick={() => void callBell()} disabled={bellBusy} className={cn(BTN_PRIMARY_SM, 'flex-1')}>{bellBusy ? 'Chamando…' : 'Chamar'}</button>
+              </div>
+            ) : (
+              <button onClick={() => setBellDialog(null)} className={BTN_PRIMARY_SM}>Ok</button>
+            )}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+
+      <Dialog.Root open={addPerson} onOpenChange={(o) => { if (!o) { setAddPerson(false); setPersonError(null) } }}>
+        <Dialog.Portal>
+          <Dialog.Overlay className={cn(MODAL_OVERLAY, 'z-[130]')} />
+          <Dialog.Content className={cn(MODAL_CARD, 'z-[131]')} aria-describedby={undefined}>
+            <Dialog.Title className="text-[20px] font-bold tracking-tight">Pedir para outra pessoa</Dialog.Title>
+            <p className="mt-1.5 mb-4 text-[13px] leading-relaxed text-white/70">Quem mais pede por este celular? Cada item vai perguntar “para quem é?” e a conta de cada um fica separada.</p>
+            <form onSubmit={(e) => { e.preventDefault(); submitPerson() }} className="flex flex-col gap-2.5">
+              <input
+                autoFocus value={personName} onChange={(e) => { setPersonName(e.target.value); setPersonError(null) }} maxLength={40} placeholder="Nome da pessoa" aria-label="Nome da pessoa"
+                className="w-full h-12 px-4 rounded-2xl border border-[#2A2724] bg-[#131110] text-[16px] text-[#F5F1EC] placeholder:text-[#6F6860] outline-none focus:border-[color:var(--menu-accent)] transition"
+              />
+              {personError && <p role="alert" className="px-1 text-[12.5px] leading-snug text-[#ffb4a8]">{personError}</p>}
+              <button type="submit" disabled={!personName.trim()} className={BTN_PRIMARY_SM}>Adicionar</button>
+              <button type="button" onClick={() => { setAddPerson(false); setPersonError(null) }} className={BTN_GHOST_SM}>Cancelar</button>
+            </form>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </>
   )
 
@@ -433,8 +612,10 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
 
   if (menu.error && !menu.data) return <Fatal message={`Não foi possível carregar o cardápio. ${menu.error}`} onRetry={() => void menu.reload()} />
   if (!menu.data || !company) return <div className="h-dvh bg-[#0F0E0D]"><CoffeeLoader fill tone="dark" label="Carregando cardápio" /></div>
-  if (hasCode && !state) {
-    if (table.error) return <Fatal message={`Não foi possível abrir a sua mesa. ${table.error.message}`} onRetry={() => void table.enter()} />
+  if (hasCode && (!state || !identityReady)) {
+    if (table.error?.code === 'TABLE_INACTIVE') return <Fatal hideRetry message="Esta mesa não está em uso. Procure outra mesa ou chame um atendente." onRetry={() => {}} />
+    if (table.error?.code === 'TABLE_NOT_FOUND') return <Fatal hideRetry message="Não encontramos esta mesa. Leia o QR code da placa de novo ou chame um atendente." onRetry={() => {}} />
+    if (table.error && !state) return <Fatal message={`Não foi possível abrir a sua mesa. ${table.error.message}`} onRetry={() => void table.enter()} />
     return <div className="h-dvh bg-[#0F0E0D]"><CoffeeLoader fill tone="dark" label="Abrindo a sua mesa" /></div>
   }
 
@@ -472,12 +653,14 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
       <>
         <Home
           company={company} tableNumber={state?.table.number ?? null} customerName={who || name} state={state} hasTable={hasCode}
-          onOpenMenu={() => setHomeOpen(false)} onBell={() => void callBell()} bellBusy={bellBusy} onOpenReview={reopenThanks}
+          onOpenMenu={() => setHomeOpen(false)} onBell={askBell} bellBusy={bellBusy} onOpenReview={reopenThanks}
           onLoyaltyJoin={async (b) => { await table.loyaltyJoin(b) }} onLoyaltyUse={async () => { await table.loyaltyUse() }} onLoyaltyForget={table.loyaltyForget}
         />
         {overlays}
         {toasts}
         {entry}
+        {dialogs}
+        {endedScreen}
       </>
     )
   }
@@ -500,7 +683,7 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
           categories={categories} canComanda={canComanda} notice={blockedNotice} draftCount={cart.count}
           hasHome={hasHome}
           bell={{ available: bellAvailable, open: !!state?.bell?.open, busy: bellBusy }}
-          onOpenProduct={(pr) => { setAdded(null); setStory(pr) }} onOpenComanda={() => openComanda()} onHome={() => setHomeOpen(true)} onBell={() => void callBell()}
+          onOpenProduct={(pr) => { setAdded(null); setStory(pr) }} onOpenComanda={() => openComanda()} onHome={() => setHomeOpen(true)} onBell={askBell}
         />
 
         {/* Feed do produto → (se tiver opções) Escolhas e Revisão */}
@@ -568,7 +751,7 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
           draftLines={draftLines} draftSubtotalCents={cart.totalCents} serviceFeeBps={state?.serviceFeeBps ?? 0}
           canOrder={canAdd} blockedNotice={blockedNotice} submitting={sending}
           onSetQty={cart.setQty} onRemove={(key) => cart.setQty(key, 0)} onNote={cart.setNote} dinerNames={dinerNames} onDiner={cart.setDiner} onSend={startOrder}
-          orders={orderViews} totals={tab}
+          orders={orderViews} totals={tab} mine={hasOthers ? minePart : null} onAddPerson={canAdd && myNames.length < 6 ? () => { setPersonError(null); setAddPerson(true) } : undefined}
           canClose={canClose} onCloseTab={() => { setComandaOpen(false); setCloseAsk(true) }}
         />
 
@@ -629,7 +812,7 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
 
         {/* Encerrar a comanda: "Como você quer pagar?" (forma de pagamento da V1) e só depois pede a conta */}
         <PaymentChoice
-          open={closeAsk} tableNumber={state?.table.number ?? null} totalCents={tab?.totalCents ?? 0} shares={shares}
+          open={closeAsk} tableNumber={state?.table.number ?? null} totalCents={tab?.totalCents ?? 0} canSplit={hasOthers} mine={{ label: minePart.label, cents: minePart.totalCents }}
           busy={closing} error={billError}
           onConfirm={(choice) => void requestBill(choice)}
           onClose={() => { if (!closing) { setCloseAsk(false); setBillError(null); openComanda('mesa') } }}
@@ -639,6 +822,8 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
         {overlays}
 
         {entry}
+        {dialogs}
+        {endedScreen}
       </div>
     </div>
   )

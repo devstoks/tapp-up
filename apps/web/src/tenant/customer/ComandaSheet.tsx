@@ -32,6 +32,18 @@ export type TableOrderView = {
   items: { key: string; name: string; image: string | null; quantity: number; unitCents: number; options: string[]; note: string | null; who?: string | null }[]
 }
 
+/** A parte deste celular na comanda (itens das pessoas dele + a taxa de serviço): é o que cada pessoa vê como "a minha conta". */
+export type MinePart = {
+  /** De quem é: "Ana" ou "Ana e Bruno". */
+  label: string
+  items: { key: string; orderNumber: number; name: string; image: string | null; quantity: number; unitCents: number; options: string[]; note: string | null; who?: string | null }[]
+  subtotalCents: number
+  serviceFeeCents: number
+  totalCents: number
+  /** Quanto cada pessoa deste celular deve (só com 2 ou mais pessoas nele). */
+  persons: { name: string; cents: number }[]
+}
+
 export type TabTotals = { subtotalCents: number; serviceFeeBps: number; serviceFeeCents: number; totalCents: number; paidCents: number; remainingCents: number }
 
 const STATUS_LABEL: Record<OrderStatus, string> = {
@@ -67,6 +79,10 @@ type Props = {
   // Comanda da mesa: todos os pedidos da mesa (os deste celular vêm marcados)
   orders: TableOrderView[]
   totals: TabTotals | null
+  /** A parte deste celular. null = a mesa só tem este celular (aí "Minha parte" e "Mesa toda" seriam a mesma coisa). */
+  mine?: MinePart | null
+  /** Quem está pedindo por este celular + atalho para acrescentar outra pessoa. */
+  onAddPerson?: () => void
   canClose: boolean
   onCloseTab: () => void
 }
@@ -119,6 +135,9 @@ function NoteEditor({ note, onSave }: { note: string; onSave: (n: string) => voi
 }
 
 export function ComandaSheet(p: Props) {
+  // Com mais de um celular na mesa, cada um abre a comanda na própria parte; "Mesa toda" mostra tudo.
+  const [view, setView] = useState<'mine' | 'table'>('mine')
+  const showMine = !!p.mine && view === 'mine'
   const draftCount = p.draftLines.reduce((n, l) => n + l.qty, 0)
   const hasDraft = p.draftLines.length > 0
   const blocked = p.draftLines.some((l) => !!l.unavailable)
@@ -143,7 +162,7 @@ export function ComandaSheet(p: Props) {
               </Dialog.Close>
               <div className="pr-12 text-[20px] leading-none font-medium tracking-tight text-white">{p.businessName}</div>
               <Dialog.Title className="mt-4 text-[25px] leading-[1.1] font-bold tracking-tight text-white">
-                {p.tab === 'novo' ? 'Novos pedidos' : 'Comanda da mesa'}
+                {p.tab === 'novo' ? 'Novos pedidos' : p.mine ? (showMine ? 'Minha comanda' : 'Comanda da mesa') : 'Comanda da mesa'}
               </Dialog.Title>
               <p className="mt-1 text-[13px] text-white/70">
                 {p.tab === 'novo'
@@ -160,6 +179,12 @@ export function ComandaSheet(p: Props) {
 
             {/* Conteúdo rolável */}
             <div className="relative z-10 flex-1 overflow-y-auto px-4 pt-4 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {p.tab === 'novo' && p.onAddPerson && (
+                <div className="mb-3 flex items-center justify-between gap-3 px-1">
+                  <p className="min-w-0 truncate text-[12.5px] text-white/70">Pedindo como <strong className="font-semibold text-white">{p.customerName || 'você'}</strong></p>
+                  <button type="button" onClick={p.onAddPerson} className="h-11 flex-shrink-0 rounded-full px-3 text-[12.5px] font-semibold text-[color:var(--menu-accent)] active:scale-95 transition">+ Outra pessoa</button>
+                </div>
+              )}
               {p.tab === 'novo' && (
                 hasDraft ? (
                   <>
@@ -225,7 +250,50 @@ export function ComandaSheet(p: Props) {
                 )
               )}
 
-              {p.tab === 'mesa' && (
+              {p.tab === 'mesa' && p.mine && liveOrders.length > 0 && (
+                <div role="tablist" aria-label="Ver comanda" className="mb-3 grid grid-cols-2 gap-1 rounded-full bg-[#171513] border border-[#262320] p-1">
+                  {([['mine', 'Minha parte'], ['table', 'Mesa toda']] as const).map(([id, label]) => (
+                    <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => setView(id)} className={cn('h-9 rounded-full text-[13px] transition', view === id ? 'bg-[var(--menu-accent)] text-[#1A120C] font-bold' : 'text-[#D8D1C9] font-medium')}>{label}</button>
+                  ))}
+                </div>
+              )}
+
+              {p.tab === 'mesa' && showMine && p.mine && liveOrders.length > 0 && (
+                <div className="flex flex-col gap-3">
+                  {p.mine.items.length === 0 ? (
+                    <div className={cn('rounded-[22px] px-5 py-8 text-center text-[13px] text-white/70', glass)}>Você ainda não pediu nada. Os pedidos dos outros estão em “Mesa toda”.</div>
+                  ) : (
+                    <ul className={cn('rounded-[22px] overflow-hidden', glass)}>
+                      {p.mine.items.map((c, i) => (
+                        <li key={`${c.orderNumber}-${c.key}`} className={cn('flex gap-3 px-3.5 py-2.5', i > 0 && 'border-t border-white/[0.06]')}>
+                          <Thumb src={c.image} name={c.name} className="w-[46px] h-[46px] rounded-xl flex-shrink-0 text-[18px]" />
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="text-[13.5px] leading-tight font-semibold text-white break-words">{c.quantity}× {c.name}</div>
+                              <div className="text-[13px] font-semibold text-white whitespace-nowrap tabular-nums">{brl(c.unitCents * c.quantity)}</div>
+                            </div>
+                            <p className="mt-0.5 text-[11.5px] text-white/60">{c.who ? `para ${c.who} · ` : ''}Pedido {c.orderNumber}</p>
+                            <OptionList options={c.options} className="mt-0.5" />
+                            {c.note && <p className="mt-0.5 text-[11px] italic text-white/55 break-words">obs: {c.note}</p>}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <section className={cn('rounded-[22px] px-4 py-3 flex flex-col gap-1.5 text-[13px] text-white/80', glass)}>
+                    <div className="flex justify-between"><span>{p.mine.label}</span><span className="tabular-nums">{brl(p.mine.subtotalCents)}</span></div>
+                    {p.mine.serviceFeeCents > 0 && <div className="flex justify-between"><span>Taxa de serviço</span><span className="tabular-nums">{brl(p.mine.serviceFeeCents)}</span></div>}
+                    {p.mine.persons.length >= 2 && p.mine.persons.map((x) => <div key={x.name} className="flex justify-between text-white/60"><span>↳ {x.name}</span><span className="tabular-nums">{brl(x.cents)}</span></div>)}
+                    <div className="mt-1 pt-2.5 border-t border-white/15 flex items-baseline justify-between text-white">
+                      <span className="text-[16px] font-semibold">Minha parte</span>
+                      <strong className="text-[23px] leading-none font-bold tracking-tight tabular-nums">{brl(p.mine.totalCents)}</strong>
+                    </div>
+                    {p.totals && <p className="mt-1 text-[11.5px] leading-snug text-white/55">A mesa toda deve {brl(p.totals.totalCents)}. Você pode pagar só a sua parte ao encerrar.</p>}
+                  </section>
+                </div>
+              )}
+
+              {p.tab === 'mesa' && !(showMine && liveOrders.length > 0) && (
                 <div className="flex flex-col gap-3">
                   {orders.length === 0 ? (
                     <div className={cn('rounded-[22px] px-5 py-8 text-center text-[13px] text-white/70', glass)}>A mesa ainda não fez nenhum pedido.</div>

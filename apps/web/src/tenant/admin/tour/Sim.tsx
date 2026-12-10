@@ -2,7 +2,7 @@
  * As telas "de mentira" do passeio. Parecem o painel de verdade (mesmas cores, mesmos estados, mesmas palavras), mas só leem a
  * foto (`Snap`) do passo atual: nenhuma delas fala com a API. O que for tocado e não for o alvo do passo só faz o aviso "neste passo...".
  */
-import { Banknote, Boxes, ChefHat, ConciergeBell, LayoutDashboard, LayoutGrid, ReceiptText, Send, Store, UtensilsCrossed, type LucideIcon } from 'lucide-react'
+import { Banknote, Boxes, ChefHat, ConciergeBell, History, LayoutDashboard, LayoutGrid, ReceiptText, Send, Store, UtensilsCrossed, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { brl } from '../../../lib/format'
 import { cx } from '../../../panel/ui'
@@ -20,6 +20,9 @@ export const PAGES: Record<Page, { label: string; icon: LucideIcon; tone: IconTo
   cardapio: { label: 'Cardápio', icon: UtensilsCrossed, tone: 'house' },
   estoque: { label: 'Estoque', icon: Boxes, tone: 'house' },
 }
+
+/** O item do menu como o painel mostra: com o Salão ligado, "Comandas" vira o Histórico das contas fechadas. */
+export const pageInfo = (p: Page, f: Flags): { label: string; icon: LucideIcon; tone: IconTone } => (p === 'comandas' && f.salon ? { label: 'Histórico', icon: History, tone: 'day' } : PAGES[p])
 
 type Act = { target: Target | null; hit: (t: Target) => void; nudge: () => void }
 type P = { s: Sample; snap: Snap; act: Act; flags: Flags }

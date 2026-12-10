@@ -333,6 +333,8 @@ model CafeTable {
   qrCode    String // aleatório: vai no QR impresso
   nfcCode   String // aleatório: vai na tag NFC
   createdAt DateTime @default(now())
+  /// Mesa tirada de uso (placa quebrou, mesa removida). Nulo = em uso. O histórico (comandas, pedidos, chamados) fica intacto.
+  deactivatedAt DateTime?
 
   tabs  Tab[]
   calls WaiterCall[]
@@ -400,6 +402,12 @@ model CompanySettings {
   staffOpensTables Boolean  @default(false)
   /// Pedido do cliente passa pelo balcão antes de ir para a cozinha? Falso = vai direto para a cozinha (como era).
   ordersViaCounter Boolean  @default(false)
+  /// Impressão de comanda ligada: aparecem os botões Imprimir (pedido, comanda da mesa, comanda de cada pessoa).
+  printTickets     Boolean  @default(false)
+  /// Imprime cada pedido novo sozinho assim que chega. Só imprime no aparelho em que a pessoa marcou "este aparelho imprime".
+  autoPrintOrders  Boolean  @default(false)
+  /// Quem está no balcão recebe também os avisos do salão (mesa ocupada, chamado, conta pedida, pedido pronto).
+  counterGetsAlerts Boolean @default(true)
   wifiName         String?
   wifiPassword     String?
   /// Link para o cliente avaliar a loja no Google (opcional).
@@ -468,6 +476,8 @@ model Tab {
   cancelReason    String?
   /// Cartão de fidelidade ligado a esta comanda (o carimbo vai para ele quando a comanda for paga). Vazio = sem cartão.
   customerId      String?   @db.Uuid
+  /// Dado de demonstração (módulo `demo`, só com o recurso `demo_data` ligado pela UPVO). Apagar o modo demo apaga tudo que tem isto.
+  isDemo          Boolean   @default(false)
 
   table    CafeTable        @relation(fields: [tableId, companyId], references: [id, companyId], onDelete: Restrict)
   customer LoyaltyCustomer? @relation(fields: [customerId, companyId], references: [id, companyId], onDelete: Restrict)
@@ -480,6 +490,7 @@ model Tab {
   @@unique([id, companyId])
   @@index([companyId, status])
   @@index([companyId, openedAt])
+  @@index([companyId, isDemo])
   @@index([customerId])
   @@map("tabs")
 }
@@ -496,6 +507,11 @@ model TabDevice {
   /// Serve para a tela de entrada perguntar a quem chega depois: "você é uma destas pessoas da mesa, ou é uma nova?".
   diners    String[] @default([])
   createdAt DateTime @default(now())
+  /// O cliente encerrou a visita neste celular (fechou o "obrigado") ou leu o QR/NFC de novo depois de pagar: a mesa deixa de mostrar a comanda antiga a ele.
+  leftAt    DateTime?
+  /// "Pagar só a minha parte": o celular avisou o atendente SEM travar a mesa (a comanda continua aberta para os outros pedirem).
+  billRequestedAt DateTime?
+  billMethod      BillMethod?
 
   tab    Tab     @relation(fields: [tabId, companyId], references: [id, companyId], onDelete: Restrict)
   orders Order[]
@@ -745,6 +761,8 @@ model LoyaltyCustomer {
   consentVersion String
   createdAt      DateTime  @default(now())
   anonymizedAt   DateTime?
+  /// Cliente fictício do modo demonstração (ver `Tab.isDemo`).
+  isDemo         Boolean   @default(false)
 
   tabs   Tab[]
   ledger LoyaltyLedger[]

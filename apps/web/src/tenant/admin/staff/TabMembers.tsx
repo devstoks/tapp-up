@@ -3,6 +3,7 @@ import { brl } from '../../../lib/format'
 import { Button, cx } from '../../../panel/ui'
 import { StampBar, stampWord } from './LoyaltyDialogs'
 import { choicesLine } from './parts'
+import { PrintButton } from './print'
 import type { LoyaltyTabBlock, MemberCardInfo, TabMember } from './types'
 
 const TONES = [
@@ -76,7 +77,7 @@ export function LoyaltyStrip({ person, loyalty, tabClosed, paying, busy, onLink,
 }
 
 /** Uma pessoa da mesa: o que ela pediu, o que deve (com a parte dela na taxa) e a fidelidade dela. */
-export function MemberCard({ m, loyalty, tabClosed, paying, busy, onLink, onUnlink, onRedeem }: {
+export function MemberCard({ m, loyalty, tabClosed, paying, busy, onLink, onUnlink, onRedeem, onPrint }: {
   m: TabMember
   loyalty: LoyaltyTabBlock | null
   tabClosed: boolean
@@ -85,6 +86,8 @@ export function MemberCard({ m, loyalty, tabClosed, paying, busy, onLink, onUnli
   onLink: () => void
   onUnlink: () => void
   onRedeem: (card: MemberCardInfo) => void
+  /** Imprime a comanda só desta pessoa. O botão só aparece quando a casa ligou a impressão (Ajustes). */
+  onPrint?: () => void
 }) {
   const qty = m.items.reduce((s, i) => s + i.quantity, 0)
   return (
@@ -118,6 +121,8 @@ export function MemberCard({ m, loyalty, tabClosed, paying, busy, onLink, onUnli
         <div><dt className="text-xs text-muted">Taxa dele</dt><dd className="text-sm font-medium tabular-nums">{brl(m.feeCents)}</dd></div>
         <div><dt className="text-xs text-muted">Total</dt><dd className="text-sm font-semibold tabular-nums">{brl(m.totalCents)}</dd></div>
       </dl>
+
+      {onPrint && m.items.length > 0 && <div className="flex justify-end border-t border-line px-2"><PrintButton label={`Imprimir a comanda de ${m.name}`} onClick={onPrint} /></div>}
 
       {loyalty && <LoyaltyStrip person={m} loyalty={loyalty} tabClosed={tabClosed} paying={paying} busy={busy} onLink={onLink} onUnlink={onUnlink} onRedeem={onRedeem} />}
     </article>

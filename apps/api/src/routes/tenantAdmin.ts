@@ -9,6 +9,7 @@ import { MAX_IMAGE_BYTES, MAX_PHOTOS_PER_PRODUCT } from '../lib/files.js'
 import { generatePassword, hashPassword } from '../lib/passwords.js'
 import { STAFF_POSITIONS, effectivePosition } from '../lib/position.js'
 import { generatePin, hashPin, pinProblem } from '../lib/pin.js'
+import { ACTIVE_TAB_STATUSES } from '../lib/tabs.js'
 import { MB, companyUsage } from '../lib/storageUsage.js'
 import { emailSchema } from './tenantAuth.js'
 import type { Ctx } from '../app.js'
@@ -22,7 +23,7 @@ const newTableCode = () => randomBytes(9).toString('base64url')
 const tableNumber = z.string().trim().min(1, 'Informe o número ou nome da mesa.').max(12, 'Máximo de 12 caracteres.').regex(/^[\p{L}\p{N}][\p{L}\p{N} ._-]*$/u, 'Use letras, números, espaço, ponto, hífen ou sublinhado.')
 const byNumber = (a: { number: string }, b: { number: string }) => a.number.localeCompare(b.number, 'pt-BR', { numeric: true })
 
-export function tenantAdminRoutes({ db, cfg }: Ctx) {
+export function tenantAdminRoutes({ db, cfg, events }: Ctx) {
   const r = Router()
 
   // ───────────── Espaço usado (cota) ─────────────
@@ -35,7 +36,30 @@ export function tenantAdminRoutes({ db, cfg }: Ctx) {
   // ───────────── Mesas ─────────────
   r.get('/tables', async (req, res) => {
     const rows = await db.cafeTable.findMany({ where: { companyId: req.tenant!.id } })
-    res.json({ tables: rows.sort(byNumber).map((t) => ({ id: t.id, number: t.number, qrCode: t.qrCode, nfcCode: t.nfcCode })), max: MAX_TABLES })
+    res.json({ tables: rows.sort(byNumber).map((t) => ({ id: t.id, number: t.number, qrCode: t.qrCode, nfcCode: t.nfcCode, active: t.deactivatedAt === null, deactivatedAt: t.deactivatedAt })), max: MAX_TABLES })
+  })
+
+  /**
+   * Tira a mesa de uso (`active: false`) ou a devolve (`active: true`). Nada é apagado: comandas, pedidos e chamados antigos ficam
+   * nos relatórios. Mesa desativada some do Salão e do QR para imprimir, e o QR antigo responde "mesa fora de uso".
+   * Só dá para desativar sem comanda aberta (senão o cliente ficaria no meio do atendimento).
+   */
+  r.patch('/tables/:id', async (req, res) => {
+    const id = uuidParam(req.params.id)
+    const companyId = req.tenant!.id
+    const { active } = parse(z.object({ active: z.boolean() }), req.body)
+    const table = await db.cafeTable.findFirst({ where: { id, companyId } })
+    if (!table) throw new HttpError(404, 'Mesa não encontrada.', 'NOT_FOUND')
+    if (!active) {
+      if (await db.tab.count({ where: { companyId, tableId: id, status: { in: [...ACTIVE_TAB_STATUSES] } } }) > 0) {
+        throw new HttpError(409, `A mesa ${table.number} tem uma comanda aberta. Feche ou cancele a comanda antes de desativar.`, 'TABLE_BUSY')
+      }
+      // Chamado do garçom que ficou aberto não pode ficar para sempre na tela.
+      await db.waiterCall.updateMany({ where: { companyId, tableId: id, resolvedAt: null }, data: { resolvedAt: new Date(), resolvedByUserId: req.companyUser!.id } })
+    }
+    await db.cafeTable.update({ where: { id }, data: { deactivatedAt: active ? null : new Date() } })
+    events.publish(companyId, { type: 'table.updated', tableNumber: table.number, active })
+    res.json({ ok: true, active })
   })
 
   /** Cria uma mesa (`{ number }`) ou várias de uma vez (`{ from, to }`, até 200). Números que já existem são pulados. */

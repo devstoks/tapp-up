@@ -80,6 +80,48 @@ Na API: `npm run db:generate` e `npm run db:deploy` (migration `20261208000000_m
 - **Tutorial só mostra o que existe:** Estoque só se o recurso `stock` está ligado; Salão só com `staff_panel` (sem ele, as mesas ficam em Comandas); avisos de chamado só com `waiter_bell`; passo do Balcão só se a casa passa pelo balcão. O dono vê o passeio dele e pode treinar Balcão, Garçom e Cozinha; a equipe vê direto o passeio do próprio cargo (o da Cozinha não tem menu).
 - Migration: `20261208120000_cargos_e_fluxo_do_balcao` (quem já era funcionário vira Balcão; pedidos antigos contam como já enviados).
 
+## 5e. Rodada v17: impressão, mesa desativável, avisos, Histórico e modo demonstração
+
+**Impressão da comanda** (Ajustes → *Imprimir comandas*): liga o botão **Imprimir** no pedido (Cozinha e Balcão), na comanda inteira e em **cada pessoa** da mesa. Convive com o tablet da cozinha: a impressão é opcional e por aparelho. *Imprimir cada pedido novo sozinho* tem o modo **neste aparelho**: *Não*, *Balcão* (todo pedido novo) ou *Cozinha* (só o que a cozinha precisa fazer). Para sair sem a janela de impressão, abra o Chrome do aparelho com `--kiosk-printing`. Servidor: `company_settings.printTickets/autoPrintOrders`; `GET /tenant/admin/orders/:id` alimenta a impressão automática.
+
+**Mesa desativável** (Mesas e QR → *Desativar*): a mesa sai do Salão e o QR/NFC dela responde "mesa fora de uso" (410 `TABLE_INACTIVE`), **sem apagar nada** do que já aconteceu. Com comanda aberta, a API recusa (409 `TABLE_BUSY`). Dá para reativar. `PATCH /tenant/admin/tables/:id {active}`; coluna `cafe_tables.deactivatedAt`.
+
+**Avisos e sons** (Ajustes e o sino do topo): o Balcão e o dono recebem também chamados, chegadas, contas e pedidos prontos (*Balcão recebe os avisos do salão*, ligado por padrão, em `counterGetsAlerts`). Cada tipo de som (pedido novo, chamado de garçom, cliente na mesa, pedido de conta, pedido pronto) liga e desliga no sino, por aparelho.
+
+**Salão e Histórico:** no celular, tocar na mesa abre a mesa em uma janela com as pessoas, **Registrar pagamento** e **Ver detalhes**. Com o recurso Salão, *Comandas* vira **Histórico**: comandas fechadas e canceladas, filtro por mês, situação, só clientes da fidelidade e busca, com planilha (só o dono, com senha). Rotas `GET /tenant/admin/history/tabs` e `/history/export`; Cozinha e Garçom não acessam.
+
+**Modo demonstração:** card no painel da UPVO, só para o dono da plataforma. Ver `20-modo-demonstracao.md`.
+
+**Migration:** `20261209120000_mesa_desativavel_impressao_e_demo`. **Testes:** `apps/api/src/v17.test.ts`.
+
+(Esta rodada está descrita em 5f abaixo.)
+
+## 5f. Rodada v17b: o novo começo do app do cliente, conta individual e "mesa encerrada que reinicia"
+
+**O que o cliente vê agora (celular):**
+
+1. **Ler o QR/NFC** abre a mesa. Se já tem gente na comanda, a primeira tela é **"Você é uma destas pessoas da mesa?"** com os nomes que já estão lá (de qualquer celular) e **"Sou uma pessoa nova"**. Chegou sozinho numa mesa livre: vai direto para **"Quantas pessoas…"**, que agora **começa em 1** ("Só você").
+2. **Entrar na mesa é instantâneo entre os celulares:** cada celular abre uma conexão leve com o servidor (`GET /api/tenant/table/:code/stream`, SSE) e, quando outro celular entra, pede, chama a conta ou o atendente mexe na comanda, a tela se atualiza na hora (sem esperar). Se a conexão cair, a consulta de segurança (a cada 4 s, ou 15 s com a conexão viva) cobre. O aviso não leva dado nenhum, só manda buscar o estado de novo.
+3. **De quem é o pedido:** com 2+ pessoas no mesmo celular cada item pergunta "para quem é?". **"+ Outra pessoa"** (na sacola) acrescenta alguém depois; o que já estava na sacola passa a ser da primeira pessoa e dá para trocar.
+4. **Comanda individual:** com mais gente na mesa a comanda ganha **"Minha parte / Mesa toda"**. "Minha parte" mostra só os itens das pessoas deste celular, a taxa de serviço e o total dele.
+5. **Encerrar:** tela branca da V1 com o **trevo**, "Como você quer pagar?": **Pix, débito, crédito, dinheiro** e **"Decidir com o atendente"**. Com 2+ pessoas, antes disso: **Mesa toda** ou **Só a minha parte**.
+6. **Chamar garçom** (Início e barra do cardápio) agora **pergunta antes** ("Chamar o garçom?" → *Agora não* / *Chamar*) e confirma ("Garçom chamado!").
+7. **Depois do pagamento:** "Obrigado" + avaliação (como antes) → **Concluir** → tela **"Até a próxima!"** (QR / Aproximar). **Pedir de novo nesta mesa** recomeça sem precisar ler nada.
+
+**O bug "mesa encerrada não reinicia" (corrigido):** o servidor continuava devolvendo a comanda paga para o celular durante 2 horas (para mostrar o "obrigado"), então reler o QR caía de novo no "obrigado". Agora cada aparelho tem `tab_devices.leftAt`: ao **Concluir** (`POST /table/:code/leave`) ou ao **abrir a página do zero** (navegação nova, `enter` com `fresh: true`) o aparelho "sai" da comanda encerrada e o QR começa do início. Recarregar a mesma tela (F5) **não** perde o "obrigado". Os nomes de uma visita antiga não entram sozinhos na comanda de quem sentou depois.
+
+**Conta individual: como funciona de verdade (e o limite):**
+
+- "Só a minha parte" **não trava a mesa**: grava no aparelho `billRequestedAt/billMethod` e avisa o atendente. Os outros celulares continuam pedindo; o celular que pediu mostra "Sua conta foi pedida" com o valor dele.
+- No painel: aviso sonoro e mensagem ("Ana quer pagar a parte dela · mesa 3"), faixa na comanda e na janela da mesa, chip **"Ana quer pagar"** no Salão e item em **Hoje**. Cancela sozinho se o cliente "Quero pedir mais" (`/reopen`).
+- **Limite honesto:** o servidor só aceita pagamento com a comanda em **"Em pagamento"** (que pausa os pedidos de todos). Então cobrar a parte da Ana ainda exige **"Cobrar a conta"** e **registrar um pagamento por pessoa** (dinheiro, Pix, cartão). Pagamento por pessoa sem pausar a mesa é uma mudança de regra maior (saldo por pessoa e fechamento parcial) e ficou para uma próxima rodada, se você quiser.
+
+**Painel (resumo):** Salão com o chip de conta individual; Hoje com "Mesa NN: pagar só a parte"; comandas e janela da mesa com a faixa "Quer pagar só a parte: Ana (Pix)".
+
+**Migration:** `20261209180000_cliente_sessao_e_conta_individual` (3 colunas novas em `tab_devices`; nada é apagado). **Testes:** `apps/api/src/v17b.test.ts` (19). Validado no navegador com dois celulares simulados (390×844) e no painel (390, 1180, 1440).
+
+**Pesquisa de maquininhas Android (SumUp Smart etc.):** `19-pesquisa-maquininhas-android.md`.
+
 ## 6. O que ficou de fora (de propósito)
 
 

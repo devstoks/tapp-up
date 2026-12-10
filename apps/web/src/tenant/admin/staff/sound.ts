@@ -6,6 +6,29 @@
  * já dentro do clique, e é ele que permite os toques seguintes.
  */
 const KEY = 'mc_kitchen_sound'
+const KINDS_KEY = 'mc_sound_kinds_off'
+
+/**
+ * Cada tipo de aviso pode ser ligado ou desligado POR APARELHO (o tablet da cozinha só quer "pedido novo"; o celular do garçom
+ * quer chamados e mesa ocupada). Guardamos a lista dos DESLIGADOS: um tipo novo, no futuro, já nasce ligado.
+ */
+export type SoundKind = 'order' | 'call' | 'arrival' | 'bill' | 'ready'
+export const SOUND_KINDS: { kind: SoundKind; label: string; hint: string }[] = [
+  { kind: 'order', label: 'Pedido novo', hint: 'Quando um pedido chega.' },
+  { kind: 'call', label: 'Chamado de garçom', hint: 'Quando a mesa chama o garçom.' },
+  { kind: 'arrival', label: 'Cliente na mesa', hint: 'Quando alguém lê o QR Code ou encosta o celular na mesa.' },
+  { kind: 'bill', label: 'Pedido de conta', hint: 'Quando a mesa pede para fechar a conta.' },
+  { kind: 'ready', label: 'Pedido pronto', hint: 'Quando a cozinha termina um pedido.' },
+]
+export const soundKindsOff = (): SoundKind[] => {
+  try {
+    const raw = JSON.parse(localStorage.getItem(KINDS_KEY) ?? '[]') as unknown
+    return Array.isArray(raw) ? (raw.filter((k) => SOUND_KINDS.some((x) => x.kind === k)) as SoundKind[]) : []
+  } catch { return [] }
+}
+export const rememberKindsOff = (off: SoundKind[]) => {
+  try { localStorage.setItem(KINDS_KEY, JSON.stringify(off)) } catch { /* navegação privada: vale só até recarregar */ }
+}
 
 let ctx: AudioContext | null = null
 

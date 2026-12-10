@@ -54,7 +54,8 @@ export function tenantCashRoutes({ db }: Ctx) {
     const last = await db.cashClosing.findFirst({ where: { companyId }, orderBy: { closedAt: 'desc' }, select: { id: true, closedAt: true } })
     const since = last?.closedAt
     // Prêmio da fidelidade (REWARD) é desconto, não dinheiro: nunca entra na conta do caixa.
-    const where = { companyId, status: 'APPROVED' as const, method: { not: 'REWARD' as const }, ...(since ? { approvedAt: { gt: since } } : { approvedAt: { not: null } }) }
+    // Pagamentos do modo demonstração (dados de mentira) nunca entram na contagem do caixa.
+    const where = { companyId, status: 'APPROVED' as const, method: { not: 'REWARD' as const }, tab: { isDemo: false }, ...(since ? { approvedAt: { gt: since } } : { approvedAt: { not: null } }) }
     const [groups, span, openTabs] = await Promise.all([
       db.payment.groupBy({ by: ['method'], where, _sum: { amountCents: true }, _count: true }),
       db.payment.aggregate({ where, _min: { approvedAt: true }, _max: { approvedAt: true } }),
@@ -96,7 +97,7 @@ export function tenantCashRoutes({ db }: Ctx) {
       const since = last?.closedAt
       const groups = await tx.payment.groupBy({
         by: ['method'], _sum: { amountCents: true },
-        where: { companyId, status: 'APPROVED', method: { not: 'REWARD' }, ...(since ? { approvedAt: { gt: since } } : { approvedAt: { not: null } }) },
+        where: { companyId, status: 'APPROVED', method: { not: 'REWARD' }, tab: { isDemo: false }, ...(since ? { approvedAt: { gt: since } } : { approvedAt: { not: null } }) },
       })
       if (groups.length === 0) throw new HttpError(409, 'Não houve pagamentos desde o último fechamento.', 'NOTHING_TO_CLOSE')
 

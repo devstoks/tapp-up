@@ -44,9 +44,19 @@ const reasonSchema = z.object({ reason: z.string().trim().min(1, 'Informe o moti
  *  - Garçom: tudo do salão (chamados, mesa ocupada, conta pedida, pedido pronto, pagamento) e nada de estoque, avaliação ou fidelidade.
  */
 export function eventVisibleTo(position: StaffPosition | null, e: StaffEvent): boolean {
+  if (e.type === 'table.sync') return false // só serve para os celulares da mesa se atualizarem (a equipe já recebe os avisos de verdade)
   if (position === 'KITCHEN') return e.type.startsWith('order.') && !(e.type === 'order.created' && e.viaCounter === true)
   if (position === 'WAITER') return !(e.type === 'stock.updated' || e.type === 'review.created' || e.type.startsWith('loyalty.'))
   return true
+}
+
+/**
+ * Quem pediu para pagar SÓ a parte dele (conta individual). A comanda segue aberta, então este aviso é o que mostra ao atendente que alguém quer pagar.
+ * Só vale com a comanda aberta ou com a conta da mesa já pedida: em pagamento ou fechada, o pedido individual já foi atendido.
+ */
+export function individualBillsOf(devices: { name: string | null; label: string; billMethod: string | null; billRequestedAt: Date | null }[], tabStatus: string) {
+  if (tabStatus !== 'OPEN' && tabStatus !== 'BILL_REQUESTED') return []
+  return devices.filter((d) => d.billRequestedAt).map((d) => ({ name: deviceDisplay(d), method: d.billMethod, since: d.billRequestedAt! }))
 }
 
 export function tenantStaffRoutes({ db, events }: Ctx) {
@@ -109,6 +119,16 @@ export function tenantStaffRoutes({ db, events }: Ctx) {
   }
 
   /** `scope=active` (padrão): o que a cozinha ainda precisa fazer ou entregar. `scope=recent`: entregues e cancelados das últimas 12 h. */
+  /** Um pedido só (para imprimir a comanda dele quando chega pelo aviso ao vivo). A cozinha não enxerga o que ainda espera no balcão. */
+  r.get('/orders/:id', async (req, res) => {
+    const companyId = req.tenant!.id
+    const released = effectivePosition(req.companyUser!) === 'KITCHEN' ? { sentToKitchenAt: { not: null } } : {}
+    const row = await db.order.findFirst({ where: { id: uuidParam(req.params.id), companyId, ...released }, include: orderInclude })
+    if (!row) throw new HttpError(404, 'Pedido não encontrado.', 'NOT_FOUND')
+    res.setHeader('Cache-Control', 'no-store')
+    res.json({ order: orderDto(row) })
+  })
+
   r.get('/orders', async (req, res) => {
     const companyId = req.tenant!.id
     const scope = req.query.scope === 'recent' ? 'recent' : 'active'
@@ -236,6 +256,7 @@ export function tenantStaffRoutes({ db, events }: Ctx) {
     id: string; status: string; partySize: number | null; openedAt: Date; billRequestedAt: Date | null; billMethod: string | null; billScope: string | null; paidAt: Date | null; canceledAt: Date | null
     serviceFeeBps: number; table: { number: string }
     orders: { status: string; totalCents: number }[]; payments: { status: string; amountCents: number }[]; _count: { devices: number }
+    devices: { name: string | null; label: string; billMethod: string | null; billRequestedAt: Date | null }[]
   }) => {
     const totals = tabTotals({ orders: t.orders, payments: t.payments, serviceFeeBps: t.serviceFeeBps })
     return {
@@ -243,6 +264,7 @@ export function tenantStaffRoutes({ db, events }: Ctx) {
       paidAt: t.paidAt, canceledAt: t.canceledAt, devices: t._count.devices, serviceFeeBps: t.serviceFeeBps,
       orders: t.orders.filter((o) => o.status !== 'CANCELED').length,
       pendingOrders: t.orders.filter((o) => o.status === 'RECEIVED' || o.status === 'PREPARING').length,
+      individualBills: individualBillsOf(t.devices, t.status),
       ...totals,
     }
   }
@@ -251,6 +273,7 @@ export function tenantStaffRoutes({ db, events }: Ctx) {
     orders: { select: { status: true, totalCents: true } },
     payments: { select: { status: true, amountCents: true } },
     _count: { select: { devices: true } },
+    devices: { where: { billRequestedAt: { not: null } }, orderBy: { billRequestedAt: 'asc' as const }, select: { name: true, label: true, billMethod: true, billRequestedAt: true } },
   }
 
   /** `scope=active` (padrão) ou `scope=closed` (pagas e canceladas nas últimas 24 h). */
@@ -277,7 +300,8 @@ export function tenantStaffRoutes({ db, events }: Ctx) {
       where: { id, companyId },
       select: {
         cancelReason: true, openedByUserId: true,
-        devices: { orderBy: { createdAt: 'asc' }, select: { label: true, name: true, createdAt: true } },
+        status: true,
+        devices: { orderBy: { createdAt: 'asc' }, select: { label: true, name: true, createdAt: true, billMethod: true, billRequestedAt: true } },
         payments: { orderBy: { createdAt: 'asc' }, select: { id: true, method: true, status: true, amountCents: true, note: true, createdAt: true, approvedAt: true } },
       },
     })
@@ -285,7 +309,7 @@ export function tenantStaffRoutes({ db, events }: Ctx) {
     res.setHeader('Cache-Control', 'no-store')
     const loyalty = await loyaltyBlockForStaff(db, companyId, id, req.tenant!.features)
     const people = await loadMembers(db, companyId, id, req.tenant!.features)
-    res.json({ tab: { ...view, cancelReason: extra.cancelReason, openedBy: openedBy?.name ?? null, devices: extra.devices.map((d) => ({ label: deviceDisplay(d), createdAt: d.createdAt })), payments: extra.payments, loyalty, members: people?.members ?? [], looseCard: people?.looseCard ?? null } })
+    res.json({ tab: { ...view, cancelReason: extra.cancelReason, openedBy: openedBy?.name ?? null, devices: extra.devices.map((d) => ({ label: deviceDisplay(d), createdAt: d.createdAt })), individualBills: individualBillsOf(extra.devices, extra.status), payments: extra.payments, loyalty, members: people?.members ?? [], looseCard: people?.looseCard ?? null } })
   })
 
   /** O atendente abre a mesa (sempre pode, mesmo que o cliente também possa). */
@@ -296,6 +320,7 @@ export function tenantStaffRoutes({ db, events }: Ctx) {
       await lockCompany(tx, companyId)
       const table = await tx.cafeTable.findFirst({ where: { id: body.tableId, companyId } })
       if (!table) throw new HttpError(404, 'Mesa não encontrada.', 'NOT_FOUND')
+      if (table.deactivatedAt) throw new HttpError(409, `A mesa ${table.number} está desativada. Reative em Mesas e QR para usar.`, 'TABLE_INACTIVE')
       const active = await tx.tab.findFirst({ where: { companyId, tableId: table.id, status: { in: [...ACTIVE_TAB_STATUSES] } } })
       if (active) throw new HttpError(409, `A mesa ${table.number} já tem uma comanda aberta.`, 'TAB_EXISTS', { tabId: active.id })
       const settings = await loadSettings(tx, companyId)
@@ -446,7 +471,7 @@ export function tenantStaffRoutes({ db, events }: Ctx) {
   // ───────────── Salão (recurso pago: staff_panel) ─────────────
   r.get('/salon', requireFeature('staff_panel'), async (req, res) => {
     const companyId = req.tenant!.id
-    const tables = await db.cafeTable.findMany({ where: { companyId } })
+    const tables = await db.cafeTable.findMany({ where: { companyId, deactivatedAt: null } })
     const tabs = await db.tab.findMany({ where: { companyId, status: { in: [...ACTIVE_TAB_STATUSES] } }, include: tabRowInclude })
     const byTable = new Map(tabs.map((t) => [t.tableId, tabRow(t)]))
     // Com o sino ligado, cada mesa mostra se há chamado aberto (e desde quando).

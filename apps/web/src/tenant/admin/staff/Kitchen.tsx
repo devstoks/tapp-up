@@ -9,6 +9,7 @@ import { BrandMark } from '../brandTheme'
 import { SegTabs, StateDot, type UiState } from '../kit'
 import { UserCard } from '../Sidebar'
 import { useLiveLoad } from './live'
+import { PrintButton, usePrinter } from './print'
 import { LivePill, ReasonModal, SoundButton, StatusBadge, choicesLine, minutesSince, useServerClock, waitLabel } from './parts'
 import type { OrderStatus, StaffOrder } from './types'
 
@@ -39,6 +40,7 @@ function OrderCard({ o, now, busy, onMove, onCancel }: { o: StaffOrder; now: num
   const min = minutesSince(o.status === 'READY' && o.readyAt ? o.readyAt : o.createdAt, now)
   const next = o.status in NEXT ? NEXT[o.status as Col] : null
   const back = PREV[o.status]
+  const printer = usePrinter()
   return (
     <article className="ui-card rounded-[20px] bg-card p-4" aria-label={`Pedido ${o.number}, mesa ${o.tableNumber}`}>
       <header className="flex items-start justify-between gap-2">
@@ -71,10 +73,11 @@ function OrderCard({ o, now, busy, onMove, onCancel }: { o: StaffOrder; now: num
       )}
       <div className="mt-1.5 flex items-center justify-between gap-x-1">
         <span className="flex flex-wrap items-center">
-          {o.status === 'RECEIVED' && <button disabled={busy} onClick={() => onMove('READY')} title="Café simples: já sai pronto" className="min-h-11 rounded-lg px-2 text-sm font-semibold text-muted hover:bg-soft hover:text-ink disabled:opacity-50">Já está pronto</button>}
+          {o.status === 'RECEIVED' && <button disabled={busy} onClick={() => onMove('READY')} title="Café simples: já sai pronto" className="min-h-11 rounded-lg px-1.5 text-sm font-semibold text-muted hover:bg-soft hover:text-ink disabled:opacity-50">Já está pronto</button>}
           {back && <button disabled={busy} onClick={() => onMove(back)} title="Voltar o pedido um passo" aria-label="Voltar o pedido um passo" className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm text-muted hover:bg-soft hover:text-ink disabled:opacity-50"><Undo2 className="size-4" aria-hidden /> Voltar</button>}
+          <PrintButton label={`Imprimir o pedido ${o.number}`} onClick={() => printer.order(o, 'Cozinha')} />
         </span>
-        {onCancel && o.status !== 'DELIVERED' && o.status !== 'CANCELED' && <button disabled={busy} onClick={onCancel} title="Cancelar este pedido" aria-label={`Cancelar o pedido ${o.number}`} className="min-h-11 rounded-lg px-2 text-sm text-bad hover:bg-bad-soft disabled:opacity-50">Cancelar</button>}
+        {onCancel && o.status !== 'DELIVERED' && o.status !== 'CANCELED' && <button disabled={busy} onClick={onCancel} title="Cancelar este pedido" aria-label={`Cancelar o pedido ${o.number}`} className="min-h-11 rounded-lg px-1.5 text-sm text-bad hover:bg-bad-soft disabled:opacity-50">Cancelar</button>}
       </div>
     </article>
   )

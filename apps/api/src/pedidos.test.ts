@@ -395,13 +395,13 @@ describe('pedidos do cliente (Postgres real)', { skip }, () => {
     it('"Como você quer pagar?": a forma e quem paga ficam na comanda, o atendente vê, dá para mudar de ideia e reabrir limpa', async () => {
       const t = await nextTable()
       const { p, tabId } = await openTab(t.qrCode)
-      const r = await p.bill({ method: 'PIX', scope: 'INDIVIDUAL' })
+      const r = await p.bill({ method: 'PIX', scope: 'TABLE' })
       assert.equal(r.status, 200, JSON.stringify(r.body))
-      assert.deepEqual([(await dbTab(tabId)).billMethod, (await dbTab(tabId)).billScope], ['PIX', 'INDIVIDUAL'])
+      assert.deepEqual([(await dbTab(tabId)).billMethod, (await dbTab(tabId)).billScope], ['PIX', 'TABLE'])
       const mine = (await p.tab()).body.tab
-      assert.deepEqual([mine.billMethod, mine.billScope], ['PIX', 'INDIVIDUAL'], 'o celular também enxerga o que escolheu')
+      assert.deepEqual([mine.billMethod, mine.billScope], ['PIX', 'TABLE'], 'o celular também enxerga o que escolheu')
       const row = (await h.adm(A, 'GET', '/tabs')).body.tabs.find((x: any) => x.id === tabId)
-      assert.deepEqual([row.billMethod, row.billScope], ['PIX', 'INDIVIDUAL'], 'a lista de comandas do atendente mostra')
+      assert.deepEqual([row.billMethod, row.billScope], ['PIX', 'TABLE'], 'a lista de comandas do atendente mostra')
       const seen: any[] = []
       const off = h.ctx.events.subscribe(A.id, (e) => seen.push(e))
       assert.equal((await p.bill({ method: 'CASH', scope: 'TABLE' })).status, 200, 'mudar de ideia antes da cobrança')

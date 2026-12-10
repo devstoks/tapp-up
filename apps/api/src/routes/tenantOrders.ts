@@ -29,6 +29,10 @@ import {
 import { requireFeature } from '../lib/tenant.js'
 import type { Ctx } from '../app.js'
 
+/** Telas ao vivo por mesa (um celular por pessoa + folga) e por quanto tempo cada conexão dura antes de o navegador reabrir sozinho. */
+const MAX_TABLE_STREAMS = 24
+const CUSTOMER_STREAM_MAX_MS = 15 * 60e3
+
 export type Phase = 'FREE' | 'AWAITING_STAFF' | 'JOIN_REQUIRED' | 'OPEN' | 'BILL_REQUESTED' | 'PAYING' | 'PAID' | 'CANCELED'
 
 const orderBody = z.object({
@@ -53,6 +57,8 @@ const enterBody = z.object({
   name: customerNameSchema.optional(),
   diners: dinersSchema.optional(),
   partySize: z.number().int('Informe quantas pessoas.').min(1, 'Informe quantas pessoas (de 1 a 50).').max(50, 'Informe quantas pessoas (de 1 a 50).').optional(),
+  /** O cliente acabou de ler o QR/NFC (página aberta do zero): a comanda que ele já pagou para de reaparecer e a mesa recomeça. */
+  fresh: z.boolean().optional(),
 })
 /** "Como você quer pagar?": tudo opcional (quem não escolhe deixa para o atendente). */
 const billChoiceSchema = z.object({
@@ -105,6 +111,8 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
       codeMisses.fail(ip)
       throw new HttpError(404, 'Mesa não encontrada. Peça ajuda a um atendente.', 'TABLE_NOT_FOUND')
     }
+    // Mesa desativada (placa quebrada, mesa retirada): o QR antigo não abre comanda nova.
+    if (t.deactivatedAt) throw new HttpError(410, 'Esta mesa não está em uso. Chame um atendente.', 'TABLE_INACTIVE')
     return t
   }
 
@@ -112,6 +120,13 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
     q.tab.findFirst({ where: { companyId, tableId, status: { in: [...ACTIVE_TAB_STATUSES] } } })
   const deviceOn = (q: Pick<Db, 'tabDevice'>, companyId: string, tabId: string, token: string) =>
     q.tabDevice.findUnique({ where: { companyId_tabId_tokenHash: { companyId, tabId, tokenHash: hashDeviceToken(token) } } })
+
+  /** Este celular encerra a visita: as comandas já pagas/canceladas desta mesa deixam de reaparecer ("obrigado") para ele. Comanda aberta não é tocada. */
+  const leaveClosedTabs = (companyId: string, tableId: string, tokenHash: string) =>
+    db.tabDevice.updateMany({
+      where: { companyId, tokenHash, leftAt: null, tab: { tableId, status: { in: ['PAID', 'CANCELED'] } } },
+      data: { leftAt: new Date() },
+    })
 
   /** As pessoas da mesa, pelos nomes que os celulares disseram e pelo "para quem" dos itens. Uma por nome (sem acento/maiúscula), na ordem em que chegaram. */
   async function tablePeople(companyId: string, tabId: string): Promise<string[]> {
@@ -140,7 +155,7 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
     const tab = o.tabId ? await loadTabView(db, companyId, o.tabId, o.deviceId ?? null) : null
     const joined = o.deviceId != null
     const features = req.tenant!.features
-    const me = o.deviceId ? await db.tabDevice.findFirst({ where: { id: o.deviceId, companyId }, select: { name: true, diners: true } }) : null
+    const me = o.deviceId ? await db.tabDevice.findFirst({ where: { id: o.deviceId, companyId }, select: { name: true, diners: true, billRequestedAt: true, billMethod: true } }) : null
     const people = joined && o.tabId ? await tablePeople(companyId, o.tabId) : []
     // Sino do garçom: o celular mostra "Garçom chamado" enquanto houver um chamado aberto nesta mesa.
     const call = features.includes('waiter_bell') ? await db.waiterCall.findFirst({ where: { companyId, tableId: table.id, resolvedAt: null }, select: { createdAt: true } }) : undefined
@@ -162,7 +177,8 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
       tab,
       /** Quem já está à mesa, um nome por pessoa: a tela de entrada pergunta "você é uma destas pessoas, ou é uma nova?". */
       people,
-      me: me ? { name: me.name, diners: me.diners } : null,
+      // `bill`: este celular pediu para pagar só a parte dele (a mesa continua aberta para os outros). Só vale enquanto a comanda está aberta.
+      me: me ? { name: me.name, diners: me.diners, ...(me.billRequestedAt && o.phase === 'OPEN' ? { bill: { method: me.billMethod, since: me.billRequestedAt } } : {}) } : null,
       googleReviewUrl: features.includes('reviews') ? settings.googleReviewUrl : null,
       wifi: joined && features.includes('wifi') && settings.wifiName ? { name: settings.wifiName, password: settings.wifiPassword } : null,
       bell: call === undefined ? null : { open: !!call, since: call?.createdAt ?? null },
@@ -183,9 +199,11 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
     if (enterHits.blockedFor(ip) > 0) throw new HttpError(429, 'Muitas tentativas. Aguarde alguns minutos.', 'RATE_LIMITED')
     enterHits.fail(ip)
     const table = await tableByCode(req)
-    const { name, diners, partySize } = parse(enterBody, req.body ?? {})
+    const { name, diners, partySize, fresh } = parse(enterBody, req.body ?? {})
     const token = readToken(req) ?? newDeviceToken()
     const hash = hashDeviceToken(token)
+    // Leu o QR/NFC de novo: a comanda que este celular já pagou (ou que foi cancelada) fica para trás e a mesa recomeça do zero para ele.
+    if (fresh) await leaveClosedTabs(companyId, table.id, hash)
 
     const out = await db.$transaction(async (tx) => {
       await lockCompany(tx, companyId) // dois celulares entrando juntos não furam o limite de aparelhos nem repetem o "Celular 2"
@@ -196,24 +214,29 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
         if (!settings.staffOpensTables && name && partySize) {
           const tab = await tx.tab.create({ data: { companyId, tableId: table.id, serviceFeeBps: settings.serviceFeeBps, partySize } })
           const first = await tx.tabDevice.create({ data: { companyId, tabId: tab.id, tokenHash: hash, label: 'Celular 1', name, diners: diners ?? [] } })
-          return { phase: 'OPEN' as Phase, tabId: tab.id, deviceId: first.id, opened: true }
+          return { phase: 'OPEN' as Phase, tabId: tab.id, deviceId: first.id, opened: true, changed: true }
         }
-        return { phase: (settings.staffOpensTables ? 'AWAITING_STAFF' : 'FREE') as Phase, tabId: null, deviceId: null, opened: false }
+        return { phase: (settings.staffOpensTables ? 'AWAITING_STAFF' : 'FREE') as Phase, tabId: null, deviceId: null, opened: false, changed: false }
       }
 
       let dev = await deviceOn(tx, companyId, active.id, token)
+      let changed = false
       // Em pagamento ninguém novo entra (D5). Quem já estava na comanda continua vendo o "Aguardando pagamento".
       if (!dev && active.status !== 'PAYING') {
         const n = await tx.tabDevice.count({ where: { companyId, tabId: active.id } })
         if (n >= MAX_DEVICES_PER_TAB) throw new HttpError(429, 'Esta mesa atingiu o limite de aparelhos. Peça ajuda a um atendente.', 'DEVICE_LIMIT')
         dev = await tx.tabDevice.create({ data: { companyId, tabId: active.id, tokenHash: hash, label: `Celular ${n + 1}`, name: name ?? null, diners: diners ?? [] } })
-      } else if (dev && ((name && dev.name !== name) || diners)) {
+        changed = true
+      } else if (dev && ((name && dev.name !== name) || (diners && diners.join('\u0001') !== dev.diners.join('\u0001')))) {
         dev = await tx.tabDevice.update({ where: { id: dev.id }, data: { ...(name ? { name } : {}), ...(diners ? { diners } : {}) } })
+        changed = true
       }
-      return { phase: active.status as Phase, tabId: dev ? active.id : null, deviceId: dev?.id ?? null, opened: false }
+      return { phase: active.status as Phase, tabId: dev ? active.id : null, deviceId: dev?.id ?? null, opened: false, changed }
     })
 
     if (out.opened) events.publish(companyId, { type: 'tab.opened', tabId: out.tabId!, tableNumber: table.number })
+    // Os outros celulares da mesa atualizam na hora ("quem está na mesa").
+    else if (out.changed && out.tabId) events.publish(companyId, { type: 'table.sync', tabId: out.tabId, tableNumber: table.number })
     res.cookie(DEVICE_COOKIE, token, cookieOpts)
     noStore(res)
     res.json(await statePayload(req, table, out))
@@ -228,17 +251,19 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
     const active = await activeTab(db, companyId, table.id)
     const dev = active ? await deviceOn(db, companyId, active.id, token) : null
     if (!active || !dev) throw new HttpError(409, 'Atualize a página para entrar na comanda.', 'NOT_JOINED')
-    if (dev.name !== name || diners) await db.tabDevice.update({ where: { id: dev.id }, data: { name, ...(diners ? { diners } : {}) } })
+    if (dev.name !== name || (diners && diners.join('\u0001') !== dev.diners.join('\u0001'))) {
+      await db.tabDevice.update({ where: { id: dev.id }, data: { name, ...(diners ? { diners } : {}) } })
+      events.publish(companyId, { type: 'table.sync', tabId: active.id, tableNumber: table.number })
+    }
     noStore(res)
     res.json(await statePayload(req, table, { phase: active.status as Phase, tabId: active.id, deviceId: dev.id }))
   })
 
   // ───────────── Consultar a comanda (a página fica perguntando; ETag evita trafegar o que não mudou) ─────────────
-  r.get('/table/:code/tab', async (req, res) => {
+  /** Em que pé está a mesa para ESTE celular (sem escrever nada). Serve para consultar e para devolver o estado depois de sair da mesa. */
+  async function viewFor(req: Request, table: { id: string; number: string }) {
     const companyId = req.tenant!.id
-    const table = await tableByCode(req)
     const token = readToken(req)
-    noStore(res)
     const settings = await loadSettings(db, companyId)
     const idle = (settings.staffOpensTables ? 'AWAITING_STAFF' : 'FREE') as Phase
 
@@ -246,22 +271,106 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
     if (token) {
       if (active) {
         const dev = await deviceOn(db, companyId, active.id, token)
-        if (dev) return res.json(await statePayload(req, table, { phase: active.status as Phase, tabId: active.id, deviceId: dev.id }))
+        if (dev) return statePayload(req, table, { phase: active.status as Phase, tabId: active.id, deviceId: dev.id })
       }
-      // Não está numa comanda ativa. Se acabou de pagar aqui, ainda mostra o "obrigado" (e a avaliação).
+      // Não está numa comanda ativa. Se acabou de pagar aqui (e não encerrou a visita), ainda mostra o "obrigado" (e a avaliação).
       const since = new Date(Date.now() - THANKS_WINDOW_MS)
       const last = await db.tabDevice.findFirst({
         where: {
-          companyId, tokenHash: hashDeviceToken(token),
+          companyId, tokenHash: hashDeviceToken(token), leftAt: null,
           tab: { tableId: table.id, OR: [{ status: 'PAID', paidAt: { gte: since } }, { status: 'CANCELED', canceledAt: { gte: since } }] },
         },
         orderBy: { createdAt: 'desc' },
         select: { id: true, tabId: true, tab: { select: { status: true } } },
       })
-      if (last) return res.json(await statePayload(req, table, { phase: last.tab.status as Phase, tabId: last.tabId, deviceId: last.id }))
+      if (last) return statePayload(req, table, { phase: last.tab.status as Phase, tabId: last.tabId, deviceId: last.id })
     }
     // Há comanda ativa, mas este aparelho não faz parte dela: precisa "entrar" (POST /enter) antes.
-    res.json(await statePayload(req, table, { phase: active ? 'JOIN_REQUIRED' : idle }))
+    return statePayload(req, table, { phase: active ? 'JOIN_REQUIRED' : idle })
+  }
+
+  r.get('/table/:code/tab', async (req, res) => {
+    const table = await tableByCode(req)
+    noStore(res)
+    res.json(await viewFor(req, table))
+  })
+
+  // ───────────── Encerrar a visita ("Concluir" no obrigado; "Fechar" da comanda cancelada) ─────────────
+  /**
+   * O cliente terminou aqui: a comanda paga/cancelada deixa de reaparecer neste celular e a mesa fica livre para o próximo (ou para ele mesmo, se ler o QR de novo).
+   * Quem ainda está numa comanda aberta não sai por aqui (para isso o atendente cancela ou a conta é paga): nada acontece e o estado volta como está.
+   */
+  r.post('/table/:code/leave', async (req, res) => {
+    const companyId = req.tenant!.id
+    const table = await tableByCode(req)
+    const token = readToken(req)
+    if (token) await leaveClosedTabs(companyId, table.id, hashDeviceToken(token))
+    noStore(res)
+    res.json(await viewFor(req, table))
+  })
+
+  // ───────────── Aviso ao vivo para os celulares da mesa (SSE) ─────────────
+  /**
+   * Os celulares da mesma mesa se atualizam na hora (entrou alguém, pedido novo, conta pedida, pagamento, sino resolvido) sem esperar a consulta periódica.
+   * O aviso NÃO leva dado nenhum ("algo mudou"): o celular busca o estado de novo em GET /tab, que é a fonte da verdade e só entrega o que aquele aparelho pode ver.
+   * Se a conexão cair, a consulta periódica continua cobrindo (o aviso é uma melhoria de velocidade, não uma dependência).
+   */
+  const tableStreams = new Map<string, number>()
+  r.get('/table/:code/stream', async (req, res) => {
+    const companyId = req.tenant!.id
+    const table = await tableByCode(req)
+    const open = tableStreams.get(table.id) ?? 0
+    if (open >= MAX_TABLE_STREAMS) throw new HttpError(429, 'Telas ao vivo demais nesta mesa.', 'STREAM_LIMIT')
+    tableStreams.set(table.id, open + 1)
+
+    res.status(200)
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8')
+    res.setHeader('Cache-Control', 'no-cache, no-transform')
+    res.setHeader('Connection', 'keep-alive')
+    res.setHeader('X-Accel-Buffering', 'no')
+    req.socket.setTimeout(0)
+    req.socket.setNoDelay(true)
+    res.flushHeaders()
+
+    let closed = false
+    const send = (chunk: string) => {
+      if (closed) return
+      try { res.write(chunk) } catch { cleanup() }
+    }
+    send('retry: 3000\n\n')
+    send('event: hello\ndata: {}\n\n')
+
+    // Eventos de pagamento e de loyalty só trazem o id da comanda (não o número da mesa): guardamos as comandas desta mesa que vimos passar.
+    const tabs: string[] = []
+    const remember = (id: unknown) => { if (typeof id === 'string' && !tabs.includes(id)) { tabs.push(id); if (tabs.length > 20) tabs.shift() } }
+    void activeTab(db, companyId, table.id).then((t) => { if (t) remember(t.id) }).catch(() => {})
+    let lastSent = 0
+    const unsub = events.subscribe(companyId, (e) => {
+      const here = e.tableNumber === table.number
+      if (here) remember(e.tabId)
+      const mine = here || (typeof e.tabId === 'string' && tabs.includes(e.tabId))
+      const global = e.type === 'stock.updated' || e.type === 'settings.updated' || e.type === 'tab.demo' // muda o cardápio/ajustes de todas as mesas
+      if (!mine && !global) return
+      const now = Date.now()
+      if (now - lastSent < 150) return // uma rajada de eventos vira um aviso só
+      lastSent = now
+      send('event: sync\ndata: {}\n\n')
+    })
+    const ping = setInterval(() => send(': ping\n\n'), 25_000)
+    const expire = setTimeout(() => res.end(), CUSTOMER_STREAM_MAX_MS)
+    const forget = events.addStream(() => res.end())
+    function cleanup() {
+      if (closed) return
+      closed = true
+      clearInterval(ping)
+      clearTimeout(expire)
+      unsub()
+      forget()
+      const left = (tableStreams.get(table.id) ?? 1) - 1
+      if (left <= 0) tableStreams.delete(table.id)
+      else tableStreams.set(table.id, left)
+    }
+    req.on('close', cleanup)
   })
 
   // ───────────── Fazer pedido ─────────────
@@ -356,19 +465,25 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
       if (active.status === 'OPEN') {
         const orders = await tx.order.findMany({ where: { companyId, tabId: active.id }, select: { status: true, totalCents: true } })
         if (!orders.some((o) => o.status !== 'CANCELED')) throw new HttpError(409, 'Não há nada para pagar nesta comanda.', 'NOTHING_TO_PAY')
+        // "Individual": só este celular quer pagar a parte dele. A comanda NÃO muda de estado, então quem ainda está pedindo continua pedindo.
+        if (choice.scope === 'INDIVIDUAL') {
+          const same = dev.billRequestedAt != null && (dev.billMethod ?? null) === (choice.method ?? null)
+          if (!same) await tx.tabDevice.update({ where: { id: dev.id }, data: { billRequestedAt: dev.billRequestedAt ?? new Date(), billMethod: choice.method ?? null } })
+          return { changed: !same, individual: true as const, person: dev.name ?? dev.label, tabId: active.id, deviceId: dev.id }
+        }
         await tx.tab.update({ where: { id_companyId: { id: active.id, companyId } }, data: { status: 'BILL_REQUESTED', billRequestedAt: new Date(), billMethod: choice.method ?? null, billScope: choice.scope ?? null } })
-        return { changed: true, tabId: active.id, deviceId: dev.id }
+        return { changed: true, individual: false as const, person: null, tabId: active.id, deviceId: dev.id }
       }
       // Já estava pedida: repetir o toque não faz mal. Se vier uma forma de pagamento nova (a pessoa mudou de ideia antes da cobrança), vale a nova.
       if (active.status === 'BILL_REQUESTED' && (choice.method || choice.scope) && (choice.method !== (active.billMethod ?? undefined) || choice.scope !== (active.billScope ?? undefined))) {
         await tx.tab.update({ where: { id_companyId: { id: active.id, companyId } }, data: { billMethod: choice.method ?? null, billScope: choice.scope ?? null } })
-        return { changed: true, tabId: active.id, deviceId: dev.id }
+        return { changed: true, individual: false as const, person: null, tabId: active.id, deviceId: dev.id }
       }
-      return { changed: false, tabId: active.id, deviceId: dev.id }
+      return { changed: false, individual: false as const, person: null, tabId: active.id, deviceId: dev.id }
     })
-    if (out.changed) events.publish(companyId, { type: 'tab.bill_requested', tabId: out.tabId, tableNumber: table.number })
+    if (out.changed) events.publish(companyId, { type: 'tab.bill_requested', tabId: out.tabId, tableNumber: table.number, ...(out.individual ? { scope: 'INDIVIDUAL', person: out.person } : {}) })
     noStore(res)
-    res.json(await statePayload(req, table, { phase: 'BILL_REQUESTED', tabId: out.tabId, deviceId: out.deviceId }))
+    res.json(await statePayload(req, table, { phase: out.individual ? 'OPEN' : 'BILL_REQUESTED', tabId: out.tabId, deviceId: out.deviceId }))
   })
 
   // ───────────── Voltar a pedir ("Quero pedir mais") ─────────────
@@ -386,6 +501,12 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
       if (active.status === 'PAYING') throw new HttpError(409, 'A cobrança já foi enviada. Chame um atendente para pedir mais.', 'PAYING')
       if (active.status === 'BILL_REQUESTED') {
         await tx.tab.update({ where: { id_companyId: { id: active.id, companyId } }, data: { status: 'OPEN', billRequestedAt: null, billMethod: null, billScope: null } })
+        await tx.tabDevice.updateMany({ where: { companyId, tabId: active.id }, data: { billRequestedAt: null, billMethod: null } })
+        return { changed: true, tabId: active.id, deviceId: dev.id }
+      }
+      // Pediu só a parte dele e mudou de ideia: tira o aviso deste celular (a comanda já estava aberta).
+      if (dev.billRequestedAt) {
+        await tx.tabDevice.update({ where: { id: dev.id }, data: { billRequestedAt: null, billMethod: null } })
         return { changed: true, tabId: active.id, deviceId: dev.id }
       }
       return { changed: false, tabId: active.id, deviceId: dev.id }
@@ -429,7 +550,7 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
     const token = requireToken(req)
     const body = parse(reviewBody, req.body)
     const dev = await db.tabDevice.findFirst({
-      where: { companyId, tokenHash: hashDeviceToken(token), tab: { tableId: table.id, status: 'PAID', paidAt: { gte: new Date(Date.now() - THANKS_WINDOW_MS) } } },
+      where: { companyId, tokenHash: hashDeviceToken(token), leftAt: null, tab: { tableId: table.id, status: 'PAID', paidAt: { gte: new Date(Date.now() - THANKS_WINDOW_MS) } } },
       orderBy: { createdAt: 'desc' },
       select: { tabId: true },
     })
@@ -464,7 +585,7 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
     const since = new Date(Date.now() - THANKS_WINDOW_MS)
     const dev = await db.tabDevice.findFirst({
       where: {
-        companyId: req.tenant!.id, tokenHash: hashDeviceToken(token),
+        companyId: req.tenant!.id, tokenHash: hashDeviceToken(token), leftAt: null,
         tab: { tableId: table.id, OR: [{ status: { in: [...ACTIVE_TAB_STATUSES] } }, { status: 'PAID', paidAt: { gte: since } }] },
       },
       orderBy: { createdAt: 'desc' },

@@ -9,6 +9,7 @@ import { Badge, Button, Card, ErrorBox, Field, Input, Modal, PageHeader, Spinner
 import type { BrandPreset } from '../../../lib/types'
 import { useCompanyBrand } from '../brandTheme'
 import { useFirstRun } from '../setup/FirstRun'
+import { autoPrintMode, rememberAutoPrintMode, type AutoPrintMode } from './print'
 import type { Brand, Identity, MpAccount, MpTerminal, Settings } from './types'
 
 /** 1000 → "10"; 1050 → "10,5". */
@@ -24,6 +25,10 @@ function HouseSettings({ initial, wifiAvailable, reviewsAvailable, onSaved }: { 
   const [fee, setFee] = useState(bpsToPercent(initial.serviceFeeBps))
   const [staffOpens, setStaffOpens] = useState(initial.staffOpensTables)
   const [viaCounter, setViaCounter] = useState(initial.ordersViaCounter)
+  const [printTickets, setPrintTickets] = useState(initial.printTickets)
+  const [autoPrint, setAutoPrint] = useState(initial.autoPrintOrders)
+  const [counterAlerts, setCounterAlerts] = useState(initial.counterGetsAlerts)
+  const [deviceMode, setDeviceMode] = useState<AutoPrintMode>(autoPrintMode)
   const [wifiName, setWifiName] = useState(initial.wifiName ?? '')
   const [wifiPass, setWifiPass] = useState(initial.wifiPassword ?? '')
   const [google, setGoogle] = useState(initial.googleReviewUrl ?? '')
@@ -40,7 +45,7 @@ function HouseSettings({ initial, wifiAvailable, reviewsAvailable, onSaved }: { 
     try {
       await api('/tenant/admin/settings', {
         method: 'PUT',
-        body: { serviceFeeBps: bps, staffOpensTables: staffOpens, ordersViaCounter: viaCounter, ...(wifiAvailable ? { wifiName: wifiName.trim() || null, wifiPassword: wifiPass.trim() || null } : {}), ...(reviewsAvailable ? { googleReviewUrl: google.trim() || null } : {}) },
+        body: { serviceFeeBps: bps, staffOpensTables: staffOpens, ordersViaCounter: viaCounter, printTickets, autoPrintOrders: printTickets && autoPrint, counterGetsAlerts: counterAlerts, ...(wifiAvailable ? { wifiName: wifiName.trim() || null, wifiPassword: wifiPass.trim() || null } : {}), ...(reviewsAvailable ? { googleReviewUrl: google.trim() || null } : {}) },
       })
       toast('Ajustes salvos.')
       onSaved()
@@ -79,6 +84,53 @@ function HouseSettings({ initial, wifiAvailable, reviewsAvailable, onSaved }: { 
             ))}
           </div>
           <p className="mt-1.5 text-xs text-muted">Vale para os pedidos feitos pelo celular do cliente. Pedido que o garçom ou o balcão anota na comanda já vai direto para a cozinha. Se voltar para “Direto”, o que estiver esperando no balcão é enviado na hora.</p>
+        </fieldset>
+        <div className="flex items-center justify-between gap-3 rounded-xl bg-soft px-3 py-2.5">
+          <div>
+            <p className="text-sm font-medium">Balcão recebe os avisos do salão</p>
+            <p className="text-xs text-muted">Ligado: quem está no balcão (e o dono) também vê e ouve chamado de garçom, mesa ocupada, pedido de conta e pedido pronto. Desligado: esses avisos ficam só com os garçons. Cada aparelho ainda escolhe quais avisos tocam, no botão ao lado do sino.</p>
+          </div>
+          <Switch checked={counterAlerts} onChange={setCounterAlerts} label="Balcão recebe os avisos do salão" />
+        </div>
+        <fieldset className="space-y-3">
+          <legend className="sr-only">Impressão</legend>
+          <div className="flex items-center justify-between gap-3 rounded-xl bg-soft px-3 py-2.5">
+            <div>
+              <p className="text-sm font-medium">Imprimir comandas</p>
+              <p className="text-xs text-muted">Ligado: aparece o botão “Imprimir” no pedido, na comanda da mesa e em cada pessoa da mesa. Serve para quem não tem tablet na cozinha. Funciona com qualquer impressora que o computador ou o tablet já enxerga (papel de 80 mm ou folha comum).</p>
+            </div>
+            <Switch checked={printTickets} onChange={setPrintTickets} label="Imprimir comandas" />
+          </div>
+          {printTickets && (
+            <div className="space-y-3 rounded-xl border border-line px-3 py-3">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium">Imprimir cada pedido novo sozinho</p>
+                  <p className="text-xs text-muted">O papel sai assim que o pedido chega, sem ninguém tocar em nada. Quem usa tablet na cozinha pode deixar desligado: os dois jeitos funcionam juntos.</p>
+                </div>
+                <Switch checked={autoPrint} onChange={setAutoPrint} label="Imprimir cada pedido novo sozinho" />
+              </div>
+              {autoPrint && (
+                <div>
+                  <p className="text-sm font-medium">Neste aparelho</p>
+                  <p className="mb-2 text-xs text-muted">Escolha no aparelho que está ao lado da impressora. Vale só para ele e já fica guardado.</p>
+                  <div role="radiogroup" aria-label="Quando este aparelho imprime" className="grid gap-2 sm:grid-cols-3">
+                    {([
+                      ['off', 'Não imprime sozinho', 'Só pelo botão “Imprimir”.'],
+                      ['counter', 'Quando o pedido chega', 'Todo pedido novo, assim que a mesa pede.'],
+                      ['kitchen', 'Quando vai para a cozinha', 'O pedido direto e o que o balcão enviar.'],
+                    ] as const).map(([val, title, help]) => (
+                      <label key={val} className={cx('flex cursor-pointer items-start gap-3 rounded-2xl border p-3 transition', deviceMode === val ? 'border-accent-ink bg-accent-soft/60 ring-1 ring-accent-ink' : 'border-line bg-card hover:bg-soft')}>
+                        <input type="radio" name="impressao-aparelho" checked={deviceMode === val} onChange={() => { setDeviceMode(val); rememberAutoPrintMode(val) }} className="sr-only" />
+                        <span className="min-w-0 leading-snug"><span className="block text-[15px] font-semibold">{title}</span><span className="block text-[13px] text-muted">{help}</span></span>
+                      </label>
+                    ))}
+                  </div>
+                  <p className="mt-2 text-xs text-muted">O navegador abre a janela de impressão a cada papel. Para o papel sair direto, abra o Google Chrome deste aparelho com a opção <code className="rounded bg-soft px-1">--kiosk-printing</code> (o suporte configura em um minuto) e deixe a impressora da cozinha como a padrão.</p>
+                </div>
+              )}
+            </div>
+          )}
         </fieldset>
         {wifiAvailable && (
           <fieldset className="space-y-3">

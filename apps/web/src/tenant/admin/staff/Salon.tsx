@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../../../lib/api'
 import { brl } from '../../../lib/format'
-import { Button, Empty, ErrorBox, Spinner, cx } from '../../../panel/ui'
+import { Button, Empty, ErrorBox, Modal, ModalClose, Spinner, cx } from '../../../panel/ui'
 import { STATE, SegTabs, StateDot, uiState, type UiState } from '../kit'
 import Calls from './Calls'
 import { useLiveLoad } from './live'
@@ -61,7 +61,7 @@ export default function Salon() {
   const { data, error, loading, reload } = useLiveLoad(
     () => api<{ tables: SalonTable[]; now: number }>('/tenant/admin/salon'),
     [],
-    (e) => e.type.startsWith('tab.') || e.type.startsWith('order.') || e.type.startsWith('payment.') || e.type.startsWith('call.'),
+    (e) => e.type.startsWith('tab.') || e.type.startsWith('order.') || e.type.startsWith('payment.') || e.type.startsWith('call.') || e.type === 'table.updated',
   )
   // Em tela larga a comanda aparece no painel: depois de "Abrir comanda" só precisa atualizar a lista, a mesa selecionada já passa a mostrá-la.
   const flow = useTabFlow(() => void reload(), { onOpened: wide ? () => {} : undefined })
@@ -83,14 +83,13 @@ export default function Salon() {
     const t = data.tables.find((x) => x.number === wanted)
     setParams({}, { replace: true })
     if (!t) return
-    if (wide) setSel(t.id)
-    else if (t.tab) flow.openTab(t.tab.id)
+    if (wide || t.tab) setSel(t.id)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wanted, data])
 
   const tap = (t: SalonTable) => {
     if (wide) setSel(sel === t.id ? null : t.id)
-    else if (t.tab) flow.openTab(t.tab.id)
+    else if (t.tab) setSel(t.id) // celular e tablet em pé: o mesmo resumo do painel, numa janela
     else flow.openNewTab(t.id)
   }
 
@@ -131,7 +130,7 @@ export default function Salon() {
                       <button
                         onClick={() => tap(t)} aria-pressed={wide ? on : undefined}
                         className={cx('relative flex min-h-[150px] w-full flex-col justify-between rounded-[20px] p-3.5 text-left transition hover:brightness-[0.98]', SURFACE[st], on && 'ring-2 ring-ink')}
-                        aria-label={t.tab ? `Mesa ${t.number}, ${STATE[st].label}${t.tab.partySize ? `, ${t.tab.partySize} ${t.tab.partySize === 1 ? 'pessoa' : 'pessoas'}` : ''}, ${t.tab.orders === 0 ? 'sem pedidos' : brl(t.tab.totalCents)}${t.tab.pendingOrders > 0 ? `, ${t.tab.pendingOrders} na cozinha` : ''}${t.call ? ', chamando o garçom' : ''}` : `Mesa ${t.number}, livre${wide ? '' : '. Abrir comanda'}`}
+                        aria-label={t.tab ? `Mesa ${t.number}, ${STATE[st].label}${t.tab.partySize ? `, ${t.tab.partySize} ${t.tab.partySize === 1 ? 'pessoa' : 'pessoas'}` : ''}, ${t.tab.orders === 0 ? 'sem pedidos' : brl(t.tab.totalCents)}${t.tab.pendingOrders > 0 ? `, ${t.tab.pendingOrders} na cozinha` : ''}${t.call ? ', chamando o garçom' : ''}${(t.tab.individualBills?.length ?? 0) > 0 ? ', alguém quer pagar a própria parte' : ''}` : `Mesa ${t.number}, livre${wide ? '' : '. Abrir comanda'}`}
                       >
                         <span className="flex items-start justify-between gap-1">
                           <span className={cx('text-[28px] font-bold leading-none tabular-nums', t.tab ? 'text-ink' : 'text-muted')}>{pad(t.number)}</span>
@@ -146,6 +145,7 @@ export default function Salon() {
                         </span>
                         <span className="block">
                           <span className={cx('block text-[13px] font-semibold', STATE[st].ink)}>{STATE[st].label}</span>
+                          {(t.tab?.individualBills?.length ?? 0) > 0 && <span className="block text-[12px] font-bold text-warn">{t.tab!.individualBills!.length === 1 ? `${t.tab!.individualBills![0]!.name} quer pagar` : `${t.tab!.individualBills!.length} querem pagar a parte`}</span>}
                           {t.tab && <span className="block text-[17px] font-bold tabular-nums">{t.tab.orders === 0 ? 'Sem pedidos' : brl(t.tab.totalCents)}</span>}
                         </span>
                       </button>
@@ -157,6 +157,14 @@ export default function Salon() {
           </>
         )}
         {flow.element}
+        {!wide && selected?.tab && (
+          <Modal title={`Mesa ${selected.number}`} onClose={() => setSel(null)} bare>
+            <section aria-label={`Comanda da mesa ${selected.number}`} className="relative flex h-[min(46rem,calc(100dvh-1.5rem))] flex-col overflow-hidden rounded-3xl bg-card shadow-2xl [&>div>header]:pr-14">
+              <ModalClose className="absolute right-2 top-2 z-10" />
+              <TabDetail key={selected.tab.id} id={selected.tab.id} mode="panel" onClose={() => setSel(null)} onChanged={() => void reload()} />
+            </section>
+          </Modal>
+        )}
       </div>
       {wide && all.length > 0 && (
         <aside aria-label="Comanda da mesa" className="sticky top-8 flex h-[calc(100dvh-4rem)] min-h-[28rem] flex-col overflow-hidden rounded-3xl bg-card shadow-[var(--adm-shadow)]">

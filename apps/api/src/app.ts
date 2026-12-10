@@ -16,6 +16,7 @@ import { auditRoutes } from './routes/audit.js'
 import { authRoutes } from './routes/auth.js'
 import { chargeRoutes } from './routes/charges.js'
 import { companyRoutes } from './routes/companies.js'
+import { platformDemoRoutes } from './routes/platformDemo.js'
 import { nodeRoutes } from './routes/node.js'
 import { serverRoutes } from './routes/servers.js'
 import { overviewRoutes } from './routes/overview.js'
@@ -36,6 +37,7 @@ import { tenantLoyaltyRoutes } from './routes/tenantLoyalty.js'
 import { tenantStockRoutes } from './routes/tenantStock.js'
 import { tenantSettingsRoutes } from './routes/tenantSettings.js'
 import { tenantStaffRoutes } from './routes/tenantStaff.js'
+import { tenantHistoryRoutes } from './routes/tenantHistory.js'
 import { FEATURE_CATALOG, PERMISSIONS, ROLE_PRESETS, resolveHost } from './shared/catalog.js'
 import { BRAND_PRESETS, NICHES, nichePreview } from './shared/identity.js'
 
@@ -136,6 +138,7 @@ export function createApp(db: Db, cfg: Config, deps: Deps = {}) {
   admin.use(tenantOptionsRoutes(ctx))
   admin.use(tenantSettingsRoutes(ctx))
   admin.use(tenantStaffRoutes(ctx))
+  admin.use(tenantHistoryRoutes(ctx))
   admin.use(tenantReviewRoutes(ctx))
   admin.use(tenantReportRoutes(ctx))
   admin.use(tenantCashRoutes(ctx))
@@ -165,6 +168,7 @@ export function createApp(db: Db, cfg: Config, deps: Deps = {}) {
     })
     secured.use('/overview', overviewRoutes(ctx))
     secured.use('/companies', companyRoutes(ctx))
+    secured.use('/companies', platformDemoRoutes(ctx)) // modo demonstração (remover: docs/20-modo-demonstracao.md)
     secured.use('/servers', serverRoutes(ctx))
     secured.use(chargeRoutes(ctx))
     secured.use('/team', teamRoutes(ctx))

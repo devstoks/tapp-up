@@ -11,6 +11,7 @@ import { Button, Empty, ErrorBox, Spinner, useToast } from '../../../panel/ui'
 import { useCompanyAuth } from '../auth'
 import { useFlow } from './flow'
 import { useLiveLoad } from './live'
+import { PrintButton, usePrinter } from './print'
 import { LivePill, ReasonModal, SoundButton, choicesLine, minutesSince, useServerClock, waitLabel } from './parts'
 import type { StaffOrder } from './types'
 
@@ -20,6 +21,7 @@ export default function Counter() {
   const toast = useToast()
   const { isOwner } = useCompanyAuth()
   const { viaCounter } = useFlow()
+  const printer = usePrinter()
   const [busyId, setBusyId] = useState<string | 'all' | null>(null)
   const [cancel, setCancel] = useState<StaffOrder | null>(null)
   const { data, error, loading, reload } = useLiveLoad(
@@ -97,7 +99,7 @@ export default function Counter() {
                   </ul>
                   {o.note && <p className="mt-3.5 flex items-start gap-2 rounded-xl bg-warn-soft px-3 py-2.5 text-[15px] font-semibold text-warn"><FileText className="mt-0.5 size-4 shrink-0" aria-hidden /><span><span className="sr-only">Recado: </span>{o.note}</span></p>}
                   <Button variant="primary" className="mt-4 min-h-[54px] w-full text-base font-bold" loading={busyId === o.id} onClick={() => void send([o.id])}><Send className="size-5" aria-hidden /> Enviar para a cozinha</Button>
-                  <div className="mt-1.5 flex justify-end"><button disabled={busyId !== null} onClick={() => setCancel(o)} aria-label={`Cancelar o pedido ${o.number}`} className="min-h-11 rounded-lg px-2 text-sm text-bad hover:bg-bad-soft disabled:opacity-50">Cancelar</button></div>
+                  <div className="mt-1.5 flex items-center justify-between"><PrintButton label={`Imprimir o pedido ${o.number}`} onClick={() => printer.order(o, 'Balcão')} /><button disabled={busyId !== null} onClick={() => setCancel(o)} aria-label={`Cancelar o pedido ${o.number}`} className="ml-auto min-h-11 rounded-lg px-2 text-sm text-bad hover:bg-bad-soft disabled:opacity-50">Cancelar</button></div>
                 </article>
               </li>
             )

@@ -12,8 +12,8 @@ import { api } from '../../../lib/api'
 import { useLoad } from '../../../lib/hooks'
 import { useToast } from '../../../panel/ui'
 import { useCompanyAuth } from '../auth'
-import { playDing, rememberSound, soundWanted, unlockSound } from './sound'
-import type { LiveEvent } from './types'
+import { playDing, rememberKindsOff, rememberSound, soundKindsOff, soundWanted, unlockSound, type SoundKind } from './sound'
+import type { LiveEvent, Settings } from './types'
 
 type Listener = (e: LiveEvent | { type: 'resync' }) => void
 type Live = {
@@ -21,6 +21,11 @@ type Live = {
   subscribe: (fn: Listener) => () => void
   soundOn: boolean
   toggleSound: () => Promise<void>
+  /** Tipos de aviso que ESTE aparelho silenciou (cada aparelho escolhe os seus). */
+  kindsOff: SoundKind[]
+  toggleKind: (k: SoundKind) => void
+  /** Os ajustes da casa (nulo até a primeira resposta). Uma busca só para o painel inteiro; quem precisa lê daqui. */
+  settings: Settings | null
 }
 const Ctx = createContext<Live | null>(null)
 export const useLive = () => {
@@ -35,16 +40,30 @@ const ATTENTION: Record<string, string> = {
   refunded: 'Um pagamento foi estornado no Mercado Pago. Abra a comanda e confira.',
 }
 
+/** "Mesa 3 pediu a conta." ou, quando só uma pessoa quer pagar a parte dela, "Ana quer pagar a parte dela · mesa 3." */
+const billToast = (e: LiveEvent, table: string) =>
+  e.scope === 'INDIVIDUAL' && typeof e.person === 'string' ? `${e.person} quer pagar a parte dela · mesa ${table}.` : `Mesa ${table} pediu a conta.`
+
 export function LiveProvider({ children }: { children: ReactNode }) {
   const toast = useToast()
   const { isOwner, position } = useCompanyAuth()
   const [connected, setConnected] = useState(false)
   const [soundOn, setSoundOn] = useState(soundWanted)
+  const [kindsOff, setKindsOff] = useState<SoundKind[]>(soundKindsOff)
+  const [settings, setSettings] = useState<Settings | null>(null)
   const listeners = useRef(new Set<Listener>())
   const soundRef = useRef(soundOn)
+  const kindsOffRef = useRef(kindsOff)
+  const settingsRef = useRef<Settings | null>(null)
   const ownerRef = useRef(isOwner)
   const positionRef = useRef(position)
-  useEffect(() => { soundRef.current = soundOn; ownerRef.current = isOwner; positionRef.current = position })
+  useEffect(() => { soundRef.current = soundOn; kindsOffRef.current = kindsOff; settingsRef.current = settings; ownerRef.current = isOwner; positionRef.current = position })
+
+  // Os ajustes da casa mudam o que o painel faz (imprimir, avisos do balcão, passar pelo balcão). Relidos quando o dono mexe, quando a conexão volta e quando a aba acorda.
+  const loadSettings = useCallback(async () => {
+    try { setSettings((await api<{ settings: Settings }>('/tenant/admin/settings')).settings) } catch { /* fica com o que já tinha; a próxima busca acerta */ }
+  }, [])
+  useEffect(() => { void loadSettings() }, [loadSettings])
 
   const emit = useCallback((e: LiveEvent | { type: 'resync' }) => { for (const fn of [...listeners.current]) { try { fn(e) } catch { /* uma tela com defeito não pode calar as outras */ } } }, [])
   const subscribe = useCallback((fn: Listener) => { listeners.current.add(fn); return () => void listeners.current.delete(fn) }, [])
@@ -53,34 +72,46 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   const alert = useCallback((e: LiveEvent) => {
     const table = typeof e.tableNumber === 'string' ? e.tableNumber : ''
     const pos = positionRef.current
-    const ding = (urgent = false) => { if (soundRef.current) playDing(urgent) }
+    // `kind`: cada aparelho escolhe quais avisos tocam (botão do sino). O pagamento que precisa de atenção toca sempre que o som está ligado.
+    const ding = (kind: SoundKind | null, urgent = false) => { if (soundRef.current && (kind === null || !kindsOffRef.current.includes(kind))) playDing(urgent) }
     // Cada cargo recebe só os avisos da sua área (o servidor já filtra o que cada um nem precisa receber).
     if (pos === 'KITCHEN') {
-      if (e.type === 'order.created') { ding(); if (e.by !== 'staff') toast(`Pedido ${String(e.number)} novo${table ? ` · mesa ${table}` : ''}.`) }
-      else if (e.type === 'order.sent') { ding(); if (typeof e.number === 'number') toast(`Pedido ${e.number} chegou do balcão${table ? ` · mesa ${table}` : ''}.`) }
+      if (e.type === 'order.created') { ding('order'); if (e.by !== 'staff') toast(`Pedido ${String(e.number)} novo${table ? ` · mesa ${table}` : ''}.`) }
+      else if (e.type === 'order.sent') { ding('order'); if (typeof e.number === 'number') toast(`Pedido ${e.number} chegou do balcão${table ? ` · mesa ${table}` : ''}.`) }
       return
     }
     if (pos === 'WAITER') {
-      if (e.type === 'call.created') { ding(true); toast(`Mesa ${table} chamou o garçom.`) }
-      else if (e.type === 'tab.bill_requested') { ding(true); toast(`Mesa ${table} pediu a conta.`) }
-      else if (e.type === 'tab.opened' && e.by !== 'staff') { ding(); toast(`Mesa ${table} foi ocupada.`) }
-      else if (e.type === 'order.updated' && e.status === 'READY') { ding(); toast(`Pedido ${String(e.number)} pronto. Levar à mesa ${table}.`) }
-      else if (e.type === 'payment.attention') { ding(true); toast(ATTENTION[String(e.reason)] ?? 'Um pagamento precisa de atenção. Abra a comanda e confira.', 'bad') }
+      if (e.type === 'call.created') { ding('call', true); toast(`Mesa ${table} chamou o garçom.`) }
+      else if (e.type === 'tab.bill_requested') { ding('bill', true); toast(billToast(e, table)) }
+      else if (e.type === 'tab.opened' && e.by !== 'staff') { ding('arrival'); toast(`Mesa ${table} foi ocupada.`) }
+      else if (e.type === 'order.updated' && e.status === 'READY') { ding('ready'); toast(`Pedido ${String(e.number)} pronto. Levar à mesa ${table}.`) }
+      else if (e.type === 'payment.attention') { ding(null, true); toast(ATTENTION[String(e.reason)] ?? 'Um pagamento precisa de atenção. Abra a comanda e confira.', 'bad') }
       return
     }
+    // Dono e Balcão. Os avisos do SALÃO (chamado, mesa ocupada, conta, pedido pronto) chegam quando a casa deixa (Ajustes, "Balcão recebe os avisos do salão").
+    const salon = settingsRef.current?.counterGetsAlerts !== false
     if (e.type === 'order.created' && e.viaCounter === true) {
       // "Passa pelo balcão": o pedido espera aqui, quem está no balcão precisa saber.
-      ding()
+      ding('order')
       toast(`Pedido ${String(e.number)} novo${table ? ` · mesa ${table}` : ''}. Envie para a cozinha.`)
     } else if (e.type === 'order.created') {
-      if (soundRef.current) playDing()
+      ding('order')
       // Pedido anotado por um atendente: quem anotou já viu "enviado para a cozinha". O som continua, para a cozinha ouvir.
       if (e.by !== 'staff') toast(`Pedido ${e.number} novo${table ? ` · mesa ${table}` : ''}.`)
-    } else if (e.type === 'call.created') {
-      if (soundRef.current) playDing(true)
+    } else if (e.type === 'call.created' && salon) {
+      ding('call', true)
       toast(`Mesa ${table} chamou o garçom.`)
+    } else if (e.type === 'tab.opened' && e.by !== 'staff' && salon) {
+      ding('arrival')
+      toast(`Mesa ${table} foi ocupada.`)
+    } else if (e.type === 'tab.bill_requested' && salon) {
+      ding('bill', true)
+      toast(billToast(e, table))
+    } else if (e.type === 'order.updated' && e.status === 'READY' && salon) {
+      ding('ready')
+      toast(`Pedido ${String(e.number)} pronto${table ? ` · mesa ${table}` : ''}.`)
     } else if (e.type === 'payment.attention') {
-      if (soundRef.current) playDing(true)
+      ding(null, true)
       toast(ATTENTION[String(e.reason)] ?? 'Um pagamento precisa de atenção. Abra a comanda e confira.', 'bad')
     } else if (e.type === 'review.created' && e.low === true && ownerRef.current) {
       toast(`Avaliação com nota ${String(e.rating)}${table ? ` · mesa ${table}` : ''}. Veja em Avaliações.`, 'bad')
@@ -100,12 +131,13 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       es.addEventListener('hello', () => {
         delay = 3000
         setConnected(true)
-        if (everConnected) emit({ type: 'resync' }) // voltou depois de cair: o que aconteceu no meio tempo vem numa busca nova
+        if (everConnected) { void loadSettings(); emit({ type: 'resync' }) } // voltou depois de cair: o que aconteceu no meio tempo vem numa busca nova
         everConnected = true
       })
       es.addEventListener('change', (m) => {
         try {
           const e = JSON.parse((m as MessageEvent<string>).data) as LiveEvent
+          if (e.type === 'settings.updated') void loadSettings()
           alert(e)
           emit(e)
         } catch { /* aviso torto: ignora, a próxima busca acerta */ }
@@ -126,7 +158,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     open()
 
     // Tablet que dormiu: a conexão pode estar morta sem o navegador ter notado. Ao acordar, busca tudo de novo.
-    const onVisible = () => { if (document.visibilityState === 'visible') emit({ type: 'resync' }) }
+    const onVisible = () => { if (document.visibilityState === 'visible') { void loadSettings(); emit({ type: 'resync' }) } }
     document.addEventListener('visibilitychange', onVisible)
     return () => {
       alive = false
@@ -134,7 +166,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', onVisible)
       es?.close()
     }
-  }, [alert, emit])
+  }, [alert, emit, loadSettings])
 
   // O som precisa de um toque na tela para ser liberado pelo navegador. Se a pessoa já tinha ligado o som e recarregou a página,
   // o primeiro toque em qualquer lugar liberta de novo, sem ela precisar ir ao botão.
@@ -158,7 +190,15 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     playDing() // prova de que está funcionando
   }, [toast])
 
-  const value = useMemo<Live>(() => ({ connected, subscribe, soundOn, toggleSound }), [connected, subscribe, soundOn, toggleSound])
+  const toggleKind = useCallback((k: SoundKind) => {
+    const next = kindsOffRef.current.includes(k) ? kindsOffRef.current.filter((x) => x !== k) : [...kindsOffRef.current, k]
+    rememberKindsOff(next)
+    kindsOffRef.current = next
+    setKindsOff(next)
+    if (soundRef.current && !next.includes(k)) playDing(k === 'call' || k === 'bill') // ao ligar um tipo, toca para a pessoa ouvir como é
+  }, [])
+
+  const value = useMemo<Live>(() => ({ connected, subscribe, soundOn, toggleSound, kindsOff, toggleKind, settings }), [connected, subscribe, soundOn, toggleSound, kindsOff, toggleKind, settings])
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
 

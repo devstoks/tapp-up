@@ -71,3 +71,7 @@ Ver `04-como-rodar.md` → "Testar no celular".
 
   O Salão ganhou uma legenda com a **contagem** de cada estado (ex.: "Livre 0 · Aberta 3 · Pediu a conta 1") e cada cartão mostra o estado com bolinha colorida, o nº de pessoas, "Sem pedidos · há 3 min" (ou "N na cozinha") e o valor.
 - **Limites**: quem volta ao celular depois de a conta ser paga (com os nomes ainda guardados por até 12 h) não passa pela Entrada de novo; a mesa abre no 1º pedido, como antes. Mesas abertas e esquecidas dependem do atendente cancelar.
+
+---
+
+**Atualização (v17b):** o começo do app foi refeito (quem é a pessoa na mesa, comanda por pessoa, conta individual, pagamento V1 com trevo, voltar à tela de ler QR depois de encerrar). Detalhes em `18-nova-versao-upvo-e-primeiros-passos.md`, seção 5f.

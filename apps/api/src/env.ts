@@ -39,6 +39,11 @@ export type Config = {
    * Trocar a pimenta invalida todos os PINs (cada pessoa precisa de um PIN novo); em migração entre servidores, use a MESMA nos dois.
    */
   pinPepper: string
+  /**
+   * Liga o MODO DEMONSTRAÇÃO no painel da UPVO (dados fictícios de 3 meses para mostrar o sistema a um cliente). Desligado por padrão:
+   * só com ENABLE_DEMO_DATA=1 no .env. Para tirar o recurso do sistema por completo, veja docs/20-modo-demonstracao.md.
+   */
+  demoData?: boolean
   /** Duração da sessão aberta por PIN (um turno). Mais longa que a de senha de propósito: o bloqueio por inatividade é da tela. */
   pinSessionHours: number
 }
@@ -112,5 +117,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     secretsKey,
     pinPepper: has('PIN_PEPPER') ? env.PIN_PEPPER!.trim() : createHmac('sha256', env.JWT_SECRET!.trim()).update('upvo:pin-pepper:v1').digest('hex'),
     pinSessionHours: Number(env.PIN_SESSION_HOURS ?? 12),
+    demoData: env.ENABLE_DEMO_DATA === '1',
   }
 }

@@ -9,6 +9,7 @@ import type { Charge, CompanyDetail as Detail, CompanyStatus, ServerRow } from '
 import ActivityList from './ActivityList'
 import { useAuth } from './auth'
 import { PaymentBadge, StatusBadge } from './badges'
+import DemoCard from './DemoCard'
 import { StorageBar } from './StorageBar'
 import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Modal, Select, Spinner, Switch, Textarea, cx, useToast } from './ui'
 
@@ -507,7 +508,7 @@ export default function CompanyDetail() {
           <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)} className={cx('shrink-0 border-b-2 px-3 py-2.5 md:px-4 text-sm font-medium transition', tab === t.id ? 'border-brand text-brand-dark' : 'border-transparent text-muted hover:text-ink')}>{t.label}</button>
         ))}
       </div>
-      {tab === 'resumo' && <div className="space-y-4"><StatusCard d={data} reload={reloadQuiet} /><ServerCard d={data} reload={reloadQuiet} /><AccessCard d={data} reload={reloadQuiet} /><StorageCard d={data} /><ExportCard d={data} /><DataForm key={data.company.id + data.company.name} d={data} reload={reloadQuiet} /></div>}
+      {tab === 'resumo' && <div className="space-y-4"><StatusCard d={data} reload={reloadQuiet} /><ServerCard d={data} reload={reloadQuiet} /><AccessCard d={data} reload={reloadQuiet} /><StorageCard d={data} /><ExportCard d={data} /><DemoCard d={data} /><DataForm key={data.company.id + data.company.name} d={data} reload={reloadQuiet} /></div>}
       {tab === 'recursos' && <FeaturesTab d={data} reload={reloadQuiet} />}
       {tab === 'cobrancas' && data.billing && <ChargesTab d={data} reload={reloadQuiet} />}
       {tab === 'atividade' && <ActivityList companyId={data.company.id} />}

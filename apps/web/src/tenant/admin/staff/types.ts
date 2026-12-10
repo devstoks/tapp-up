@@ -17,11 +17,15 @@ export type StaffOrder = {
   tabId: string; tabStatus: TabStatus; tableNumber: string; deviceLabel: string; items: StaffItem[]
 }
 
+/** Alguém pediu para pagar SÓ a parte dele (a comanda segue aberta para os outros). */
+export type IndividualBill = { name: string; method: BillMethod | null; since: string }
+
 export type TabRow = {
   id: string; status: TabStatus; tableNumber: string; partySize: number | null; openedAt: string; billRequestedAt: string | null
   billMethod?: BillMethod | null; billScope?: BillScope | null
   paidAt: string | null; canceledAt: string | null; devices: number; serviceFeeBps: number; orders: number; pendingOrders: number
   subtotalCents: number; serviceFeeCents: number; totalCents: number; paidCents: number; remainingCents: number
+  individualBills?: IndividualBill[]
 }
 
 export type TabPayment = { id: string; method: PaymentMethod; status: PaymentStatus; amountCents: number; note: string | null; createdAt: string; approvedAt: string | null }
@@ -32,6 +36,7 @@ export type TabDetailData = {
   subtotalCents: number; serviceFeeCents: number; totalCents: number; paidCents: number; remainingCents: number
   orders: { id: string; number: number; status: OrderStatus; totalCents: number; note: string | null; createdAt: string; deviceLabel: string; items: StaffItem[] }[]
   devices: { label: string; createdAt: string }[]
+  individualBills?: IndividualBill[]
   payments: TabPayment[]
   /** Fidelidade: vem nulo quando o recurso está desligado ou o dono ainda não criou o programa. */
   loyalty: LoyaltyTabBlock | null
@@ -56,7 +61,7 @@ export type TabMember = {
 export type WaiterCall = { id: string; tableId: string; tableNumber: string; createdAt: string }
 export type SalonTable = { id: string; number: string; tab: TabRow | null; call: { id: string; since: string } | null }
 
-export type Settings = { serviceFeeBps: number; staffOpensTables: boolean; ordersViaCounter: boolean; wifiName: string | null; wifiPassword: string | null; googleReviewUrl: string | null }
+export type Settings = { serviceFeeBps: number; staffOpensTables: boolean; ordersViaCounter: boolean; printTickets: boolean; autoPrintOrders: boolean; counterGetsAlerts: boolean; wifiName: string | null; wifiPassword: string | null; googleReviewUrl: string | null }
 /** A cor da empresa: a que vale agora, a que ela escolheu (null = ainda a da UPVO) e a que a UPVO definiu. */
 export type Identity = { presetId: string; companyPresetId: string | null; upvoPresetId: string; presets: import('../../../lib/types').BrandPreset[] }
 export type BrandImage = { url: string; bytes: number } | null

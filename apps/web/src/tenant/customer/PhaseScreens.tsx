@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { CheckCircle2, ExternalLink, Receipt, Send, Star, Users } from 'lucide-react'
+import { CheckCircle2, ExternalLink, QrCode, Send, Smartphone, Star } from 'lucide-react'
 import { createPortal } from 'react-dom'
 import { useState } from 'react'
 import { brl } from '../../lib/format'
@@ -7,66 +7,115 @@ import type { TabTotals } from './ComandaSheet'
 import { ThanksLoyalty } from './Loyalty'
 import type { LoyaltyView } from './types'
 import { cn } from './ui/cn'
+import { Clover } from './ui/Clover'
+import { PAPER } from './ui/paper'
 import { BTN_GHOST, BTN_PRIMARY, Brand, GLASS, IconBadge, Stage } from './ui/Stage'
 
 const fade = { initial: { opacity: 0, y: 14 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.32, ease: [0.32, 0.72, 0, 1] as const } }
 
 /**
- * Tela de espera ("Encerrar comanda"): a conta foi pedida ou o atendente está cobrando.
+ * Tela de espera da conta (BRANCA, como a V1, com o trevo): a conta foi pedida, o atendente está cobrando, ou este celular pediu só a parte dele.
  * Cobre o cardápio inteiro; quem decide quando ela some é a fase da mesa, que vem do servidor.
+ *  - 'bill'   → a mesa toda pediu a conta (os pedidos ficam pausados);
+ *  - 'paying' → o atendente já está cobrando;
+ *  - 'mine'   → só este celular pediu a parte dele: a mesa segue aberta para os outros, então aqui só aparece o que é dele.
  */
-export function WaitingScreen({ kind, tableNumber, totals, payChoice, onReopen, reopening, error }: {
-  kind: 'bill' | 'paying'
+export function WaitingScreen({ kind, tableNumber, totals, mine, payChoice, onReopen, reopening, error }: {
+  kind: 'bill' | 'paying' | 'mine'
   tableNumber: string | null
   totals: TabTotals | null
+  /** Só no 'mine': a parte deste celular. */
+  mine?: { label: string; cents: number } | null
   /** O que o cliente escolheu em "Como você quer pagar?" (ex.: "Pix · Mesa toda"). */
   payChoice?: string | null
   onReopen: () => void
   reopening: boolean
   error: string | null
 }) {
-  const bill = kind === 'bill'
+  const own = kind === 'mine'
+  const bill = kind !== 'paying'
   return createPortal(
-    <div data-no-swipe role="status" aria-live="polite" className="fixed inset-0 z-[100] bg-[#0F0E0D] text-[#F5F1EC] overflow-y-auto" style={{ touchAction: 'pan-y' }}>
+    <div data-no-swipe role="status" aria-live="polite" className={cn('fixed inset-0 z-[100] overflow-y-auto', PAPER.page)} style={{ touchAction: 'pan-y' }}>
       <div className="mx-auto max-w-[480px] min-h-full flex flex-col px-5 pt-[calc(env(safe-area-inset-top)+14px)] pb-[calc(env(safe-area-inset-bottom)+20px)]">
+        <div className="flex items-center justify-end h-10">
+          {tableNumber && <span className={PAPER.chip}>Mesa {tableNumber}</span>}
+        </div>
         <motion.div {...fade} className="flex-1 flex flex-col items-center justify-center text-center">
-          <div className="relative w-20 h-20 mb-6">
-            <span className="absolute inset-0 rounded-full border-[3px] border-white/10" />
-            <span className="absolute inset-0 rounded-full border-[3px] border-transparent border-t-[color:var(--menu-accent)] animate-spin" />
-            <span className="absolute inset-0 grid place-items-center text-[color:var(--menu-accent)]">{bill ? <Receipt className="w-7 h-7" strokeWidth={1.5} /> : <Users className="w-7 h-7" strokeWidth={1.5} />}</span>
+          <div className="relative w-24 h-24 mb-6 grid place-items-center">
+            <span className="absolute inset-0 rounded-full border-[3px] border-[#1f1a14]/10" />
+            <span className="absolute inset-0 rounded-full border-[3px] border-transparent border-t-[#1f1a14] animate-spin" />
+            <Clover className="size-12 text-[#1f1a14]" />
           </div>
-          <h2 className="text-[24px] leading-tight font-bold tracking-tight">{bill ? 'Comanda encerrada' : 'Aguardando pagamento'}</h2>
-          <p className="mt-2 text-[13.5px] leading-relaxed text-[#A39C94] max-w-[300px]">
-            {bill ? 'Um atendente vai levar a conta até a sua mesa.' : 'Um atendente está cuidando do pagamento da mesa. Não é preciso fazer nada aqui.'}
+          <h2 className="text-[26px] leading-tight font-bold tracking-tight">{own ? 'Sua conta foi pedida' : bill ? 'Comanda encerrada' : 'Aguardando pagamento'}</h2>
+          <p className={cn('mt-2 text-[14px] leading-relaxed max-w-[310px]', PAPER.muted)}>
+            {own ? 'Um atendente vai até você cobrar a sua parte. Quem está na mesa continua pedindo normalmente.'
+              : bill ? 'Um atendente vai levar a conta até a sua mesa.'
+              : 'Um atendente está cuidando do pagamento da mesa. Não é preciso fazer nada aqui.'}
           </p>
 
-          <div className="mt-7 w-full max-w-[340px] rounded-[26px] bg-[#1A1816] border border-[#2A2724] px-5 py-4 text-left">
-            {totals && <div className="flex justify-between text-[13px]"><span className="text-[#A39C94]">Total da mesa</span><strong className="text-[19px] tabular-nums leading-none">{brl(totals.totalCents)}</strong></div>}
-            {totals && totals.paidCents > 0 && (
+          <div className={cn('mt-7 w-full max-w-[340px] px-5 py-4 text-left', PAPER.card)}>
+            {own && mine ? (
+              <div className="flex justify-between gap-3 text-[13px]"><span className={PAPER.muted}>{mine.label}</span><strong className="text-[19px] tabular-nums leading-none">{brl(mine.cents)}</strong></div>
+            ) : totals && (
+              <div className="flex justify-between text-[13px]"><span className={PAPER.muted}>Total da mesa</span><strong className="text-[19px] tabular-nums leading-none">{brl(totals.totalCents)}</strong></div>
+            )}
+            {!own && totals && totals.paidCents > 0 && (
               <>
-                <div className="mt-2.5 flex justify-between text-[13px]"><span className="text-[#A39C94]">Já pago</span><span className="font-semibold tabular-nums">{brl(totals.paidCents)}</span></div>
-                <div className="mt-2.5 flex justify-between text-[13px]"><span className="text-[#A39C94]">Falta pagar</span><span className="font-semibold tabular-nums">{brl(totals.remainingCents)}</span></div>
+                <div className="mt-2.5 flex justify-between text-[13px]"><span className={PAPER.muted}>Já pago</span><span className="font-semibold tabular-nums">{brl(totals.paidCents)}</span></div>
+                <div className="mt-2.5 flex justify-between text-[13px]"><span className={PAPER.muted}>Falta pagar</span><span className="font-semibold tabular-nums">{brl(totals.remainingCents)}</span></div>
               </>
             )}
             <div className="mt-2.5 flex justify-between items-center text-[13px]">
-              <span className="text-[#A39C94]">Status</span>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--menu-accent)]/15 text-[color:var(--menu-accent)] px-2.5 py-1 text-[12px] font-semibold"><span className="w-1.5 h-1.5 rounded-full bg-[var(--menu-accent)] animate-pulse" />{bill ? 'Aguardando o atendente' : 'Aguardando pagamento'}</span>
+              <span className={PAPER.muted}>Status</span>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-1 text-[12px] font-semibold"><span className="w-1.5 h-1.5 rounded-full bg-[#1f1a14] animate-pulse" />{bill ? 'Aguardando o atendente' : 'Aguardando pagamento'}</span>
             </div>
-            {payChoice && <div className="mt-2.5 flex justify-between gap-4 text-[13px]"><span className="text-[#A39C94]">Pagamento</span><span className="font-semibold text-right">{payChoice}</span></div>}
-            {tableNumber && <div className="mt-2.5 flex justify-between text-[13px]"><span className="text-[#A39C94]">Mesa</span><span className="font-semibold">{tableNumber}</span></div>}
+            {payChoice && <div className="mt-2.5 flex justify-between gap-4 text-[13px]"><span className={PAPER.muted}>Pagamento</span><span className="font-semibold text-right">{payChoice}</span></div>}
           </div>
-          <p className="mt-4 text-[12px] text-[#8F887F] max-w-[300px]">Os novos pedidos ficam pausados até o pagamento.</p>
+          <p className={cn('mt-4 text-[12px] max-w-[300px]', PAPER.faint)}>{own ? 'Os outros celulares da mesa não foram avisados nem pausados.' : 'Os novos pedidos ficam pausados até o pagamento.'}</p>
         </motion.div>
 
         {bill && (
           <div className="pt-6">
-            {error && <p role="alert" className="mb-3 text-center text-[13px] text-[#ffb4a8]">{error}</p>}
-            <button onClick={onReopen} disabled={reopening} className="w-full h-[54px] rounded-2xl border border-[#3A352F] text-[15px] font-semibold flex items-center justify-center gap-2 disabled:opacity-50 active:scale-[0.98] transition">
+            {error && <p role="alert" className={cn('mb-3 text-center', PAPER.error)}>{error}</p>}
+            <button onClick={onReopen} disabled={reopening} className={PAPER.ghost}>
               {reopening ? 'Voltando…' : 'Quero pedir mais'}
             </button>
-            <p className="mt-3 text-center text-[11.5px] text-[#8F887F]">Mudou de ideia? Volte ao cardápio e peça mais antes de pagar.</p>
+            <p className={cn('mt-3 text-center text-[11.5px]', PAPER.faint)}>Mudou de ideia? Volte ao cardápio e peça mais antes de pagar.</p>
           </div>
         )}
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
+/**
+ * Visita encerrada (BRANCA, com o trevo): depois do "obrigado" e da avaliação. Pede para ler o QR code ou aproximar o celular da placa da mesa de novo.
+ * Não fica presa: "Pedir de novo nesta mesa" recomeça sem precisar ler nada (quem só quer pedir mais um café na mesma mesa).
+ */
+export function EndedScreen({ businessName, tableNumber, onRestart }: { businessName: string; tableNumber: string | null; onRestart: () => void }) {
+  return createPortal(
+    <div data-no-swipe role="dialog" aria-modal="true" aria-label="Visita encerrada" className={cn('fixed inset-0 z-[120] overflow-y-auto', PAPER.page)} style={{ touchAction: 'pan-y' }}>
+      <div className="mx-auto max-w-[480px] min-h-full flex flex-col px-5 pt-[calc(env(safe-area-inset-top)+14px)] pb-[calc(env(safe-area-inset-bottom)+20px)]">
+        <div className="flex items-center justify-between h-10">
+          <span className="text-[17px] font-bold tracking-tight truncate max-w-[65%]">{businessName}</span>
+          {tableNumber && <span className={PAPER.chip}>Mesa {tableNumber}</span>}
+        </div>
+        <motion.div {...fade} className="flex-1 flex flex-col items-center justify-center text-center">
+          <Clover className="size-24 text-[#1f1a14] mb-7" title="Trevo" />
+          <h1 className="text-[28px] leading-[1.1] font-bold tracking-tight">Até a próxima!</h1>
+          <p className={cn('mt-3 text-[14.5px] leading-relaxed max-w-[320px]', PAPER.muted)}>
+            Sua visita foi encerrada. Para fazer um novo pedido, leia o QR code da mesa ou aproxime o celular da placa.
+          </p>
+          <div className={cn('mt-8 w-full max-w-[320px] px-5 py-4 flex items-center justify-center gap-6', PAPER.card)}>
+            <span className="flex flex-col items-center gap-1.5 text-[12px] font-semibold"><QrCode className="w-8 h-8" strokeWidth={1.5} aria-hidden />QR code</span>
+            <span className={cn('text-[12px]', PAPER.faint)}>ou</span>
+            <span className="flex flex-col items-center gap-1.5 text-[12px] font-semibold"><Smartphone className="w-8 h-8" strokeWidth={1.5} aria-hidden />Aproximar</span>
+          </div>
+        </motion.div>
+        <div className="pt-6">
+          <button onClick={onRestart} className={PAPER.ghost}>Pedir de novo nesta mesa</button>
+        </div>
       </div>
     </div>,
     document.body,
@@ -172,12 +221,12 @@ export function ThankYouScreen({ businessName, tableNumber, paidCents, review, g
                 {googleUrl && (
                   <a href={googleUrl} target="_blank" rel="noopener noreferrer" className={BTN_PRIMARY}><ExternalLink className="w-4 h-4" /> Avaliar no Google</a>
                 )}
-                <button onClick={onClose} className={BTN_GHOST}>Ver o cardápio</button>
+                <button onClick={onClose} className={BTN_GHOST}>Concluir</button>
               </div>
             </motion.div>
           ) : null}
         </AnimatePresence>
-        {askReview && <button onClick={onClose} className="mt-5 text-[12.5px] text-white/55 underline underline-offset-4">Agora não</button>}
+        {askReview && <button onClick={onClose} className="mt-5 text-[12.5px] text-white/55 underline underline-offset-4">Agora não, concluir</button>}
       </div>
     </Stage>,
     document.body,
@@ -192,7 +241,7 @@ export function CanceledScreen({ businessName, onClose }: { businessName: string
       <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className={cn(GLASS, 'w-full max-w-[340px] p-6 flex flex-col items-center')}>
         <h2 className="text-[22px] font-bold tracking-tight mb-1.5">Comanda cancelada</h2>
         <p className="text-[13px] text-white/65 mb-5 leading-relaxed">Esta comanda foi cancelada pela equipe. Se foi engano, fale com um atendente.</p>
-        <button onClick={onClose} className={BTN_GHOST}>Ver o cardápio</button>
+        <button onClick={onClose} className={BTN_GHOST}>Concluir</button>
       </motion.div>
     </Stage>,
     document.body,

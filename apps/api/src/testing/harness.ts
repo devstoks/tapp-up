@@ -24,13 +24,13 @@ export type Res = { status: number; body: any; cookie?: string; cookies: string[
 export type Co = { id: string; slug: string; cookie: string }
 export type CallOpts = { body?: unknown; raw?: Buffer; contentType?: string; cookie?: string; host?: string; headers?: Record<string, string> }
 
-export async function createHarness(adminUrl: string, deps: Deps = {}) {
+export async function createHarness(adminUrl: string, deps: Deps = {}, cfgOver: Partial<Config> = {}) {
   const testDb = await createTestDatabase(adminUrl)
   const uploadDir = mkdtempSync(join(tmpdir(), 'upvo-uploads-'))
   const cfg: Config = {
     port: 0, isProd: false, databaseUrl: testDb.url, jwtSecret: 'segredo-de-teste-com-mais-de-32-caracteres!!', baseDomain: 'localhost',
     panelSubdomain: 'painel', brand: 'Teste', trustProxy: 0, sessionHours: 8, role: 'main', controlUrl: null, nodeToken: null, uploadDir, secretsKey: randomBytes(32),
-    pinPepper: 'pimenta-de-teste-com-mais-de-32-caracteres!!', pinSessionHours: 12,
+    pinPepper: 'pimenta-de-teste-com-mais-de-32-caracteres!!', pinSessionHours: 12, ...cfgOver,
   }
   const db: Db = createPrisma(testDb.url)
   const made = createApp(db, cfg, deps)
@@ -150,14 +150,15 @@ export async function createHarness(adminUrl: string, deps: Deps = {}) {
       tab: (etag?: string) => go('GET', '/tab', undefined, etag ? { 'if-none-match': etag } : {}),
       bill: (body?: Record<string, unknown>) => go('POST', '/bill', body),
       reopen: () => go('POST', '/reopen'),
+      leave: () => go('POST', '/leave'),
       order: (b: Record<string, unknown>) => go('POST', '/orders', { idempotencyKey: randomUUID(), ...b }),
     }
   }
 
   /** Abre a tela ao vivo (SSE) como o navegador do atendente faria e junta o que o servidor mandar. */
-  const openStream = (c: Co) =>
+  const openStream = (c: Co, opt: { path?: string; cookie?: string } = {}) =>
     new Promise<{ status: number; headers: http.IncomingHttpHeaders; raw: () => string; events: () => { event: string; data: any; id?: string }[]; waitFor: (pred: (e: { event: string; data: any }) => boolean, ms?: number) => Promise<{ event: string; data: any }>; ended: () => boolean; close: () => void }>((resolve, reject) => {
-      const req = http.request({ host: '127.0.0.1', port, method: 'GET', path: '/api/tenant/admin/stream', headers: { host: `${c.slug}.localhost:${port}`, cookie: c.cookie, accept: 'text/event-stream' } }, (res) => {
+      const req = http.request({ host: '127.0.0.1', port, method: 'GET', path: opt.path ?? '/api/tenant/admin/stream', headers: { host: `${c.slug}.localhost:${port}`, cookie: opt.cookie ?? c.cookie, accept: 'text/event-stream' } }, (res) => {
         let buf = ''
         let ended = false
         const parsed: { event: string; data: any; id?: string }[] = []

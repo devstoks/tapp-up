@@ -26,14 +26,14 @@ export const CSV_KINDS = ['comandas', 'pagamentos', 'produtos', 'dias', 'horario
 export type CsvKind = (typeof CSV_KINDS)[number]
 
 const METHODS = ['CASH', 'PIX', 'CARD', 'MP_POINT', 'OTHER', 'REWARD'] as const
-const METHOD_LABEL: Record<string, string> = {
+export const METHOD_LABEL: Record<string, string> = {
   CASH: 'Dinheiro', PIX: 'Pix', CARD: 'Cartão (maquininha da casa)', MP_POINT: 'Maquininha Mercado Pago', OTHER: 'Outro', REWARD: 'Prêmio da fidelidade',
 }
 const WEEKDAY = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado']
 
 /** Valor já pronto para a célula, sem aspas nem proteção (números e dinheiro). */
 type Raw = { raw: string }
-type Cell = string | number | null | Raw
+export type Cell = string | number | null | Raw
 const isRaw = (c: Cell): c is Raw => typeof c === 'object' && c !== null
 
 /** Centavos → "12,50" (vírgula decimal, sem separador de milhar: a planilha lê como número). */
@@ -61,7 +61,7 @@ export function localDateTime(d: Date): string {
 export const brDate = (ymd: string) => `${ymd.slice(8, 10)}/${ymd.slice(5, 7)}/${ymd.slice(0, 4)}`
 const weekdayName = (ymd: string) => WEEKDAY[new Date(`${ymd}T00:00:00Z`).getUTCDay()]!
 
-const csv = (header: string[], rows: Cell[][]) => [line(header), ...rows.map(line)].join('\r\n') + '\r\n'
+export const csv = (header: string[], rows: Cell[][]) => [line(header), ...rows.map(line)].join('\r\n') + '\r\n'
 
 /** Nome do arquivo: relatorio-comandas_2026-03-10_a_2026-03-12.csv (um dia só: relatorio-comandas_2026-03-10.csv). */
 export const csvFileName = (kind: CsvKind, from: string, to: string) => `relatorio-${kind}_${from === to ? from : `${from}_a_${to}`}.csv`

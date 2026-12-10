@@ -27,6 +27,11 @@ const putSchema = z.object({
   staffOpensTables: z.boolean().optional(),
   /** Pedido do cliente passa pelo balcão antes da cozinha. */
   ordersViaCounter: z.boolean().optional(),
+  /** Impressão de comanda (botões Imprimir) e impressão automática de cada pedido novo. */
+  printTickets: z.boolean().optional(),
+  autoPrintOrders: z.boolean().optional(),
+  /** Quem está no balcão recebe também os avisos do salão. */
+  counterGetsAlerts: z.boolean().optional(),
   wifiName: optionalText(32, 'Nome do Wi-Fi').optional(),
   wifiPassword: optionalText(63, 'Senha do Wi-Fi').optional(),
   googleReviewUrl: z
@@ -72,6 +77,9 @@ export function tenantSettingsRoutes({ db, cfg, events }: Ctx) {
       ...(body.serviceFeeBps !== undefined ? { serviceFeeBps: body.serviceFeeBps } : {}),
       ...(body.staffOpensTables !== undefined ? { staffOpensTables: body.staffOpensTables } : {}),
       ...(body.ordersViaCounter !== undefined ? { ordersViaCounter: body.ordersViaCounter } : {}),
+      ...(body.printTickets !== undefined ? { printTickets: body.printTickets, ...(body.printTickets === false ? { autoPrintOrders: false } : {}) } : {}),
+      ...(body.autoPrintOrders !== undefined && body.printTickets !== false ? { autoPrintOrders: body.autoPrintOrders && (body.printTickets ?? now.printTickets) } : {}),
+      ...(body.counterGetsAlerts !== undefined ? { counterGetsAlerts: body.counterGetsAlerts } : {}),
       ...(body.wifiName !== undefined ? { wifiName: body.wifiName } : {}),
       ...(body.wifiPassword !== undefined ? { wifiPassword: body.wifiPassword } : {}),
       ...(body.googleReviewUrl !== undefined ? { googleReviewUrl: body.googleReviewUrl } : {}),

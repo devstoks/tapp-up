@@ -14,7 +14,7 @@ import { api } from '../../../lib/api'
 import { useLoad } from '../../../lib/hooks'
 import { brl } from '../../../lib/format'
 import { ErrorBox, Spinner, cx } from '../../../panel/ui'
-import { billChoiceLabel } from '../../customer/billLabels'
+import { billChoiceLabel, individualBillsLine } from '../../customer/billLabels'
 import type { TenantInfo } from '../../types'
 import { useCompanyAuth } from '../auth'
 import { useLiveLoad } from './live'
@@ -227,6 +227,10 @@ export default function Today({ tenant }: { tenant: TenantInfo }) {
     const choice = billChoiceLabel(t.billMethod, t.billScope)
     const since = t.billRequestedAt ? `há ${waitLabel(minutesSince(t.billRequestedAt, now))}`.replace('há agora', 'agora') : ''
     needs.push({ key: `bill-${t.id}`, to: hasSalon ? `/admin/salao?mesa=${encodeURIComponent(t.tableNumber)}` : '/admin/comandas', icon: ReceiptText, tone: 'warn', title: `Mesa ${pad(t.tableNumber)} pediu a conta`, sub: [choice, since].filter(Boolean).join(' · ') })
+  }
+  // Alguém quer pagar só a parte dele (a mesa segue aberta, por isso não aparece como "pediu a conta").
+  for (const t of activeTabs.filter((x) => (x.individualBills?.length ?? 0) > 0 && x.status !== 'BILL_REQUESTED')) {
+    needs.push({ key: `ibill-${t.id}`, to: hasSalon ? `/admin/salao?mesa=${encodeURIComponent(t.tableNumber)}` : '/admin/comandas', icon: ReceiptText, tone: 'warn', title: `Mesa ${pad(t.tableNumber)}: pagar só a parte`, sub: individualBillsLine(t.individualBills!) })
   }
   if (stock.data) {
     const rank = (s: StockList['items'][number]) => (s.status === 'NEGATIVE' ? 0 : s.status === 'OUT' ? 1 : 2)

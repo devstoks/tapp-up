@@ -18,7 +18,7 @@ import { IconSquare, Initial, POSITION_HELP, POSITION_LABEL } from '../kit'
 import { useFlow } from '../staff/flow'
 import { playDing, unlockSound } from '../staff/sound'
 import { ROLE_NAME, buildSteps, flagsFrom, makeSample, menuFor, readyText, type Page, type Target, type Toast, type TourRole } from './script'
-import { PAGES, SCREEN } from './Sim'
+import { SCREEN, pageInfo } from './Sim'
 
 type Stage = 'intro' | 'tour' | 'ready' | 'cleaning'
 
@@ -155,7 +155,7 @@ export default function Tour({ tenant, role, position, firstTime, niche, onClose
                 <ul>
                   {g.pages.map((p) => {
                     const on = p === page
-                    const P = PAGES[p]
+                    const P = pageInfo(p, flags)
                     return (
                       <li key={p}>
                         <button type="button" onClick={() => (on ? undefined : nudgeNow())} aria-current={on ? 'page' : undefined} className={cx('flex min-h-11 w-full items-center gap-3 rounded-2xl px-2 py-0.5 text-left text-[15px] font-semibold transition', on ? 'bg-card shadow-[var(--adm-shadow)]' : 'hover:bg-white/60')}>
@@ -198,7 +198,7 @@ export default function Tour({ tenant, role, position, firstTime, niche, onClose
               const on = p === page
               return (
                 <button key={p} type="button" onClick={() => (on ? undefined : nudgeNow())} aria-current={on ? 'page' : undefined} className={cx('flex min-h-11 shrink-0 items-center gap-2 rounded-full px-4 text-[15px] font-semibold', on ? 'bg-ink text-white' : 'bg-card text-ink shadow-[var(--adm-shadow)]')}>
-                  {PAGES[p].label.replace('Visão do dia', 'Hoje')}
+                  {pageInfo(p, flags).label.replace('Visão do dia', 'Hoje')}
                   {(badges[p] ?? 0) > 0 && <span className="grid min-w-5 place-items-center rounded-full bg-accent px-1 text-[11px] font-bold leading-5 text-ink" aria-label={`${badges[p]} novo`}>{badges[p]}</span>}
                 </button>
               )

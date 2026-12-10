@@ -63,6 +63,8 @@ services:
       CONTROL_URL: ${CONTROL_URL:-}
       NODE_TOKEN: ${NODE_TOKEN:-}
       APP_VERSION: ${APP_VERSION:-}
+      # Modo demonstração (dados de mentira para mostrar a clientes). Deixe em branco em produção; "1" libera o botão no painel da UPVO. docs/20.
+      ENABLE_DEMO_DATA: ${ENABLE_DEMO_DATA:-}
       UPLOAD_DIR: /data/uploads
     volumes:
       # Fotos do cardápio. Fica numa pasta normal da VPS (não num volume escondido do Docker) para o backup conseguir copiar.

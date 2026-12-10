@@ -1,4 +1,4 @@
-import { Copy, Plus, Printer, RefreshCw, Trash2 } from 'lucide-react'
+import { Copy, Plus, Power, Printer, RefreshCw, Trash2 } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { api, errMsg } from '../../lib/api'
@@ -60,21 +60,23 @@ export default function Tables({ tenant }: { tenant: TenantInfo }) {
   const [adding, setAdding] = useState(false)
   const [rotate, setRotate] = useState<CafeTable | null>(null)
   const [del, setDel] = useState<CafeTable | null>(null)
+  const [off, setOff] = useState<CafeTable | null>(null)
   const [busy, setBusy] = useState(false)
 
   async function run(fn: () => Promise<unknown>, ok: string) {
     setBusy(true)
-    try { await fn(); toast(ok); setRotate(null); setDel(null); await reload() } catch (e) { toast(errMsg(e), 'bad') } finally { setBusy(false) }
+    try { await fn(); toast(ok); setRotate(null); setDel(null); setOff(null); await reload() } catch (e) { toast(errMsg(e), 'bad') } finally { setBusy(false) }
   }
 
   const tables = data?.tables ?? []
+  const inUse = tables.filter((t) => t.active).length
   return (
     <>
       <PageHeader
         title="Mesas"
         subtitle={`Cada mesa tem o seu QR code e a sua tag NFC. Eles abrem o cardápio de ${tenant.name} já sabendo qual é a mesa.`}
         actions={<>
-          {tables.length > 0 && <Link to="/admin/mesas/imprimir" className="inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-card px-4 py-2.5 text-sm font-medium hover:bg-soft"><Printer className="size-4" aria-hidden /> Imprimir todos os QR</Link>}
+          {inUse > 0 && <Link to="/admin/mesas/imprimir" className="inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-card px-4 py-2.5 text-sm font-medium hover:bg-soft"><Printer className="size-4" aria-hidden /> Imprimir todos os QR</Link>}
           <Button variant="primary" onClick={() => setAdding(true)}><Plus className="size-4" aria-hidden /> Adicionar mesas</Button>
         </>}
       />
@@ -84,14 +86,16 @@ export default function Tables({ tenant }: { tenant: TenantInfo }) {
         <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {tables.map((t) => (
             <li key={t.id}>
-              <Card className="flex gap-4">
-                <QrImage value={tableUrl(t.qrCode)} size={96} label={`QR code da mesa ${t.number}`} />
+              <Card className={`flex gap-4 ${t.active ? '' : 'bg-soft opacity-80'}`}>
+                <div className={t.active ? '' : 'grayscale'}><QrImage value={tableUrl(t.qrCode)} size={96} label={`QR code da mesa ${t.number}`} /></div>
                 <div className="flex min-w-0 flex-1 flex-col">
                   <p className="font-display text-xl font-semibold">Mesa {t.number}</p>
+                  {!t.active && <p className="mt-0.5 w-fit rounded-full bg-line px-2.5 py-0.5 text-xs font-semibold text-muted">Fora de uso</p>}
                   <div className="mt-auto flex flex-wrap gap-1.5 pt-3">
-                    <Link to={`/admin/mesas/imprimir?mesa=${t.id}`} aria-label={`Imprimir QR da mesa ${t.number}`} className="grid size-9 place-items-center rounded-lg border border-line text-muted hover:bg-soft"><Printer className="size-4" aria-hidden /></Link>
+                    {t.active && <Link to={`/admin/mesas/imprimir?mesa=${t.id}`} aria-label={`Imprimir QR da mesa ${t.number}`} className="grid size-9 place-items-center rounded-lg border border-line text-muted hover:bg-soft"><Printer className="size-4" aria-hidden /></Link>}
                     <button onClick={() => void navigator.clipboard.writeText(tableUrl(t.nfcCode)).then(() => toast('Endereço da tag NFC copiado.'))} aria-label={`Copiar o endereço da tag NFC da mesa ${t.number}`} title="Copiar o endereço para gravar na tag NFC" className="grid size-9 place-items-center rounded-lg border border-line text-muted hover:bg-soft"><Copy className="size-4" aria-hidden /></button>
                     <button onClick={() => setRotate(t)} aria-label={`Trocar os códigos da mesa ${t.number}`} className="grid size-9 place-items-center rounded-lg border border-line text-muted hover:bg-soft"><RefreshCw className="size-4" aria-hidden /></button>
+                    <button onClick={() => (t.active ? setOff(t) : void run(() => api(`/tenant/admin/tables/${t.id}`, { method: 'PATCH', body: { active: true } }), `Mesa ${t.number} voltou a ser usada.`))} aria-label={t.active ? `Desativar a mesa ${t.number}` : `Reativar a mesa ${t.number}`} title={t.active ? 'Tirar de uso (mantém o histórico)' : 'Voltar a usar esta mesa'} className={`grid size-9 place-items-center rounded-lg border border-line hover:bg-soft ${t.active ? 'text-muted' : 'bg-ok-soft text-ok'}`}><Power className="size-4" aria-hidden /></button>
                     <button onClick={() => setDel(t)} aria-label={`Apagar a mesa ${t.number}`} className="grid size-9 place-items-center rounded-lg border border-line text-muted hover:bg-bad-soft hover:text-bad"><Trash2 className="size-4" aria-hidden /></button>
                   </div>
                 </div>
@@ -100,13 +104,20 @@ export default function Tables({ tenant }: { tenant: TenantInfo }) {
           ))}
         </ul>
       )}
-      {tables.length > 0 && <p className="mt-4 text-xs text-muted">{tables.length} de {data!.max} mesas. Se uma plaquinha foi fotografada ou perdida, use <RefreshCw className="inline size-3" aria-hidden /> para trocar os códigos: a plaquinha antiga para de funcionar.</p>}
+      {tables.length > 0 && <p className="mt-4 text-xs text-muted">{inUse} em uso{tables.length > inUse ? ` e ${tables.length - inUse} fora de uso` : ''} (limite de {data!.max}). Plaquinha com defeito? Desative a mesa com <Power className="inline size-3" aria-hidden />: o histórico de comandas fica guardado e o QR antigo para de abrir. Se uma plaquinha foi fotografada ou perdida, use <RefreshCw className="inline size-3" aria-hidden /> para trocar os códigos: a plaquinha antiga para de funcionar.</p>}
 
       {adding && <AddTables onClose={() => setAdding(false)} onDone={() => { setAdding(false); void reload() }} />}
       {rotate && (
         <Modal title={`Trocar os códigos da mesa ${rotate.number}`} onClose={() => setRotate(null)}>
           <p className="text-sm text-muted">O QR code e a tag NFC atuais <b>deixam de funcionar</b>. Será preciso imprimir o QR novo e gravar a tag de novo.</p>
           <div className="mt-4 flex justify-end gap-2"><Button onClick={() => setRotate(null)}>Voltar</Button><Button variant="primary" loading={busy} onClick={() => void run(() => api(`/tenant/admin/tables/${rotate.id}/rotate`, { method: 'POST', body: { which: 'both' } }), 'Códigos trocados.')}>Trocar os códigos</Button></div>
+        </Modal>
+      )}
+      {off && (
+        <Modal title={`Desativar a mesa ${off.number}`} onClose={() => setOff(null)}>
+          <p className="text-sm text-muted">A mesa sai do Salão e do QR para imprimir, e quem ler a plaquinha vê que ela está fora de uso. <b>As comandas e os pedidos antigos continuam nos relatórios.</b> Você pode reativar quando quiser, com o mesmo QR (ou troque os códigos antes, se for fazer uma plaquinha nova).</p>
+          <p className="mt-2 text-sm text-muted">Só dá para desativar uma mesa sem comanda aberta.</p>
+          <div className="mt-4 flex justify-end gap-2"><Button onClick={() => setOff(null)}>Voltar</Button><Button variant="primary" loading={busy} onClick={() => void run(() => api(`/tenant/admin/tables/${off.id}`, { method: 'PATCH', body: { active: false } }), `Mesa ${off.number} desativada.`)}>Desativar mesa</Button></div>
         </Modal>
       )}
       {del && (

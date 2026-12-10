@@ -52,7 +52,8 @@ export function EntryFlow(p: Props) {
   const canAsk = !p.openingTab && (others.length > 0 || hasMe)
   const [step, setStep] = useState<Step>(canAsk ? 'who' : 'party')
   const [cameFromWho, setCameFromWho] = useState(canAsk)
-  const [party, setParty] = useState(p.openingTab ? 2 : 1)
+  // Começa em 1 (a maioria vai sozinha ou cada um pede pelo próprio celular); quem está em grupo toca em "+".
+  const [party, setParty] = useState(1)
   const [names, setNames] = useState<string[]>(() => {
     const first = p.savedName.trim()
     return Array.from({ length: MAX_NAMED }, (_, i) => (i === 0 ? first : ''))

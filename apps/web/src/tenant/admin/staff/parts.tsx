@@ -1,7 +1,8 @@
-import { Bell, BellOff, Wifi, WifiOff } from 'lucide-react'
+import { Bell, BellOff, SlidersHorizontal, Wifi, WifiOff } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Badge, Button, ErrorBox, Field, Modal, Textarea } from '../../../panel/ui'
+import { Badge, Button, ErrorBox, Field, Modal, Switch, Textarea } from '../../../panel/ui'
 import { useLive } from './live'
+import { SOUND_KINDS } from './sound'
 import type { OrderStatus, PaymentMethod, PaymentStatus, StaffChoice, TabStatus } from './types'
 
 export const ORDER_LABEL: Record<OrderStatus, string> = { RECEIVED: 'Recebido', PREPARING: 'Preparando', READY: 'Pronto', DELIVERED: 'Entregue', CANCELED: 'Cancelado' }
@@ -49,17 +50,61 @@ export function LivePill() {
   )
 }
 
-/** Liga/desliga o som de pedido novo. Só o ícone (44 px), mas com nome para leitor de tela e dica ao passar o dedo/mouse. */
+/**
+ * Som deste aparelho: o sino liga/desliga tudo; ao lado, um botão abre a lista de avisos para escolher quais tocam (pedido novo,
+ * chamado de garçom, cliente na mesa, pedido de conta, pedido pronto). A escolha vale só para ESTE aparelho.
+ * Só ícones (44 px+), mas com nome para leitor de tela e dica ao passar o dedo/mouse.
+ */
 export function SoundButton() {
-  const { soundOn, toggleSound } = useLive()
-  const label = soundOn ? 'Som de pedido novo ligado. Tocar para desligar' : 'Som de pedido novo desligado. Tocar para ligar'
+  const { soundOn, toggleSound, kindsOff, toggleKind } = useLive()
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  const label = soundOn ? 'Som dos avisos ligado. Tocar para desligar' : 'Som dos avisos desligado. Tocar para ligar'
+
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false) }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('pointerdown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('keydown', onKey) }
+  }, [open])
+
   return (
-    <button
-      type="button" onClick={() => void toggleSound()} aria-pressed={soundOn} aria-label={label} title={label}
-      className={`grid size-12 place-items-center rounded-2xl bg-card shadow-[var(--adm-shadow)] transition hover:bg-white/70 ${soundOn ? 'text-ink' : 'text-muted'}`}
-    >
-      {soundOn ? <Bell className="size-5" aria-hidden /> : <BellOff className="size-5" aria-hidden />}
-    </button>
+    <div ref={box} className="relative flex items-center gap-2">
+      <button
+        type="button" onClick={() => void toggleSound()} aria-pressed={soundOn} aria-label={label} title={label}
+        className={`grid size-12 place-items-center rounded-2xl bg-card shadow-[var(--adm-shadow)] transition hover:bg-white/70 ${soundOn ? 'text-ink' : 'text-muted'}`}
+      >
+        {soundOn ? <Bell className="size-5" aria-hidden /> : <BellOff className="size-5" aria-hidden />}
+      </button>
+      <button
+        type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-haspopup="dialog" aria-label="Escolher quais avisos tocam neste aparelho" title="Escolher quais avisos tocam neste aparelho"
+        className="grid size-12 place-items-center rounded-2xl bg-card text-muted shadow-[var(--adm-shadow)] transition hover:bg-white/70 hover:text-ink"
+      >
+        <SlidersHorizontal className="size-5" aria-hidden />
+      </button>
+      {open && (
+        <div role="dialog" aria-label="Avisos com som" className="absolute right-0 top-14 z-30 w-[min(20rem,calc(100vw-2rem))] rounded-2xl border border-edge bg-card p-4 shadow-[var(--adm-shadow)]">
+          <p className="font-semibold">Avisos com som</p>
+          <p className="mt-0.5 text-sm text-muted">Vale só para este aparelho. {soundOn ? '' : 'O sino está desligado: ligue-o para ouvir.'}</p>
+          <ul className="mt-3 space-y-1">
+            {SOUND_KINDS.map((k) => {
+              const on = !kindsOff.includes(k.kind)
+              return (
+                <li key={k.kind} className="flex items-center justify-between gap-3 rounded-xl px-1 py-2">
+                  <div className="min-w-0">
+                    <p className="text-[15px] font-semibold leading-tight">{k.label}</p>
+                    <p className="text-sm text-muted">{k.hint}</p>
+                  </div>
+                  <Switch checked={on} onChange={() => toggleKind(k.kind)} label={`${k.label}: ${on ? 'toca' : 'silenciado'}`} />
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      )}
+    </div>
   )
 }
 

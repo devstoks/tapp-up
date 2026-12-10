@@ -76,6 +76,7 @@ export function tenantPublicRoutes({ db, cfg }: Ctx) {
       misses.fail(ip)
       throw new HttpError(404, 'Mesa não encontrada. Peça ajuda a um atendente.', 'TABLE_NOT_FOUND')
     }
+    if (t.deactivatedAt) throw new HttpError(410, 'Esta mesa não está em uso. Chame um atendente.', 'TABLE_INACTIVE')
     res.setHeader('Cache-Control', 'no-store')
     res.json({ table: { number: t.number } })
   })

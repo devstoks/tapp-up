@@ -12,7 +12,7 @@ export default function PrintTables({ tenant }: { tenant: TenantInfo }) {
   const [params] = useSearchParams()
   const only = params.get('mesa')
   const { data, error, loading, reload } = useLoad(() => api<{ tables: CafeTable[] }>('/tenant/admin/tables'), [])
-  const tables = (data?.tables ?? []).filter((t) => !only || t.id === only)
+  const tables = (data?.tables ?? []).filter((t) => t.active && (!only || t.id === only))
 
   return (
     <div>

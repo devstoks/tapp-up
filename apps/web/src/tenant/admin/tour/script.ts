@@ -89,7 +89,7 @@ export function menuFor(role: TourRole, f: Flags): { title?: string; pages: Page
   const counter: Page[] = f.viaCounter ? ['balcao'] : []
   if (role === 'owner') return [{ title: 'No dia a dia', pages: ['hoje', ...counter, ...salon, 'cozinha', 'comandas', 'caixa'] }, { title: 'Minha casa', pages: ['cardapio', ...(f.stock ? (['estoque'] as Page[]) : [])] }]
   if (role === 'counter') return [{ pages: [...counter, ...salon, 'cozinha', 'comandas', 'caixa'] }]
-  if (role === 'waiter') return [{ title: 'No salão', pages: [...salon, 'comandas', 'levar'] }]
+  if (role === 'waiter') return [{ title: 'No salão', pages: [...(f.salon ? salon : (['comandas'] as Page[])), 'levar'] }]
   return []
 }
 

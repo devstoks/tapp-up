@@ -1,7 +1,7 @@
-import { CreditCard, Gift } from 'lucide-react'
+import { CreditCard, Gift, Receipt } from 'lucide-react'
 import { brl, timeAgo } from '../../../lib/format'
 import { Button, cx } from '../../../panel/ui'
-import { billChoiceLabel } from '../../customer/billLabels'
+import { billChoiceLabel, individualBillsLine } from '../../customer/billLabels'
 import { StateChip, uiState } from '../kit'
 import { stampWord } from './LoyaltyDialogs'
 import { TAB_LABEL } from './parts'
@@ -57,13 +57,18 @@ export default function TabSide({ tab, pointReady, pendingPoint, busy, onAdd, on
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="shrink-0 px-5 pb-4 pt-5">
         <div className="flex items-baseline justify-between gap-2">
-          <h2 className="text-[28px] font-bold leading-none">Mesa {tab.tableNumber}</h2>
+          <h2 className="shrink-0 whitespace-nowrap text-[28px] font-bold leading-none">Mesa {tab.tableNumber}</h2>
           <p className="text-sm text-muted">{tab.partySize ? `${tab.partySize} ${tab.partySize === 1 ? 'pessoa' : 'pessoas'} · ` : ''}{timeAgo(tab.openedAt)}</p>
         </div>
         <StateChip state={state} className="mt-3">{TAB_LABEL[tab.status]}{choice ? ` · ${choice}` : ''}</StateChip>
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto border-t border-line px-4 py-4">
+        {(tab.individualBills?.length ?? 0) > 0 && (
+          <p className="mb-3 rounded-2xl bg-warn-soft px-3.5 py-2.5 text-[14px] font-medium leading-snug text-warn">
+            <Receipt className="mr-1.5 inline size-4" aria-hidden />Quer pagar só a parte: {individualBillsLine(tab.individualBills!)}.
+          </p>
+        )}
         {tab.members.length === 0 ? (
           <p className="rounded-2xl bg-soft px-4 py-8 text-center text-[15px] text-muted">Ninguém pediu ainda.{!paying && ' Toque em “Adicionar item” para lançar o primeiro.'}</p>
         ) : (

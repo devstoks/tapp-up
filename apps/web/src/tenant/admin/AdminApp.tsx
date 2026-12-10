@@ -1,4 +1,4 @@
-import { Banknote, Boxes, ChartColumn, ChefHat, ConciergeBell, HeartHandshake, LayoutDashboard, LayoutGrid, QrCode, ReceiptText, Settings, Star, Store, UsersRound, UtensilsCrossed } from 'lucide-react'
+import { Banknote, Boxes, ChartColumn, ChefHat, ConciergeBell, HeartHandshake, History as HistoryIcon, LayoutDashboard, LayoutGrid, QrCode, ReceiptText, Settings, Star, Store, UsersRound, UtensilsCrossed } from 'lucide-react'
 import { useEffect, useLayoutEffect } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import ChangePassword from '../../panel/ChangePassword'
@@ -20,6 +20,8 @@ import Cash from './staff/Cash'
 import Counter from './staff/Counter'
 import Deliveries from './staff/Deliveries'
 import Kitchen from './staff/Kitchen'
+import { DemoBanner } from './DemoBanner'
+import { PrintProvider } from './staff/print'
 import { FlowProvider, useFlow } from './staff/flow'
 import { LiveProvider, useLiveLoad } from './staff/live'
 import Loyalty from './staff/Loyalty'
@@ -77,7 +79,10 @@ function ShellInner({ tenant }: { tenant: TenantInfo }) {
 
   const today: NavItem = { to: '/admin/hoje', label: 'Visão do dia', short: 'Hoje', icon: LayoutDashboard, tone: 'day' }
   const kitchen: NavItem = { to: '/admin/cozinha', label: 'Cozinha', icon: ChefHat, tone: 'day', badge: badges.kitchen, badgeTone: 'accent' }
-  const tabs: NavItem = { to: '/admin/comandas', label: 'Comandas', icon: ReceiptText, tone: 'day', badge: hasSalon ? 0 : badges.calls, badgeTone: 'warn' }
+  // Com o Salão, as mesas abertas ficam lá e "Comandas" vira o Histórico das que já fecharam.
+  const tabs: NavItem = hasSalon
+    ? { to: '/admin/comandas', label: 'Histórico', icon: HistoryIcon, tone: 'day' }
+    : { to: '/admin/comandas', label: 'Comandas', icon: ReceiptText, tone: 'day', badge: badges.calls, badgeTone: 'warn' }
   const salon: NavItem = { to: '/admin/salao', label: 'Salão', icon: LayoutGrid, tone: 'day', badge: badges.calls, badgeTone: 'warn' }
   const counter: NavItem = { to: '/admin/balcao', label: 'Balcão', icon: Store, tone: 'day', badge: badges.counter, badgeTone: 'accent' }
   const deliver: NavItem = { to: '/admin/levar', label: 'Para levar', icon: ConciergeBell, tone: 'day', badge: badges.deliver, badgeNote: 'prontos', badgeTone: 'accent' }
@@ -94,14 +99,14 @@ function ShellInner({ tenant }: { tenant: TenantInfo }) {
   // Mesma lista para o menu lateral (tablet e computador), a barra de baixo e a página "Mais" (celular: quatro atalhos + "Mais").
   // A "Conta" (trocar a senha) saiu da lista: fica no rodapé do menu, junto de quem está usando.
   const groups: NavGroup[] = isWaiter
-    ? [{ title: 'No salão', items: [...(hasSalon ? [salon] : []), tabs, deliver] }]
+    ? [{ title: 'No salão', items: [...(hasSalon ? [salon] : [tabs]), deliver] }]
     : [
       { title: 'No dia a dia', items: [...(isOwner ? [today] : []), ...(viaCounter ? [counter] : []), ...(hasSalon ? [salon] : []), kitchen, tabs, cash] },
       { title: 'Minha casa', items: [menu, tables, ...(hasStock ? [stock] : []), ...(hasLoyalty ? [loyalty] : [])] },
       ...(isOwner ? [{ title: 'Gestão', items: [reports, ...(hasReviews ? [reviews] : []), team, settings] }] : []),
     ]
   const mobilePrimary = isWaiter
-    ? [...(hasSalon ? [salon] : []), tabs, deliver]
+    ? [...(hasSalon ? [salon] : [tabs]), deliver]
     : [...(isOwner ? [today] : []), ...(viaCounter ? [counter] : []), kitchen, tabs, ...(hasSalon ? [salon] : []), menu, ...(hasSalon ? [] : [tables])].slice(0, 4)
   const more = groups.flatMap((g) => g.items).filter((i) => !mobilePrimary.includes(i))
 
@@ -109,6 +114,7 @@ function ShellInner({ tenant }: { tenant: TenantInfo }) {
   if (isKitchen) {
     return (
       <div className="panel-legible min-h-dvh">
+        <DemoBanner tenant={tenant} />
         <main className="mx-auto max-w-[1600px] px-4 pb-10 pt-4 md:px-8 md:pt-6">
           <Routes>
             <Route path="cozinha" element={<Kitchen kiosk={tenant} />} />
@@ -125,6 +131,7 @@ function ShellInner({ tenant }: { tenant: TenantInfo }) {
       <Sidebar tenant={tenant} groups={groups} />
 
       <div className="min-w-0 flex-1">
+        <DemoBanner tenant={tenant} />
         <main className="mx-auto max-w-7xl px-4 pb-28 pt-5 md:px-8 md:pb-10 md:pt-8 print:max-w-none print:p-0">
           {isWaiter && <div className="mb-4 flex items-center justify-end gap-3"><SoundButton /></div>}
           <Routes>
@@ -132,7 +139,7 @@ function ShellInner({ tenant }: { tenant: TenantInfo }) {
             <Route path="cozinha" element={isWaiter ? go : <Kitchen />} />
             <Route path="balcao" element={isWaiter ? go : <Counter />} />
             <Route path="levar" element={isWaiter ? <Deliveries /> : go} />
-            <Route path="comandas" element={<Tabs tenant={tenant} />} />
+            <Route path="comandas" element={isWaiter && hasSalon ? go : <Tabs tenant={tenant} />} />
             <Route path="salao" element={hasSalon ? <Salon /> : <Navigate to="/admin/comandas" replace />} />
             <Route path="cardapio" element={isWaiter ? go : <MenuAdmin tenant={tenant} />} />
             <Route path="mesas" element={isWaiter ? go : <Tables tenant={tenant} />} />
@@ -158,7 +165,7 @@ function ShellInner({ tenant }: { tenant: TenantInfo }) {
 
 function Shell({ tenant }: { tenant: TenantInfo }) {
   // Um único ao-vivo para o painel inteiro (ver staff/live.tsx).
-  return <LiveProvider><FlowProvider><FirstRunProvider tenant={tenant}><ShellInner tenant={tenant} /></FirstRunProvider></FlowProvider></LiveProvider>
+  return <LiveProvider><FlowProvider><PrintProvider company={tenant.name}><FirstRunProvider tenant={tenant}><ShellInner tenant={tenant} /></FirstRunProvider></PrintProvider></FlowProvider></LiveProvider>
 }
 
 function Gate({ tenant }: { tenant: TenantInfo }) {

@@ -34,7 +34,7 @@ export type Product = {
   id: string; name: string; description: string | null; categoryId: string; categoryName: string; priceCents: number; active: boolean
   prepMinMinutes: number | null; prepMaxMinutes: number | null; servesMin: number | null; servesMax: number | null; images: Image[]
 }
-export type CafeTable = { id: string; number: string; qrCode: string; nfcCode: string }
+export type CafeTable = { id: string; number: string; qrCode: string; nfcCode: string; active: boolean; deactivatedAt: string | null }
 export type Storage = { usedBytes: number; files: number; quotaBytes: number; maxPhotoBytes: number; maxPhotosPerProduct: number }
 
 export type CompanyRole = 'OWNER' | 'STAFF'

@@ -6,11 +6,12 @@ import { useLoad } from '../../../lib/hooks'
 import { Badge, Button, ErrorBox, Modal, ModalClose, Spinner, cx, useToast } from '../../../panel/ui'
 import { uuid } from '../../customer/cart'
 import AddOrder from './AddOrder'
-import { billChoiceLabel } from '../../customer/billLabels'
+import { billChoiceLabel, individualBillsLine } from '../../customer/billLabels'
 import { useLiveLoad } from './live'
 import { LinkCustomerModal, stampWord } from './LoyaltyDialogs'
 import { METHOD_LABEL, PAYMENT_LABEL, PAYMENT_TONE, ReasonModal, StatusBadge, TAB_LABEL, TAB_TONE, choicesLine } from './parts'
 import { PayManual, PayPoint } from './PayForms'
+import { PrintButton, usePrinter } from './print'
 import { MemberCard } from './TabMembers'
 import TabSide from './TabSide'
 import type { MemberCardInfo, MpAccount, TabDetailData, TabPayment } from './types'
@@ -36,6 +37,7 @@ function Row({ label, value, strong, tone }: { label: string; value: string; str
  */
 export default function TabDetail({ id, onClose, onChanged, mode = 'modal' }: { id: string; onClose: () => void; onChanged: () => void; /** 'modal': a janela completa. 'panel': o resumo no painel do Salão; "Ver detalhes" abre a janela completa por cima. */ mode?: 'modal' | 'panel' }) {
   const toast = useToast()
+  const printer = usePrinter()
   const [top, setTop] = useState<Top | null>(null)
   const [full, setFull] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
@@ -170,6 +172,7 @@ export default function TabDetail({ id, onClose, onChanged, mode = 'modal' }: { 
             <ModalClose className="-mr-2 -mt-1" />
           </div>
           {tab.status === 'BILL_REQUESTED' && tab.billRequestedAt && <p className="mt-3 rounded-xl bg-warn-soft px-3.5 py-2.5 text-[15px] text-warn"><Receipt className="mr-1 inline size-4" aria-hidden /> A mesa pediu a conta {timeAgo(tab.billRequestedAt)}.{billChoiceLabel(tab.billMethod, tab.billScope) && <> Quer pagar: <strong>{billChoiceLabel(tab.billMethod, tab.billScope)}</strong>.</>}</p>}
+          {(tab.individualBills?.length ?? 0) > 0 && <p className="mt-3 rounded-xl bg-warn-soft px-3.5 py-2.5 text-[15px] text-warn"><Receipt className="mr-1 inline size-4" aria-hidden /> Quer pagar só a parte: <strong>{individualBillsLine(tab.individualBills!)}</strong>. A mesa segue aberta; ao cobrar, registre um pagamento para cada pessoa.</p>}
           {tab.status === 'CANCELED' && <p className="mt-3 rounded-xl bg-bad-soft px-3.5 py-2.5 text-[15px] text-bad">Comanda cancelada{tab.cancelReason ? `: ${tab.cancelReason}` : '.'}</p>}
           {tab.status === 'PAID' && tab.paidAt && <p className="mt-3 rounded-xl bg-ok-soft px-3.5 py-2.5 text-[15px] text-ok">Comanda paga em {dateTime(tab.paidAt)}.</p>}
           {paying && <p className="mt-3 rounded-xl bg-brand-soft px-3.5 py-2.5 text-[15px] text-brand-dark">Em cobrança: a mesa vê “Aguardando pagamento” e não pede mais nada. Para pedir mais, use “Voltar a aceitar pedidos”.</p>}
@@ -184,6 +187,7 @@ export default function TabDetail({ id, onClose, onChanged, mode = 'modal' }: { 
                   <h3 className="font-display text-xl font-semibold">Membros da mesa{members.length > 0 && <span className="ml-2 text-base font-normal text-muted">{members.length}</span>}</h3>
                   <p className="text-sm text-muted">Quem pediu o quê e quanto cada um deve. A taxa de serviço é dividida na proporção do que cada um pediu.</p>
                 </div>
+                {members.length > 0 && <PrintButton label={`Imprimir a comanda da mesa ${tab.tableNumber}`} onClick={() => printer.tab(tab)} className="bg-soft" />}
               </div>
 
               {tab.looseCard && loyalty && (
@@ -207,6 +211,7 @@ export default function TabDetail({ id, onClose, onChanged, mode = 'modal' }: { 
                       onLink={() => setTop({ kind: 'linkCustomer', member: { key: m.key, name: m.name } })}
                       onUnlink={() => unlinkCard(m.key)}
                       onRedeem={askRedeem}
+                      onPrint={() => printer.member(tab, m)}
                     />
                   ))}
                 </div>

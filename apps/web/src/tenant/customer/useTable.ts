@@ -2,15 +2,22 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, api, errMsg } from '../../lib/api'
 import type { TableState } from './types'
 
+/** Com o aviso ao vivo conectado a consulta vira só uma rede de segurança (a cada 15 s); sem ele, a cada 4 s como sempre foi. */
 const POLL_MS = 4000
+const POLL_LIVE_MS = 15000
 
 /**
  * O estado da mesa vista deste celular. Ao abrir a página "entra" na mesa (POST /enter: o servidor reconhece o aparelho por um cookie e
  * responde em que pé está a mesa) e depois pergunta de tempos em tempos (GET /tab). A resposta usa ETag: o navegador revalida sozinho e,
  * se nada mudou, o servidor responde 304 (quase sem tráfego). Sem `code` (cardápio aberto fora da mesa) não há estado: é só vitrine.
  */
-export function useTable(code: string | undefined, name = '', diners: string[] = []) {
+export function useTable(code: string | undefined, name = '', diners: string[] = [], opts: { fresh?: boolean; viewOnly?: boolean } = {}) {
   const [state, setState] = useState<TableState | null>(null)
+  // Página aberta do zero (acabou de ler o QR/NFC): o "entrar" não leva os nomes de uma visita antiga e avisa o servidor para esquecer a comanda já paga.
+  const freshRef = useRef(!!opts.fresh)
+  // Visita encerrada: a tela "Até a próxima!" está aberta e este celular NÃO deve entrar sozinho na comanda de quem sentar depois.
+  const holdRef = useRef(!!opts.viewOnly)
+  const [live, setLive] = useState(false)
   const [error, setError] = useState<{ message: string; code?: string } | null>(null)
   const [loading, setLoading] = useState(!!code)
   const base = code ? `/tenant/table/${encodeURIComponent(code)}` : null
@@ -31,9 +38,11 @@ export function useTable(code: string | undefined, name = '', diners: string[] =
     if (!base) return
     const mine = ++seq.current
     try {
-      const nm = nameRef.current.trim()
+      const fresh = freshRef.current
+      const nm = fresh ? '' : nameRef.current.trim()
       const list = dinersRef.current
-      const s = await api<TableState>(`${base}/enter`, { method: 'POST', ...(nm ? { body: { name: nm, ...(list.length > 0 ? { diners: list } : {}) } } : {}) })
+      const body = { ...(nm ? { name: nm, ...(list.length > 0 ? { diners: list } : {}) } : {}), ...(fresh ? { fresh: true } : {}) }
+      const s = await api<TableState>(`${base}/enter`, { method: 'POST', ...(Object.keys(body).length > 0 ? { body } : {}) })
       if (mine === seq.current) apply(s)
       return s
     } catch (e) {
@@ -50,7 +59,7 @@ export function useTable(code: string | undefined, name = '', diners: string[] =
       const s = await api<TableState>(`${base}/tab`)
       if (mine !== seq.current) return s
       // Perdeu o crachá do aparelho (cookie apagado) ou a comanda mudou: entra de novo, o servidor refaz o vínculo.
-      if (s.phase === 'JOIN_REQUIRED') return await enter()
+      if (s.phase === 'JOIN_REQUIRED' && !holdRef.current) return await enter()
       apply(s)
       return s
     } catch (e) {
@@ -59,15 +68,66 @@ export function useTable(code: string | undefined, name = '', diners: string[] =
     }
   }, [base, apply, enter])
 
-  useEffect(() => { void enter() }, [enter])
+  // Página recarregada na tela "Até a próxima!": só olha a mesa (GET), sem entrar na comanda de quem sentou depois.
+  // (Uma vez só por mesa: o modo de desenvolvimento do React roda este efeito duas vezes, e dois "entrar" ao mesmo tempo, sem o crachá ainda gravado, criariam dois aparelhos.)
+  const bootedFor = useRef<string | null>(null)
+  useEffect(() => {
+    if (!base || bootedFor.current === base) return
+    bootedFor.current = base
+    void (holdRef.current ? refresh() : enter())
+  }, [enter]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!base) return
     const tick = () => { if (document.visibilityState === 'visible') void refresh() }
-    const id = setInterval(tick, POLL_MS)
+    const id = setInterval(tick, live ? POLL_LIVE_MS : POLL_MS)
     document.addEventListener('visibilitychange', tick)
     return () => { clearInterval(id); document.removeEventListener('visibilitychange', tick) }
-  }, [base, refresh])
+  }, [base, refresh, live])
+
+  // Aviso ao vivo: quando outro celular da mesa (ou o atendente) mexe em algo, este celular se atualiza na hora em vez de esperar a consulta.
+  // O aviso não leva dado; ele só manda buscar o estado de novo. Sem EventSource (navegador muito antigo) ou com a conexão caída, a consulta periódica cobre.
+  const refreshRef = useRef(refresh)
+  refreshRef.current = refresh
+  useEffect(() => {
+    if (!base || typeof EventSource === 'undefined') return
+    let es: EventSource | null = null
+    let debounce: ReturnType<typeof setTimeout> | undefined
+    let retry: ReturnType<typeof setTimeout> | undefined
+    let stopped = false
+    const poke = () => { clearTimeout(debounce); debounce = setTimeout(() => { if (document.visibilityState === 'visible') void refreshRef.current() }, 120) }
+    const connect = () => {
+      if (stopped || document.visibilityState !== 'visible') return
+      es = new EventSource(`/api${base}/stream`)
+      es.addEventListener('hello', () => { setLive(true); poke() }) // (re)conectou: pode ter perdido algum aviso, então busca de novo
+      es.addEventListener('sync', poke)
+      es.onerror = () => {
+        setLive(false)
+        // O navegador tenta de novo sozinho, mas se o servidor recusou (mesa desativada, limite) ele para: tentamos mais tarde, devagar.
+        if (es?.readyState === EventSource.CLOSED) { es = null; clearTimeout(retry); retry = setTimeout(connect, 20000) }
+      }
+    }
+    // Celular com a tela apagada/aba escondida não precisa da conexão aberta (economiza bateria e o limite de telas da mesa).
+    const onVis = () => {
+      if (document.visibilityState === 'visible') { if (!es) connect(); poke() }
+      else { es?.close(); es = null; setLive(false) }
+    }
+    connect()
+    document.addEventListener('visibilitychange', onVis)
+    return () => { stopped = true; clearTimeout(debounce); clearTimeout(retry); es?.close(); document.removeEventListener('visibilitychange', onVis); setLive(false) }
+  }, [base])
+
+  /** A visita deste celular acabou (fechou o "obrigado"): a comanda paga não volta mais e a mesa fica livre. Falha de rede não impede a tela de seguir. */
+  const leave = useCallback(async () => {
+    if (!base) return
+    try { apply(await api<TableState>(`${base}/leave`, { method: 'POST' })) } catch { /* a consulta seguinte acerta */ }
+  }, [base, apply])
+
+  /** Liga/desliga a "visita encerrada": enquanto ligada, a consulta periódica só mostra o estado e nunca entra na comanda de outra pessoa. */
+  const hold = useCallback((on: boolean) => { holdRef.current = on }, [])
+
+  /** Passou a primeira conferência da visita (os nomes guardados já foram comparados com o que o servidor sabe): daqui em diante "entrar" volta a levar os nomes. */
+  const settle = useCallback(() => { freshRef.current = false }, [])
 
   /** Ação que devolve o estado novo (pedir a conta, voltar a pedir). */
   const act = useCallback(async (path: string, body?: Record<string, unknown>) => {
@@ -110,6 +170,6 @@ export function useTable(code: string | undefined, name = '', diners: string[] =
     await refresh()
   }, [base, refresh])
 
-  return { state, error, loading, enter, refresh, act, rename, base, loyaltyJoin, loyaltyUse, loyaltyForget }
+  return { state, error, loading, enter, refresh, act, rename, leave, hold, settle, live, base, loyaltyJoin, loyaltyUse, loyaltyForget }
 }
 export type TableApi = ReturnType<typeof useTable>

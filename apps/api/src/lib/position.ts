@@ -39,13 +39,13 @@ const COMMON: Rule[] = [
 
 const KITCHEN_RULES: Rule[] = [
   ...COMMON,
-  { methods: GET, re: /^\/orders$/ },
+  { methods: GET, re: /^\/orders(\/[^/]+)?$/ },
   { methods: ['POST'], re: /^\/orders\/[^/]+\/status$/ },
 ]
 
 const WAITER_RULES: Rule[] = [
   ...COMMON,
-  { methods: GET, re: /^\/orders$/ },
+  { methods: GET, re: /^\/orders(\/[^/]+)?$/ },
   { methods: ['POST'], re: /^\/orders\/[^/]+\/status$/ }, // a rota só aceita "Entregue" para o garçom (ver tenantStaff.ts)
   { methods: ALL, re: /^\/tabs(\/.*)?$/ }, // comandas, pedido anotado, cobrança, pontos de fidelidade da comanda
   { methods: ALL, re: /^\/calls(\/.*)?$/ },

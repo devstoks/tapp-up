@@ -25,6 +25,10 @@ export async function buildCompanyExport(tx: Tx, companyId: string, opts: Export
   const c = await tx.company.findUnique({ where: { id: companyId }, include: { features: { orderBy: { featureKey: 'asc' } }, server: { select: { slug: true, isPrimary: true } } } })
   if (!c) throw new HttpError(404, 'Empresa não encontrada.', 'NOT_FOUND')
 
+  // Modo demonstração ligado: os dados do restaurante são fictícios, e levá-los para outro lugar misturaria mentira com cadastro real.
+  const demo = await tx.companyFeature.findUnique({ where: { companyId_featureKey: { companyId, featureKey: 'demo_data' } }, select: { enabled: true } })
+  if (demo?.enabled) throw new HttpError(409, 'Esta empresa está em modo demonstração (dados fictícios). Desligue o modo demonstração antes de exportar.', 'DEMO_ON')
+
   const charges = opts.includeBilling ? await tx.charge.findMany({ where: { companyId }, orderBy: [{ dueDate: 'asc' }, { createdAt: 'asc' }] }) : null
   const audit = opts.includeAudit ? await tx.auditLog.findMany({ where: { companyId }, orderBy: { id: 'asc' } }) : null
 
@@ -104,8 +108,8 @@ async function buildTenantData(tx: Tx, companyId: string) {
       prepMinMinutes: p.prepMinMinutes, prepMaxMinutes: p.prepMaxMinutes, servesMin: p.servesMin, servesMax: p.servesMax, createdAt: iso(p.createdAt),
     })),
     files: files.map((f) => ({ id: f.id, kind: f.kind, fileName: f.fileName, mime: f.mime, bytes: f.bytes, productId: f.productId, choiceId: f.choiceId, position: f.position, createdAt: iso(f.createdAt) })),
-    tables: tables.map((t) => ({ id: t.id, number: t.number, qrCode: t.qrCode, nfcCode: t.nfcCode, createdAt: iso(t.createdAt) })),
-    settings: settings ? { serviceFeeBps: settings.serviceFeeBps, staffOpensTables: settings.staffOpensTables, ordersViaCounter: settings.ordersViaCounter, wifiName: settings.wifiName, wifiPassword: settings.wifiPassword, googleReviewUrl: settings.googleReviewUrl, brandPreset: settings.brandPreset, setupCompletedAt: iso(settings.setupCompletedAt) } : null,
+    tables: tables.map((t) => ({ id: t.id, number: t.number, qrCode: t.qrCode, nfcCode: t.nfcCode, createdAt: iso(t.createdAt), deactivatedAt: iso(t.deactivatedAt) })),
+    settings: settings ? { serviceFeeBps: settings.serviceFeeBps, staffOpensTables: settings.staffOpensTables, ordersViaCounter: settings.ordersViaCounter, printTickets: settings.printTickets, autoPrintOrders: settings.autoPrintOrders, counterGetsAlerts: settings.counterGetsAlerts, wifiName: settings.wifiName, wifiPassword: settings.wifiPassword, googleReviewUrl: settings.googleReviewUrl, brandPreset: settings.brandPreset, setupCompletedAt: iso(settings.setupCompletedAt) } : null,
     optionGroups: groups.map((g) => ({
       id: g.id, productId: g.productId, name: g.name, minSelect: g.minSelect, maxSelect: g.maxSelect, position: g.position,
       choices: g.choices.map((c) => ({ id: c.id, name: c.name, priceDeltaCents: c.priceDeltaCents, active: c.active, position: c.position })),
