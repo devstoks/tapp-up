@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ArrowRight, ChevronLeft, UserRound } from 'lucide-react'
+import { ArrowRight, ChevronLeft, Plus, UserRound } from 'lucide-react'
 import type { Diners } from './identity'
 import { cn } from './ui/cn'
 import { NIGHT } from './ui/night'
@@ -89,13 +89,13 @@ export function EntryFlow(p: Props) {
         <AnimatePresence mode="wait" initial={false}>
           {step === 'who' ? (
             <motion.div key="who" {...fade} className="flex-1 flex flex-col">
-              <div className="mt-10">
+              <div className="mt-8">
                 <h1 className="text-[28px] leading-[1.1] font-bold tracking-tight">Você é uma destas pessoas da mesa?</h1>
                 <p className={cn('mt-2 text-[14px] leading-relaxed', NIGHT.muted)}>
                   {hasMe ? 'Este celular já está na mesa. Continue de onde parou ou escolha outra pessoa.' : 'Toque no seu nome. Se você acabou de chegar, escolha "Sou uma pessoa nova".'}
                 </p>
               </div>
-              <div className="mt-8 flex flex-col gap-2.5">
+              <div className="mt-6 flex flex-col gap-2.5">
                 {hasMe && (
                   <button type="button" onClick={() => pick(p.meDiners!)} className={cn(NIGHT.cta, 'w-full cta-nudge')}>
                     Continuar como {(p.meDiners ?? []).join(' e ')} <ArrowRight className="w-4 h-4" strokeWidth={2.2} />
@@ -112,14 +112,15 @@ export function EntryFlow(p: Props) {
                     <span className="flex-1 min-w-0 truncate text-[16px] font-semibold">{n}</span>
                   </button>
                 ))}
-              </div>
-              <div className="mt-auto pt-8">
+                {/* logo depois dos nomes que já estão na mesa, na mesma lista */}
                 <button
                   type="button"
                   onClick={() => setStep('name')}
-                  className="w-full h-14 rounded-2xl border border-dashed border-[#3A352F] text-[15px] font-semibold text-[#F5F1EC] flex items-center justify-center gap-2 active:scale-[0.98] transition"
+                  className="w-full h-14 px-4 rounded-2xl border border-dashed border-[#3A352F] flex items-center gap-3 text-left text-[#F5F1EC] active:scale-[0.98] transition"
                 >
-                  <UserRound className="w-4 h-4 text-[color:var(--menu-accent)]" strokeWidth={2} /> Sou uma pessoa nova
+                  <span className="w-8 h-8 rounded-full bg-[color:var(--menu-accent)]/15 grid place-items-center text-[color:var(--menu-accent)]" aria-hidden><UserRound className="w-4 h-4" strokeWidth={2} /></span>
+                  <span className="flex-1 min-w-0 truncate text-[16px] font-semibold">Sou uma pessoa nova</span>
+                  <Plus className="w-4 h-4 text-[color:var(--menu-accent)]" strokeWidth={2.2} aria-hidden />
                 </button>
               </div>
             </motion.div>

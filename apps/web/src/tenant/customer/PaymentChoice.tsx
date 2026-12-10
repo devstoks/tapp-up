@@ -31,10 +31,10 @@ type Props = {
  * (e o de dentro quase reto), então juntas desenham as quatro folhas. O 5º caminho, "decidir com o atendente", fica embaixo.
  */
 const METHODS: { id: BillMethod; title: string; icon: ReactNode; leaf: string }[] = [
-  { id: 'PIX', title: 'Pix', icon: <QrCode className="w-8 h-8" strokeWidth={1.6} />, leaf: 'rounded-tl-[64px] rounded-tr-[20px] rounded-bl-[20px] rounded-br-[10px]' },
-  { id: 'DEBIT', title: 'Débito', icon: <CreditCard className="w-8 h-8" strokeWidth={1.6} />, leaf: 'rounded-tr-[64px] rounded-tl-[20px] rounded-br-[20px] rounded-bl-[10px]' },
-  { id: 'CREDIT', title: 'Crédito', icon: <CreditCard className="w-8 h-8" strokeWidth={1.6} />, leaf: 'rounded-bl-[64px] rounded-tl-[20px] rounded-br-[20px] rounded-tr-[10px]' },
-  { id: 'CASH', title: 'Dinheiro', icon: <Banknote className="w-8 h-8" strokeWidth={1.6} />, leaf: 'rounded-br-[64px] rounded-tr-[20px] rounded-bl-[20px] rounded-tl-[10px]' },
+  { id: 'PIX', title: 'Pix', icon: <QrCode className="w-8 h-8" strokeWidth={1.6} />, leaf: 'rounded-tl-[56px] rounded-tr-[20px] rounded-bl-[20px] rounded-br-[10px]' },
+  { id: 'DEBIT', title: 'Débito', icon: <CreditCard className="w-8 h-8" strokeWidth={1.6} />, leaf: 'rounded-tr-[56px] rounded-tl-[20px] rounded-br-[20px] rounded-bl-[10px]' },
+  { id: 'CREDIT', title: 'Crédito', icon: <CreditCard className="w-8 h-8" strokeWidth={1.6} />, leaf: 'rounded-bl-[56px] rounded-tl-[20px] rounded-br-[20px] rounded-tr-[10px]' },
+  { id: 'CASH', title: 'Dinheiro', icon: <Banknote className="w-8 h-8" strokeWidth={1.6} />, leaf: 'rounded-br-[56px] rounded-tr-[20px] rounded-bl-[20px] rounded-tl-[10px]' },
 ]
 
 const METHOD_HINT: Record<BillMethod, string> = {
@@ -50,7 +50,7 @@ function Leaf({ icon, title, leaf, active, onClick }: { icon: ReactNode; title: 
     <button
       type="button" role="radio" aria-checked={active} onClick={onClick}
       className={cn(
-        'relative aspect-square w-full border flex flex-col items-center justify-center gap-2.5 transition active:scale-[0.97]',
+        'relative aspect-square w-full border flex flex-col items-center justify-center gap-2 transition active:scale-[0.97]',
         leaf,
         active ? 'bg-[#1f1a14] text-[#F5F1E8] border-[#1f1a14] shadow-[0_16px_30px_-16px_rgba(31,26,20,0.75)]' : 'bg-white text-[#1f1a14] border-[#1f1a14]/15',
       )}
@@ -62,23 +62,23 @@ function Leaf({ icon, title, leaf, active, onClick }: { icon: ReactNode; title: 
   )
 }
 
-/** Linha de escolha (uma só marcada), no jeito da tela "forma de pagamento" da V1: ícone, título, apoio e marca de escolhida. */
-function Choice({ icon, title, hint, active, onClick }: { icon: ReactNode; title: string; hint?: string; active: boolean; onClick: () => void }) {
+/** Escolha "Mesa toda / Só a minha parte": dois blocos lado a lado, com o valor à vista. */
+function Scope({ icon, title, line, active, onClick }: { icon: ReactNode; title: string; line: string; active: boolean; onClick: () => void }) {
   return (
     <button
       type="button" role="radio" aria-checked={active} onClick={onClick}
       className={cn(
-        'w-full min-h-[72px] px-4 py-3 rounded-[22px] flex items-center gap-3.5 border text-left transition active:scale-[0.985]',
-        active ? 'bg-[#1f1a14] text-[#F5F1E8] border-[#1f1a14] shadow-[0_14px_30px_-16px_rgba(31,26,20,0.7)]' : 'bg-white text-[#1f1a14] border-[#1f1a14]/12',
+        'min-h-[84px] px-3.5 py-3 rounded-[20px] flex flex-col items-start justify-between gap-2 border text-left transition active:scale-[0.985]',
+        active ? 'bg-[#1f1a14] text-[#F5F1E8] border-[#1f1a14] shadow-[0_14px_30px_-16px_rgba(31,26,20,0.7)]' : 'bg-white text-[#1f1a14] border-[#1f1a14]/15',
       )}
     >
-      <span className={cn('w-12 h-12 rounded-2xl grid place-items-center flex-shrink-0', active ? 'bg-white/12 text-[#F5F1E8]' : 'bg-[#F5F1E8] text-[#1f1a14]')}>{icon}</span>
-      <span className="flex-1 min-w-0">
-        <span className="block text-[15.5px] font-semibold leading-tight">{title}</span>
-        {hint && <span className={cn('block mt-0.5 text-[12.5px] leading-snug break-words', active ? 'text-white/65' : 'text-[#1f1a14]/55')}>{hint}</span>}
+      <span className="flex w-full items-center justify-between">
+        {icon}
+        <span aria-hidden className={cn('w-5 h-5 rounded-full grid place-items-center border', active ? 'bg-white text-[#1f1a14] border-white' : 'border-[#1f1a14]/25')}>{active && <Check className="w-3 h-3" strokeWidth={3} />}</span>
       </span>
-      <span aria-hidden className={cn('w-6 h-6 rounded-full grid place-items-center flex-shrink-0 border', active ? 'bg-white text-[#1f1a14] border-white' : 'border-[#1f1a14]/25')}>
-        {active && <Check className="w-3.5 h-3.5" strokeWidth={2.8} />}
+      <span className="block min-w-0 w-full">
+        <span className="block text-[14.5px] font-semibold leading-tight">{title}</span>
+        <span className={cn('block mt-0.5 text-[12.5px] leading-snug truncate', active ? 'text-white/70' : 'text-[#1f1a14]/55')}>{line}</span>
       </span>
     </button>
   )
@@ -119,7 +119,7 @@ export function PaymentChoice(p: Props) {
             </div>
 
             <h1 className="mt-5 text-[28px] leading-[1.1] font-bold tracking-tight">Como você quer pagar?</h1>
-            <p className={cn('mt-3 text-[14px] leading-relaxed', PAPER.muted)}>
+            <p className={cn('mt-2 text-[14px] leading-snug', PAPER.muted)}>
               {individual ? (
                 <>Um atendente vai até você cobrar <strong className="font-semibold text-[#1f1a14]">a sua parte ({brl(p.mine.cents)})</strong>. Quem está na mesa continua pedindo normalmente.</>
               ) : (
@@ -128,21 +128,18 @@ export function PaymentChoice(p: Props) {
             </p>
 
             {split && (
-              <section className="mt-6" aria-label="O que pagar">
+              <section className="mt-5" aria-label="O que pagar">
                 <h2 className={cn('mb-2.5 text-[13px] font-semibold', PAPER.faint)}>O que pagar</h2>
-                <div role="radiogroup" aria-label="O que pagar" className="flex flex-col gap-2.5">
-                  <Choice active={scope === 'TABLE'} onClick={() => setScope('TABLE')} icon={<Users className="w-5 h-5" strokeWidth={1.8} />} title="Mesa toda" hint={`Uma conta só para todo mundo${p.totalCents > 0 ? ` (${brl(p.totalCents)})` : ''}. Os pedidos ficam pausados.`} />
-                  <Choice
-                    active={scope === 'INDIVIDUAL'} onClick={() => setScope('INDIVIDUAL')} icon={<User className="w-5 h-5" strokeWidth={1.8} />} title="Só a minha parte"
-                    hint={`${p.mine.label}: ${brl(p.mine.cents)}. A mesa continua aberta para os outros.`}
-                  />
+                <div role="radiogroup" aria-label="O que pagar" className="grid grid-cols-2 gap-2.5">
+                  <Scope active={scope === 'TABLE'} onClick={() => setScope('TABLE')} icon={<Users className="w-5 h-5" strokeWidth={1.8} />} title="Mesa toda" line={p.totalCents > 0 ? brl(p.totalCents) : 'Uma conta só'} />
+                  <Scope active={scope === 'INDIVIDUAL'} onClick={() => setScope('INDIVIDUAL')} icon={<User className="w-5 h-5" strokeWidth={1.8} />} title="Só a minha parte" line={`${p.mine.label} · ${brl(p.mine.cents)}`} />
                 </div>
               </section>
             )}
 
-            <section className="mt-6" aria-label="Forma de pagamento">
+            <section className="mt-5" aria-label="Forma de pagamento">
               <h2 className="mb-3 text-[13px] font-semibold text-[#1f1a14]/55">Forma de pagamento</h2>
-              <div role="radiogroup" aria-label="Forma de pagamento" className="grid grid-cols-2 gap-2.5">
+              <div role="radiogroup" aria-label="Forma de pagamento" className="grid grid-cols-2 gap-2.5 max-w-[300px] mx-auto">
                 {METHODS.map((m) => <Leaf key={m.id} active={method === m.id} onClick={() => setMethod(m.id)} icon={m.icon} title={m.title} leaf={m.leaf} />)}
               </div>
               <p className={cn('mt-2.5 min-h-[1.25rem] text-center text-[12.5px] leading-snug', PAPER.muted)} aria-live="polite">{method ? METHOD_HINT[method] : 'Toque em uma das opções.'}</p>
@@ -158,7 +155,7 @@ export function PaymentChoice(p: Props) {
 
             {p.error && <p role="alert" className={cn('mt-4', PAPER.error)}>{p.error}</p>}
 
-            <div className="mt-auto pt-8">
+            <div className="pt-6">
               <button
                 onClick={() => p.onConfirm({ method: method ?? undefined, ...(split ? { scope } : {}) })}
                 disabled={!method || p.busy}

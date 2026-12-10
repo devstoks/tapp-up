@@ -77,3 +77,5 @@ Ver `04-como-rodar.md` → "Testar no celular".
 **Atualização (v17b):** o começo do app foi refeito (quem é a pessoa na mesa, comanda por pessoa, conta individual, pagamento V1 com 4 quadrados em forma de trevo, voltar à tela de ler QR depois de encerrar). Detalhes em `18-nova-versao-upvo-e-primeiros-passos.md`, seção 5f.
 
 **Atualização (v17c):** removida a pergunta "Quantas pessoas…"; se já há alguém na mesa pergunta "você é uma destas pessoas?" ou adiciona uma nova, senão só o nome. Pagamento: 4 quadrados em trevo + "Decidir com o atendente" abaixo; o ícone de comanda voltou nas telas de espera/encerrada.
+
+**Atualização (v17d):** "Sou uma pessoa nova" fica logo depois dos nomes que já estão na mesa (na mesma lista, não mais lá embaixo). Tela de pagamento compacta: "Mesa toda / Só a minha parte" lado a lado com o valor, trevo menor e o botão de confirmar logo abaixo das opções, para caber sem rolar. Regra de design: o próximo passo fica sempre perto do que a pessoa acabou de ver.
