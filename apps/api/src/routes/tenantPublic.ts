@@ -6,6 +6,7 @@ import { FILE_NAME_RE, MIME_BY_EXT, companyDir } from '../lib/files.js'
 import { FailLimiter } from '../lib/limiter.js'
 import { loadSettings } from '../lib/tabs.js'
 import { productsLeft } from '../lib/stock.js'
+import { bannerLive, bannerToday, loadShowcaseRows, resolveShowcases } from '../lib/showcases.js'
 import { mediaUrl } from './tenantMenu.js'
 import type { Ctx } from '../app.js'
 
@@ -32,11 +33,37 @@ export function tenantPublicRoutes({ db, cfg }: Ctx) {
         },
       },
     })
-    const [brand, settings] = await Promise.all([loadBrand(db, t.id), loadSettings(db, t.id)])
+    const [brand, settings, bannerRows, showcaseRows] = await Promise.all([
+      loadBrand(db, t.id),
+      loadSettings(db, t.id),
+      db.banner.findMany({ where: { companyId: t.id, active: true }, orderBy: [{ placement: 'asc' }, { position: 'asc' }, { createdAt: 'asc' }], include: { files: { where: { kind: 'PROMO_BANNER' }, select: { fileName: true }, take: 1 } } }),
+      loadShowcaseRows(db, t.id),
+    ])
     // "Esgotado": só com o módulo de estoque ligado e só para produto com ficha técnica cujo insumo livre acabou.
     const left = t.features.includes('stock') ? await productsLeft(db, t.id) : new Map<string, number>()
+    // Vitrine. Banner só vai se estiver no ar hoje; o botão só vai se o destino ainda existe (produto ativo / categoria com produto).
+    const activeProducts = cats.flatMap((c) => c.products)
+    const productSet = new Set(activeProducts.map((p) => p.id))
+    const categorySet = new Set(cats.map((c) => c.id))
+    const today = bannerToday()
+    const banners = bannerRows
+      .filter((b) => bannerLive(b, today))
+      .map((b) => {
+        const ok = b.action === 'MENU' || (b.action === 'PRODUCT' && !!b.productId && productSet.has(b.productId)) || (b.action === 'CATEGORY' && !!b.categoryId && categorySet.has(b.categoryId)) || (b.action === 'LINK' && !!b.url)
+        const action = ok ? b.action : 'NONE'
+        return {
+          id: b.id, placement: b.placement, title: b.title, text: b.text, ctaLabel: action === 'NONE' ? null : b.ctaLabel,
+          imageUrl: b.files[0] ? mediaUrl(b.files[0].fileName) : null,
+          action, productId: action === 'PRODUCT' ? b.productId : null, categoryId: action === 'CATEGORY' ? b.categoryId : null, url: action === 'LINK' ? b.url : null,
+        }
+      })
+    const resolved = await resolveShowcases(db, t.id, showcaseRows.filter((r) => r.active), activeProducts.map((p) => ({ id: p.id, createdAt: p.createdAt })))
+    const showcases = resolved.filter((x) => x.productIds.length > 0).map((x) => ({ id: x.row.id, kind: x.row.kind, title: x.row.title, productIds: x.productIds }))
     res.setHeader('Cache-Control', 'no-cache')
     res.json({
+      theme: settings.menuTheme,
+      banners,
+      showcases,
       company: {
         name: t.name,
         logoUrl: brand.logo ? mediaUrl(brand.logo.fileName) : null,

@@ -70,7 +70,7 @@ export const POSITION_LABEL = { KITCHEN: 'Cozinha', COUNTER: 'Balcão', WAITER: 
 /** Uma linha para o dono entender o que cada cargo vê e recebe (aparece ao criar ou editar a conta). */
 export const POSITION_HELP = {
   KITCHEN: 'Vê só os pedidos chegando, em tela cheia e sem menu. Marca o preparo e o pronto.',
-  COUNTER: 'Recebe os pedidos e envia para a cozinha (se a casa escolher passar pelo balcão). Cardápio, mesas, comandas e caixa.',
+  COUNTER: 'Tela Balcão: recebe os pedidos novos, envia para a cozinha e imprime, e acompanha o que está em preparo e o que já saiu da cozinha (não vê a fila de pedidos novos da cozinha). Mesas, comandas e caixa.',
   WAITER: 'Salão, mesas e comandas. É avisado quando a mesa chama, é ocupada ou pede a conta, e quando um pedido fica pronto para levar.',
 } as const
 /** "Dono", "Cozinha", "Balcão" ou "Garçom": o que mostrar ao lado do nome de alguém. */

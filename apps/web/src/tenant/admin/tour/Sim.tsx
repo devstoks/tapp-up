@@ -209,17 +209,30 @@ export function Comandas({ s, snap, act, flags }: P) {
   )
 }
 
-// ───────── Balcão (quando o pedido passa por ele antes da cozinha) ─────────
-export function Balcao({ s, snap, act }: P) {
-  const waiting = snap.order === 'balcao'
+// ───────── Balcão ─────────
+// Como a tela de verdade: "No balcão" (só com "Passa pelo balcão"), "Em preparo" e "Saiu da cozinha". A fila de pedidos novos da cozinha NÃO aparece aqui.
+export function Balcao({ s, snap, act, flags }: P) {
+  const o = snap.order
+  const mine = s.order.replace(' e ', ', ')
+  const queued = o === 'novo' ? 1 : 0
   return (
     <>
-      <Head title="Balcão" sub="Os pedidos chegam aqui primeiro. Confira e envie para a cozinha." />
-      {waiting ? (
-        <ul className="grid gap-3 @2xl:grid-cols-2">
-          <Ticket mark hot title="Mesa 5" age="agora" text={s.order.replace(' e ', ', ')} note="Obs.: tudo junto, por favor" primary hlc={hl(act, 'send')} label="Enviar para a cozinha" action={() => act.hit('send')} icon={<Send className="size-4" aria-hidden />} />
-        </ul>
-      ) : <p className="rounded-2xl border border-dashed border-edge/40 px-3 py-8 text-center text-[15px] text-muted">Nenhum pedido esperando. Quando uma mesa pedir, ele aparece aqui.</p>}
+      <Head title="Balcão" sub={flags.viaCounter ? 'Confira e envie para a cozinha. Depois acompanhe o que está em preparo e o que já saiu.' : 'Acompanhe o que está em preparo e o que já saiu, pronto para levar à mesa.'} />
+      {queued > 0 && <p className="mb-3 inline-block rounded-full bg-soft px-3.5 py-2 text-[14px] font-semibold text-muted">1 pedido aguarda na cozinha</p>}
+      <div className={cx('grid gap-3', flags.viaCounter ? '@2xl:grid-cols-3' : '@2xl:grid-cols-2')}>
+        {flags.viaCounter && (
+          <Column title="No balcão" count={o === 'balcao' ? 1 : 0} empty="Nenhum pedido esperando. Quando uma mesa pedir, ele aparece aqui.">
+            {o === 'balcao' && <Ticket mark hot title="Mesa 5" age="agora" text={mine} note="Obs.: tudo junto, por favor" primary hlc={hl(act, 'send')} label="Enviar para a cozinha" action={() => act.hit('send')} />}
+          </Column>
+        )}
+        <Column title="Em preparo" count={kitchen(snap).preparo} empty="Nada em preparo agora.">
+          {o === 'preparo' && <Ticket mark hot title="Mesa 5" age="há 4 min" text={mine} note="Obs.: tudo junto, por favor" />}
+          <Ticket title="Mesa 7" age="há 6 min" text={`2 × ${s.b.name}`} label="Marcar como pronto" action={act.nudge} />
+        </Column>
+        <Column title="Saiu da cozinha" count={o === 'pronto' ? 1 : 0} empty="O que sair da cozinha para a mesa fica aqui.">
+          {o === 'pronto' && <Ticket mark hot title="Mesa 5" age="há 3 min" text={mine} note="Pode levar à mesa" />}
+        </Column>
+      </div>
     </>
   )
 }
@@ -258,12 +271,12 @@ function Column({ title, count, empty, children }: { title: string; count: numbe
     </section>
   )
 }
-export function Cozinha({ s, snap, act }: P) {
+export function Cozinha({ s, snap, act, as = 'Cozinha', sub = 'Os pedidos andam da esquerda para a direita.' }: P & { as?: string; sub?: string }) {
   const o = snap.order
   const mine = `${s.order.replace(' e ', ', ')}`
   return (
     <>
-      <Head title="Cozinha" sub="Os pedidos andam da esquerda para a direita." />
+      <Head title={as} sub={sub} />
       <div className="grid gap-3 @2xl:grid-cols-3">
         <Column title="Novos" count={o === 'novo' ? 1 : 0} empty="Nenhum pedido novo. Quando um cliente pedir, ele aparece aqui.">
           {o === 'novo' && <Ticket mark hot title="Mesa 5" age="agora" text={mine} note="Obs.: tudo junto, por favor" primary hlc={hl(act, 'start')} label="Começar a preparar" action={() => act.hit('start')} />}

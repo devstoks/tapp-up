@@ -84,7 +84,6 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       if (e.type === 'call.created') { ding('call', true); toast(`Mesa ${table} chamou o garçom.`) }
       else if (e.type === 'tab.bill_requested') { ding('bill', true); toast(billToast(e, table)) }
       else if (e.type === 'tab.opened' && e.by !== 'staff') { ding('arrival'); toast(`Mesa ${table} foi ocupada.`) }
-      else if (e.type === 'order.updated' && e.status === 'READY') { ding('ready'); toast(`Pedido ${String(e.number)} pronto. Levar à mesa ${table}.`) }
       else if (e.type === 'payment.attention') { ding(null, true); toast(ATTENTION[String(e.reason)] ?? 'Um pagamento precisa de atenção. Abra a comanda e confira.', 'bad') }
       return
     }
@@ -95,9 +94,12 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       ding('order')
       toast(`Pedido ${String(e.number)} novo${table ? ` · mesa ${table}` : ''}. Envie para a cozinha.`)
     } else if (e.type === 'order.created') {
-      ding('order')
-      // Pedido anotado por um atendente: quem anotou já viu "enviado para a cozinha". O som continua, para a cozinha ouvir.
-      if (e.by !== 'staff') toast(`Pedido ${e.number} novo${table ? ` · mesa ${table}` : ''}.`)
+      // Pedido que foi direto para a cozinha: só o Dono é avisado. O cargo Balcão não vê a fila da cozinha, então também não é chamado por ela.
+      if (ownerRef.current) {
+        ding('order')
+        // Pedido anotado por um atendente: quem anotou já viu "enviado para a cozinha". O som continua, para a cozinha ouvir.
+        if (e.by !== 'staff') toast(`Pedido ${e.number} novo${table ? ` · mesa ${table}` : ''}.`)
+      }
     } else if (e.type === 'call.created' && salon) {
       ding('call', true)
       toast(`Mesa ${table} chamou o garçom.`)
@@ -107,9 +109,6 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     } else if (e.type === 'tab.bill_requested' && salon) {
       ding('bill', true)
       toast(billToast(e, table))
-    } else if (e.type === 'order.updated' && e.status === 'READY' && salon) {
-      ding('ready')
-      toast(`Pedido ${String(e.number)} pronto${table ? ` · mesa ${table}` : ''}.`)
     } else if (e.type === 'payment.attention') {
       ding(null, true)
       toast(ATTENTION[String(e.reason)] ?? 'Um pagamento precisa de atenção. Abra a comanda e confira.', 'bad')

@@ -1,10 +1,10 @@
-import { CreditCard, Gift, Receipt } from 'lucide-react'
+import { Banknote, ChevronRight, CreditCard, Gift, Plus, Receipt } from 'lucide-react'
 import { brl, timeAgo } from '../../../lib/format'
 import { Button, cx } from '../../../panel/ui'
 import { billChoiceLabel, individualBillsLine } from '../../customer/billLabels'
 import { StateChip, uiState } from '../kit'
 import { stampWord } from './LoyaltyDialogs'
-import { TAB_LABEL } from './parts'
+import { BTN_ACTION_NEUTRAL, TAB_LABEL } from './parts'
 import { Avatar } from './TabMembers'
 import type { TabDetailData, TabMember } from './types'
 
@@ -23,7 +23,7 @@ function LoyaltyLine({ m, tab, busy, onLink }: { m: TabMember; tab: TabDetailDat
   return (
     <p className="mt-1.5 flex flex-wrap items-center gap-x-1.5 text-sm font-semibold text-accent-ink">
       <Gift className="size-4 shrink-0" aria-hidden /> Sem fidelidade
-      {loyalty.canLink && <> · <button type="button" disabled={busy} onClick={onLink} className="-my-2 min-h-11 rounded-lg px-1 underline underline-offset-2 disabled:opacity-50">Ligar</button></>}
+      {loyalty.canLink && <button type="button" disabled={busy} onClick={onLink} className={`${BTN_ACTION_NEUTRAL} ml-1 min-h-11 px-3 text-sm`}>Ligar</button>}
     </p>
   )
 }
@@ -107,11 +107,11 @@ export default function TabSide({ tab, pointReady, pendingPoint, busy, onAdd, on
             <Button variant="primary" className="min-h-[54px] w-full text-base" disabled={tab.totalCents <= 0} loading={busy === 'charge'} onClick={onCharge}><CreditCard className="size-5" aria-hidden /> Cobrar a conta</Button>
           )}
           {paying && canPoint && <Button variant="primary" className="min-h-[54px] w-full text-base" onClick={onPayPoint}><CreditCard className="size-5" aria-hidden /> Cobrar na maquininha</Button>}
-          {paying && !canPoint && <Button variant="primary" className="min-h-[54px] w-full text-base" disabled={owed - pendingPoint <= 0} onClick={onPayManual}><CreditCard className="size-5" aria-hidden /> Registrar pagamento</Button>}
+          {paying && !canPoint && <Button variant="primary" className="min-h-[56px] w-full !bg-ok text-[17px] font-bold hover:!bg-ok/90" disabled={owed - pendingPoint <= 0} onClick={onPayManual}><Banknote className="size-6" aria-hidden /> Registrar pagamento</Button>}
           <div className={cx('grid gap-2', paying && !canPoint ? 'grid-cols-1' : 'grid-cols-2')}>
-            {!paying && <Button className="whitespace-nowrap px-2" onClick={onAdd}>Adicionar item</Button>}
-            {paying && canPoint && <Button className="px-2" disabled={owed - pendingPoint <= 0} onClick={onPayManual}>Pagamento manual</Button>}
-            <Button className="px-2" onClick={onDetails}>Ver detalhes</Button>
+            {!paying && <Button className="min-h-[50px] whitespace-nowrap px-2" onClick={onAdd}><Plus className="size-5" aria-hidden />Adicionar item</Button>}
+            {paying && canPoint && <Button className="min-h-[50px] px-2" disabled={owed - pendingPoint <= 0} onClick={onPayManual}>Pagamento manual</Button>}
+            <Button className="min-h-[50px] px-2" onClick={onDetails}>Ver detalhes<ChevronRight className="size-5" aria-hidden /></Button>
           </div>
         </div>
       </footer>

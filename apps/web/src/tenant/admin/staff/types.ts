@@ -61,7 +61,7 @@ export type TabMember = {
 export type WaiterCall = { id: string; tableId: string; tableNumber: string; createdAt: string }
 export type SalonTable = { id: string; number: string; tab: TabRow | null; call: { id: string; since: string } | null }
 
-export type Settings = { serviceFeeBps: number; staffOpensTables: boolean; ordersViaCounter: boolean; printTickets: boolean; autoPrintOrders: boolean; counterGetsAlerts: boolean; wifiName: string | null; wifiPassword: string | null; googleReviewUrl: string | null }
+export type Settings = { serviceFeeBps: number; staffOpensTables: boolean; ordersViaCounter: boolean; printTickets: boolean; autoPrintOrders: boolean; counterGetsAlerts: boolean; payWholeTable?: boolean; wifiName: string | null; wifiPassword: string | null; googleReviewUrl: string | null }
 /** A cor da empresa: a que vale agora, a que ela escolheu (null = ainda a da UPVO) e a que a UPVO definiu. */
 export type Identity = { presetId: string; companyPresetId: string | null; upvoPresetId: string; presets: import('../../../lib/types').BrandPreset[] }
 export type BrandImage = { url: string; bytes: number } | null

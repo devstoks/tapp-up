@@ -1,6 +1,7 @@
 import { ConciergeBell, Gift, Link2, Unlink } from 'lucide-react'
 import { brl } from '../../../lib/format'
 import { Button, cx } from '../../../panel/ui'
+import { BTN_ACTION_DANGER, BTN_ACTION_NEUTRAL } from './parts'
 import { StampBar, stampWord } from './LoyaltyDialogs'
 import { choicesLine } from './parts'
 import { PrintButton } from './print'
@@ -67,8 +68,8 @@ export function LoyaltyStrip({ person, loyalty, tabClosed, paying, busy, onLink,
         )}
         {loyalty.canLink && (
           <span className="flex gap-1">
-            <button disabled={busy} onClick={onLink} className="rounded-lg px-2.5 py-1.5 text-sm font-medium text-muted hover:bg-card hover:text-ink disabled:opacity-50">Trocar cartão</button>
-            <button disabled={busy} onClick={onUnlink} className="rounded-lg px-2.5 py-1.5 text-sm font-medium text-muted hover:bg-bad-soft hover:text-bad disabled:opacity-50"><Unlink className="mr-1 inline size-3.5" aria-hidden />Desligar</button>
+            <button disabled={busy} onClick={onLink} className={`${BTN_ACTION_NEUTRAL} min-h-11 text-sm`}>Trocar cartão</button>
+            <button disabled={busy} onClick={onUnlink} className={`${BTN_ACTION_DANGER} min-h-11 text-sm`}><Unlink className="mr-1 inline size-3.5" aria-hidden />Desligar</button>
           </span>
         )}
       </div>

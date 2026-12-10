@@ -47,7 +47,7 @@ export function WaitingScreen({ kind, tableNumber, totals, mine, payChoice, onRe
           </div>
           <h2 className="text-[26px] leading-tight font-bold tracking-tight">{own ? 'Sua conta foi pedida' : bill ? 'Comanda encerrada' : 'Aguardando pagamento'}</h2>
           <p className={cn('mt-2 text-[14px] leading-relaxed max-w-[310px]', PAPER.muted)}>
-            {own ? 'Um atendente vai até você cobrar a sua parte. Quem está na mesa continua pedindo normalmente.'
+            {own ? 'Um atendente vai até você cobrar a sua parte. Quem está na mesa continua pedindo normalmente, e o seu nome sai da lista da mesa.'
               : bill ? 'Um atendente vai levar a conta até a sua mesa.'
               : 'Um atendente está cuidando do pagamento da mesa. Não é preciso fazer nada aqui.'}
           </p>
@@ -70,7 +70,7 @@ export function WaitingScreen({ kind, tableNumber, totals, mine, payChoice, onRe
             </div>
             {payChoice && <div className="mt-2.5 flex justify-between gap-4 text-[13px]"><span className={PAPER.muted}>Pagamento</span><span className="font-semibold text-right">{payChoice}</span></div>}
           </div>
-          <p className={cn('mt-4 text-[12px] max-w-[300px]', PAPER.faint)}>{own ? 'Os outros celulares da mesa não foram avisados nem pausados.' : 'Os novos pedidos ficam pausados até o pagamento.'}</p>
+          <p className={cn('mt-4 text-[12px] max-w-[300px]', PAPER.faint)}>{own ? 'Os outros celulares da mesa não foram pausados. Se pedir mais, o seu nome volta para a mesa.' : 'Os novos pedidos ficam pausados até o pagamento.'}</p>
         </motion.div>
 
         {bill && (
@@ -168,9 +168,9 @@ export function ThankYouScreen({ businessName, tableNumber, paidCents, review, g
           <IconBadge tone="success"><CheckCircle2 className="w-8 h-8" strokeWidth={1.6} /></IconBadge>
         </motion.div>
         <h1 className="text-[28px] font-bold tracking-tight mb-1.5">Obrigado!</h1>
-        <p className="text-[13.5px] text-white/65 mb-6 max-w-xs leading-relaxed">
+        <p className="text-[13.5px] text-c-text/65 mb-6 max-w-xs leading-relaxed">
           {paidCents > 0
-            ? <>Pagamento de <strong className="text-white">{brl(paidCents)}</strong>{tableNumber ? ` · Mesa ${tableNumber}` : ''} confirmado.</>
+            ? <>Pagamento de <strong className="text-c-text">{brl(paidCents)}</strong>{tableNumber ? ` · Mesa ${tableNumber}` : ''} confirmado.</>
             : <>Comanda encerrada{tableNumber ? ` · Mesa ${tableNumber}` : ''}.</>}
         </p>
 
@@ -181,7 +181,7 @@ export function ThankYouScreen({ businessName, tableNumber, paidCents, review, g
         <AnimatePresence mode="wait" initial={false}>
           {askReview ? (
             <motion.div key="rating" {...fade} className={cn(GLASS, 'p-6 w-full max-w-[360px]')}>
-              <div className="text-[10px] uppercase tracking-[3px] text-white/45 font-bold mb-1">Avaliação</div>
+              <div className="text-[10px] uppercase tracking-[3px] text-c-text/45 font-bold mb-1">Avaliação</div>
               <h2 className="text-[19px] font-bold tracking-tight mb-5 leading-tight">Como foi sua experiência?</h2>
               <div role="radiogroup" aria-label="Sua nota" className="flex justify-center gap-1.5 mb-4">
                 {[1, 2, 3, 4, 5].map((star) => (
@@ -190,7 +190,7 @@ export function ThankYouScreen({ businessName, tableNumber, paidCents, review, g
                     onClick={() => setRating(star)} onMouseEnter={() => setHover(star)} onMouseLeave={() => setHover(0)}
                     className="p-1 transition active:scale-90"
                   >
-                    <Star className={cn('w-9 h-9 transition', (hover || rating) >= star ? 'fill-[color:var(--menu-accent)] text-[color:var(--menu-accent)]' : 'text-white/25')} strokeWidth={1.5} />
+                    <Star className={cn('w-9 h-9 transition', (hover || rating) >= star ? 'fill-[color:var(--menu-accent)] text-[color:var(--menu-accent)]' : 'text-c-text/25')} strokeWidth={1.5} />
                   </button>
                 ))}
               </div>
@@ -198,20 +198,20 @@ export function ThankYouScreen({ businessName, tableNumber, paidCents, review, g
                 <>
                   <textarea
                     value={comment} onChange={(e) => setComment(e.target.value)} maxLength={500} rows={3} aria-label="Comentário" placeholder="Deixe um comentário (opcional)"
-                    className="w-full mb-4 px-4 py-3 rounded-[18px] border border-[#3A352F] bg-[#131110] text-[14px] text-white placeholder:text-white/40 outline-none focus:border-[color:var(--menu-accent)] transition resize-none"
+                    className="w-full mb-4 px-4 py-3 rounded-[18px] border border-c-line2 bg-c-inset text-[14px] text-c-text placeholder:text-c-text/40 outline-none focus:border-[color:var(--menu-accent)] transition resize-none"
                   />
-                  {error && <p role="alert" className="mb-3 text-[12.5px] text-[#ffb4a8]">{error}</p>}
+                  {error && <p role="alert" className="mb-3 text-[12.5px] text-c-bad">{error}</p>}
                   <button onClick={() => void submit()} disabled={busy} className={BTN_PRIMARY}><Send className="w-4 h-4" />{busy ? 'Enviando…' : 'Enviar avaliação'}</button>
                 </>
               ) : (
-                <p className="text-[12px] text-white/50 text-center">Toque nas estrelas para avaliar</p>
+                <p className="text-[12px] text-c-text/50 text-center">Toque nas estrelas para avaliar</p>
               )}
-              {googleUrl && <p className="mt-4 text-center text-[12px] text-white/50">Prefere o Google? Você pode avaliar lá depois.</p>}
+              {googleUrl && <p className="mt-4 text-center text-[12px] text-c-text/50">Prefere o Google? Você pode avaliar lá depois.</p>}
             </motion.div>
           ) : thanks ? (
             <motion.div key="thanks" {...fade} className={cn(GLASS, 'p-6 w-full max-w-[360px]')}>
               <h2 className="text-[20px] font-bold tracking-tight mb-2">{review ? 'Obrigado pelo feedback!' : 'Volte sempre!'}</h2>
-              <p className="text-[13px] text-white/65 leading-relaxed mb-5">
+              <p className="text-[13px] text-c-text/65 leading-relaxed mb-5">
                 {googleUrl
                   ? (sent && rating > 0 && rating <= 3 ? 'Vamos trabalhar para melhorar! Se quiser, deixe sua opinião no Google também.' : 'Nos ajude compartilhando sua experiência no Google também?')
                   : 'Foi um prazer receber você.'}
@@ -225,7 +225,7 @@ export function ThankYouScreen({ businessName, tableNumber, paidCents, review, g
             </motion.div>
           ) : null}
         </AnimatePresence>
-        {askReview && <button onClick={onClose} className="mt-5 text-[12.5px] text-white/55 underline underline-offset-4">Agora não, concluir</button>}
+        {askReview && <button onClick={onClose} className="mt-5 text-[12.5px] text-c-text/55 underline underline-offset-4">Agora não, concluir</button>}
       </div>
     </Stage>,
     document.body,
@@ -239,7 +239,7 @@ export function CanceledScreen({ businessName, onClose }: { businessName: string
       <Brand name={businessName} className="mb-8" />
       <motion.div initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className={cn(GLASS, 'w-full max-w-[340px] p-6 flex flex-col items-center')}>
         <h2 className="text-[22px] font-bold tracking-tight mb-1.5">Comanda cancelada</h2>
-        <p className="text-[13px] text-white/65 mb-5 leading-relaxed">Esta comanda foi cancelada pela equipe. Se foi engano, fale com um atendente.</p>
+        <p className="text-[13px] text-c-text/65 mb-5 leading-relaxed">Esta comanda foi cancelada pela equipe. Se foi engano, fale com um atendente.</p>
         <button onClick={onClose} className={BTN_GHOST}>Concluir</button>
       </motion.div>
     </Stage>,

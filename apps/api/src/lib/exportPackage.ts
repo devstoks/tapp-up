@@ -58,7 +58,7 @@ export async function buildCompanyExport(tx: Tx, companyId: string, opts: Export
       storageQuotaMb: c.storageQuotaMb, notes: c.notes, niche: c.niche, brandPreset: c.brandPreset, createdAt: iso(c.createdAt), updatedAt: iso(c.updatedAt),
     },
     tenantData: tenant
-      ? { included: true, server: c.server.slug, note: 'As fotos e a marca da loja (logo e banner; arquivos com kind BRAND_*, sem produto) NÃO estão neste JSON: ficam na pasta de uploads do servidor, em <pasta>/<id da empresa>/. Copie a pasta junto. As senhas das contas também não saem: gere um novo link de acesso do dono.' }
+      ? { included: true, server: c.server.slug, note: 'As fotos, a marca da loja (logo e banner; arquivos com kind BRAND_*, sem produto) e as imagens dos banners da Vitrine (kind PROMO_BANNER) NÃO estão neste JSON: ficam na pasta de uploads do servidor, em <pasta>/<id da empresa>/. Copie a pasta junto. As senhas das contas também não saem: gere um novo link de acesso do dono.' }
       : { included: false, server: c.server.slug, note: `Os dados do restaurante moram no servidor "${c.server.slug}" e não estão neste arquivo. Exporte-os pelo próprio servidor.` },
     ...(tenant ?? {}),
     features: c.features.map((f) => ({ key: f.featureKey, enabled: f.enabled, priceCents: opts.includeBilling ? f.priceCents : null })),
@@ -76,7 +76,7 @@ export async function buildCompanyExport(tx: Tx, companyId: string, opts: Export
 
 /** Tudo que o restaurante cadastrou. NUNCA inclui senha (nem hash). */
 async function buildTenantData(tx: Tx, companyId: string) {
-  const [users, categories, products, files, tables, settings, groups, tabs, orders, payments, calls, reviews, payAccount, cashClosings, stockItems, recipeLines, stockMovements, loyaltyProgram, loyaltyCustomers, loyaltyLedger, tabMemberCards] = await Promise.all([
+  const [users, categories, products, files, tables, settings, groups, tabs, orders, payments, calls, reviews, payAccount, cashClosings, stockItems, recipeLines, stockMovements, loyaltyProgram, loyaltyCustomers, loyaltyLedger, tabMemberCards, banners, showcases] = await Promise.all([
     tx.companyUser.findMany({ where: { companyId }, orderBy: { createdAt: 'asc' } }),
     tx.category.findMany({ where: { companyId }, orderBy: { name: 'asc' } }),
     tx.product.findMany({ where: { companyId }, orderBy: { createdAt: 'asc' } }),
@@ -99,6 +99,8 @@ async function buildTenantData(tx: Tx, companyId: string) {
     tx.loyaltyCustomer.findMany({ where: { companyId }, orderBy: { createdAt: 'asc' } }),
     tx.loyaltyLedger.findMany({ where: { companyId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }),
     tx.tabMemberCard.findMany({ where: { companyId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] }),
+    tx.banner.findMany({ where: { companyId }, orderBy: [{ placement: 'asc' }, { position: 'asc' }] }),
+    tx.showcase.findMany({ where: { companyId }, orderBy: { position: 'asc' } }),
   ])
   return {
     companyUsers: users.map((u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, position: u.position, active: u.active, lastLoginAt: iso(u.lastLoginAt), tutorialSeenAt: iso(u.tutorialSeenAt), createdAt: iso(u.createdAt) })),
@@ -107,9 +109,9 @@ async function buildTenantData(tx: Tx, companyId: string) {
       id: p.id, categoryId: p.categoryId, name: p.name, description: p.description, priceCents: p.priceCents, active: p.active,
       prepMinMinutes: p.prepMinMinutes, prepMaxMinutes: p.prepMaxMinutes, servesMin: p.servesMin, servesMax: p.servesMax, createdAt: iso(p.createdAt),
     })),
-    files: files.map((f) => ({ id: f.id, kind: f.kind, fileName: f.fileName, mime: f.mime, bytes: f.bytes, productId: f.productId, choiceId: f.choiceId, position: f.position, createdAt: iso(f.createdAt) })),
+    files: files.map((f) => ({ id: f.id, kind: f.kind, fileName: f.fileName, mime: f.mime, bytes: f.bytes, productId: f.productId, choiceId: f.choiceId, bannerId: f.bannerId, position: f.position, createdAt: iso(f.createdAt) })),
     tables: tables.map((t) => ({ id: t.id, number: t.number, qrCode: t.qrCode, nfcCode: t.nfcCode, createdAt: iso(t.createdAt), deactivatedAt: iso(t.deactivatedAt) })),
-    settings: settings ? { serviceFeeBps: settings.serviceFeeBps, staffOpensTables: settings.staffOpensTables, ordersViaCounter: settings.ordersViaCounter, printTickets: settings.printTickets, autoPrintOrders: settings.autoPrintOrders, counterGetsAlerts: settings.counterGetsAlerts, wifiName: settings.wifiName, wifiPassword: settings.wifiPassword, googleReviewUrl: settings.googleReviewUrl, brandPreset: settings.brandPreset, setupCompletedAt: iso(settings.setupCompletedAt) } : null,
+    settings: settings ? { serviceFeeBps: settings.serviceFeeBps, staffOpensTables: settings.staffOpensTables, ordersViaCounter: settings.ordersViaCounter, printTickets: settings.printTickets, autoPrintOrders: settings.autoPrintOrders, counterGetsAlerts: settings.counterGetsAlerts, payWholeTable: settings.payWholeTable, menuTheme: settings.menuTheme, wifiName: settings.wifiName, wifiPassword: settings.wifiPassword, googleReviewUrl: settings.googleReviewUrl, brandPreset: settings.brandPreset, setupCompletedAt: iso(settings.setupCompletedAt) } : null,
     optionGroups: groups.map((g) => ({
       id: g.id, productId: g.productId, name: g.name, minSelect: g.minSelect, maxSelect: g.maxSelect, position: g.position,
       choices: g.choices.map((c) => ({ id: c.id, name: c.name, priceDeltaCents: c.priceDeltaCents, active: c.active, position: c.position })),
@@ -158,6 +160,12 @@ async function buildTenantData(tx: Tx, companyId: string) {
       createdByUserId: l.createdByUserId, createdByName: l.createdByName, createdAt: iso(l.createdAt),
     })),
     // Cartão de fidelidade de cada pessoa da comanda (quem é quem na mesa). A pessoa em si não é uma tabela: vem dos nomes dos celulares e dos itens.
+    // Vitrine do app do cliente: banners (a imagem de cada um é um arquivo PROMO_BANNER, em `files`) e fileiras de produtos.
+    banners: banners.map((b) => ({
+      id: b.id, placement: b.placement, title: b.title, text: b.text, ctaLabel: b.ctaLabel, action: b.action, productId: b.productId, categoryId: b.categoryId, url: b.url,
+      active: b.active, position: b.position, startsOn: b.startsOn ? b.startsOn.toISOString().slice(0, 10) : null, endsOn: b.endsOn ? b.endsOn.toISOString().slice(0, 10) : null, createdAt: iso(b.createdAt),
+    })),
+    showcases: showcases.map((x) => ({ id: x.id, kind: x.kind, title: x.title, mode: x.mode, productIds: x.productIds, active: x.active, position: x.position, createdAt: iso(x.createdAt) })),
     tabMemberCards: tabMemberCards.map((m) => ({ id: m.id, tabId: m.tabId, memberKey: m.memberKey, memberName: m.memberName, customerId: m.customerId, createdByName: m.createdByName, createdAt: iso(m.createdAt) })),
   }
 }

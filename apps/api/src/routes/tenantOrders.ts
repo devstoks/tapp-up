@@ -130,17 +130,24 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
 
   /** As pessoas da mesa, pelos nomes que os celulares disseram e pelo "para quem" dos itens. Uma por nome (sem acento/maiúscula), na ordem em que chegaram. */
   async function tablePeople(companyId: string, tabId: string): Promise<string[]> {
-    const devices = await db.tabDevice.findMany({ where: { companyId, tabId }, orderBy: { createdAt: 'asc' }, select: { name: true, diners: true } })
+    const devices = await db.tabDevice.findMany({ where: { companyId, tabId }, orderBy: { createdAt: 'asc' }, select: { name: true, diners: true, billRequestedAt: true } })
     const items = await db.orderItem.findMany({
       where: { companyId, dinerName: { not: null }, order: { tabId, status: { not: 'CANCELED' } } },
       select: { dinerName: true }, distinct: ['dinerName'], take: 60,
     })
+    // Quem pediu para pagar SÓ a própria parte já saiu da mesa (para os outros): o nome some daqui, então ninguém pede "para" essa pessoa
+    // e quem chega depois não é perguntado se é ela. Se ela voltar a pedir ("Quero pedir mais"), o aviso cai e o nome volta.
+    const gone = new Set<string>()
+    for (const d of devices) {
+      if (!d.billRequestedAt) continue
+      for (const raw of d.diners.length > 0 ? d.diners : [d.name]) { const k = raw?.trim() ? nameKey(raw.trim()) : ''; if (k) gone.add(k) }
+    }
     const seen = new Set<string>()
     const out: string[] = []
     const add = (raw: string | null | undefined) => {
       const n = raw?.trim()
       const k = n ? nameKey(n) : ''
-      if (!n || !k || seen.has(k)) return
+      if (!n || !k || seen.has(k) || gone.has(k)) return
       seen.add(k); out.push(n)
     }
     for (const d of devices) { if (d.diners.length > 0) d.diners.forEach(add); else add(d.name) }
@@ -174,6 +181,8 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
       canOrder: o.phase === 'FREE' || o.phase === 'OPEN',
       askPartySize: o.phase === 'FREE',
       serviceFeeBps: tab?.serviceFeeBps ?? settings.serviceFeeBps,
+      /** A casa deixa o cliente pagar a mesa toda? Desligado (padrão): a tela "O que pagar" só oferece a parte dele. */
+      payWholeTable: settings.payWholeTable,
       tab,
       /** Quem já está à mesa, um nome por pessoa: a tela de entrada pergunta "você é uma destas pessoas, ou é uma nova?". */
       people,

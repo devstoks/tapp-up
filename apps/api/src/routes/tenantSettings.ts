@@ -32,6 +32,10 @@ const putSchema = z.object({
   autoPrintOrders: z.boolean().optional(),
   /** Quem está no balcão recebe também os avisos do salão. */
   counterGetsAlerts: z.boolean().optional(),
+  /** O cliente pode escolher "Mesa toda" na tela "O que pagar" (padrão: só a própria parte). */
+  payWholeTable: z.boolean().optional(),
+  /** Aparência do cardápio do cliente: escuro (padrão), claro ou automático (segue o celular). */
+  menuTheme: z.enum(['DARK', 'LIGHT', 'AUTO'], { message: 'Escolha Escuro, Claro ou Automático.' }).optional(),
   wifiName: optionalText(32, 'Nome do Wi-Fi').optional(),
   wifiPassword: optionalText(63, 'Senha do Wi-Fi').optional(),
   googleReviewUrl: z
@@ -80,6 +84,8 @@ export function tenantSettingsRoutes({ db, cfg, events }: Ctx) {
       ...(body.printTickets !== undefined ? { printTickets: body.printTickets, ...(body.printTickets === false ? { autoPrintOrders: false } : {}) } : {}),
       ...(body.autoPrintOrders !== undefined && body.printTickets !== false ? { autoPrintOrders: body.autoPrintOrders && (body.printTickets ?? now.printTickets) } : {}),
       ...(body.counterGetsAlerts !== undefined ? { counterGetsAlerts: body.counterGetsAlerts } : {}),
+      ...(body.payWholeTable !== undefined ? { payWholeTable: body.payWholeTable } : {}),
+      ...(body.menuTheme !== undefined ? { menuTheme: body.menuTheme } : {}),
       ...(body.wifiName !== undefined ? { wifiName: body.wifiName } : {}),
       ...(body.wifiPassword !== undefined ? { wifiPassword: body.wifiPassword } : {}),
       ...(body.googleReviewUrl !== undefined ? { googleReviewUrl: body.googleReviewUrl } : {}),

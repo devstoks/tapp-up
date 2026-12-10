@@ -1,4 +1,4 @@
-import { CreditCard, Gift, Minus, Plus, Receipt, Undo2 } from 'lucide-react'
+import { Banknote, CreditCard, Gift, Minus, Pencil, Percent, Plus, Receipt, Undo2, UsersRound } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { api, errMsg } from '../../../lib/api'
 import { brl, dateTime, timeAgo } from '../../../lib/format'
@@ -9,7 +9,7 @@ import AddOrder from './AddOrder'
 import { billChoiceLabel, individualBillsLine } from '../../customer/billLabels'
 import { useLiveLoad } from './live'
 import { LinkCustomerModal, stampWord } from './LoyaltyDialogs'
-import { METHOD_LABEL, PAYMENT_LABEL, PAYMENT_TONE, ReasonModal, StatusBadge, TAB_LABEL, TAB_TONE, choicesLine } from './parts'
+import { BTN_ACTION_DANGER, BTN_ACTION_NEUTRAL, METHOD_LABEL, PAYMENT_LABEL, PAYMENT_TONE, ReasonModal, StatusBadge, TAB_LABEL, TAB_TONE, choicesLine } from './parts'
 import { PayManual, PayPoint } from './PayForms'
 import { PrintButton, usePrinter } from './print'
 import { MemberCard } from './TabMembers'
@@ -71,9 +71,9 @@ export default function TabDetail({ id, onClose, onChanged, mode = 'modal' }: { 
 
   // ───────── Ações em andamento (uma janela de cada vez) ─────────
   const subModal = ((): ReactNode => {
-  if (top?.kind === 'add') return <AddOrder tabId={tab.id} tableNumber={tab.tableNumber} onClose={back} onDone={() => { back(); void refresh() }} />
-  if (top?.kind === 'pay' && top.mode === 'manual') return <PayManual tabId={tab.id} remainingCents={tab.remainingCents} pendingPointCents={pendingPoint} onClose={back} onDone={() => { back(); void refresh() }} />
-  if (top?.kind === 'pay') return <PayPoint tabId={tab.id} remainingCents={tab.remainingCents} onClose={back} onDone={() => { back(); void refresh() }} />
+  if (top?.kind === 'add') return <AddOrder tabId={tab.id} tableNumber={tab.tableNumber} people={tab.members.filter((m) => m.key !== 'staff:pedidos' && !m.key.startsWith('d:')).map((m) => m.name)} onClose={back} onDone={() => { back(); void refresh() }} />
+  if (top?.kind === 'pay' && top.mode === 'manual') return <PayManual tabId={tab.id} tableNumber={tab.tableNumber} totalCents={tab.totalCents} paidCents={tab.paidCents} remainingCents={tab.remainingCents} pendingPointCents={pendingPoint} people={tab.members.map((m) => ({ name: m.name, cents: m.totalCents }))} onClose={back} onDone={() => { back(); void refresh() }} />
+  if (top?.kind === 'pay') return <PayPoint tabId={tab.id} tableNumber={tab.tableNumber} totalCents={tab.totalCents} paidCents={tab.paidCents} remainingCents={tab.remainingCents} onClose={back} onDone={() => { back(); void refresh() }} />
   if (top?.kind === 'cancelOrder') {
     const t = top
     return (
@@ -164,8 +164,8 @@ export default function TabDetail({ id, onClose, onChanged, mode = 'modal' }: { 
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               <h2 className="font-display text-2xl font-semibold md:text-3xl">Mesa {tab.tableNumber}</h2>
               <Badge tone={TAB_TONE[tab.status]}>{TAB_LABEL[tab.status]}</Badge>
-              <button onClick={() => !closed && setTop({ kind: 'party' })} disabled={closed} className="rounded-full bg-soft px-3 py-1 text-sm font-medium text-muted enabled:hover:bg-line" title="Alterar o número de pessoas">
-                {tab.partySize ? `${tab.partySize} pessoa${tab.partySize > 1 ? 's' : ''}` : 'Pessoas: informar'}
+              <button onClick={() => !closed && setTop({ kind: 'party' })} disabled={closed} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-edge bg-card px-3.5 text-[15px] font-semibold enabled:hover:bg-soft disabled:border-line disabled:text-muted" title="Alterar o número de pessoas">
+                <UsersRound className="size-[18px]" aria-hidden />{tab.partySize ? `${tab.partySize} pessoa${tab.partySize > 1 ? 's' : ''}` : 'Pessoas: informar'}{!closed && <Pencil className="size-3.5 text-muted" aria-hidden />}
               </button>
               <span className="text-sm text-muted">aberta {timeAgo(tab.openedAt)}{tab.openedBy ? ` por ${tab.openedBy}` : ''}</span>
             </div>
@@ -196,7 +196,7 @@ export default function TabDetail({ id, onClose, onChanged, mode = 'modal' }: { 
                   <p className="mt-0.5 text-sm text-muted">Não é de nenhuma pessoa da lista abaixo. Ele ganha o carimbo quando a comanda for paga.</p>
                   <div className="mt-2 flex flex-wrap items-center gap-2">
                     {tab.looseCard.redeemed ? <span className="text-sm font-medium text-ok">Prêmio aplicado: {loyalty.rewardLabel}.</span> : tab.looseCard.canRedeem && <Button small variant="primary" disabled={!!busy} onClick={() => askRedeem(tab.looseCard!)}><Gift className="size-4" aria-hidden /> Aplicar prêmio · {loyalty.rewardLabel}</Button>}
-                    {loyalty.canLink && <button disabled={!!busy} onClick={() => unlinkCard(null)} className="rounded-lg px-2.5 py-1.5 text-sm font-medium text-muted hover:bg-bad-soft hover:text-bad disabled:opacity-50">Desligar da comanda</button>}
+                    {loyalty.canLink && <button disabled={!!busy} onClick={() => unlinkCard(null)} className={`${BTN_ACTION_DANGER} min-h-11 text-sm`}>Desligar da comanda</button>}
                   </div>
                 </div>
               )}
@@ -233,10 +233,10 @@ export default function TabDetail({ id, onClose, onChanged, mode = 'modal' }: { 
                   {!closed && <div className="flex items-baseline justify-between gap-3 rounded-xl bg-card px-3 py-2.5"><dt className="text-base font-semibold">Falta pagar</dt><dd className="font-display text-2xl font-semibold tabular-nums text-brand-dark">{brl(tab.remainingCents)}</dd></div>}
                 </dl>
                 {!closed && live.length > 0 && (
-                  <div className="mt-3 text-right">
+                  <div className="mt-3">
                     {feeWaived
-                      ? <button disabled={!!busy} onClick={() => void act('fee', async () => { await api(`/tenant/admin/tabs/${tab.id}`, { method: 'PATCH', body: { waiveServiceFee: false } }); toast('Taxa de serviço devolvida à conta.') })} className="rounded-lg px-2 py-1.5 text-sm font-medium text-brand-dark hover:underline disabled:opacity-50">Devolver a taxa de serviço</button>
-                      : tab.serviceFeeBps > 0 && <button disabled={!!busy} onClick={() => setTop({ kind: 'confirm', title: 'Tirar a taxa de serviço', text: `O cliente pediu para não pagar a taxa. A conta cai ${brl(tab.serviceFeeCents)}. Só vale para esta comanda.`, label: 'Tirar a taxa', run: async () => { await api(`/tenant/admin/tabs/${tab.id}`, { method: 'PATCH', body: { waiveServiceFee: true } }); toast('Taxa de serviço retirada desta comanda.') } })} className="rounded-lg px-2 py-1.5 text-sm font-medium text-brand-dark hover:underline disabled:opacity-50">Tirar a taxa de serviço</button>}
+                      ? <button disabled={!!busy} onClick={() => void act('fee', async () => { await api(`/tenant/admin/tabs/${tab.id}`, { method: 'PATCH', body: { waiveServiceFee: false } }); toast('Taxa de serviço devolvida à conta.') })} className={`${BTN_ACTION_NEUTRAL} w-full`}><Undo2 className="size-4" aria-hidden />Devolver a taxa de serviço</button>
+                      : tab.serviceFeeBps > 0 && <button disabled={!!busy} onClick={() => setTop({ kind: 'confirm', title: 'Tirar a taxa de serviço', text: `O cliente pediu para não pagar a taxa. A conta cai ${brl(tab.serviceFeeCents)}. Só vale para esta comanda.`, label: 'Tirar a taxa', run: async () => { await api(`/tenant/admin/tabs/${tab.id}`, { method: 'PATCH', body: { waiveServiceFee: true } }); toast('Taxa de serviço retirada desta comanda.') } })} className={`${BTN_ACTION_NEUTRAL} w-full`}><Percent className="size-4" aria-hidden />Tirar a taxa de serviço</button>}
                   </div>
                 )}
               </section>
@@ -255,8 +255,8 @@ export default function TabDetail({ id, onClose, onChanged, mode = 'modal' }: { 
                           </div>
                           <p className="text-sm text-muted">{dateTime(p.approvedAt ?? p.createdAt)}{p.note ? ` · ${p.note}` : ''}</p>
                           {p.method === 'MP_POINT' && p.status === 'APPROVED' && <p className="mt-1 text-sm text-muted">Para devolver este dinheiro, faça o estorno no app do Mercado Pago.</p>}
-                          {p.method === 'REWARD' && p.status === 'APPROVED' && paying && <div className="mt-1 text-right"><button onClick={() => askUndoReward()} className="rounded-lg px-2 py-1.5 text-sm text-bad hover:bg-bad-soft">Desfazer prêmio</button></div>}
-                          {undoable && <div className="mt-1 text-right"><button onClick={() => setTop({ kind: 'cancelPayment', payment: p })} className="rounded-lg px-2 py-1.5 text-sm text-bad hover:bg-bad-soft">{p.method === 'MP_POINT' ? 'Cancelar cobrança' : 'Desfazer'}</button></div>}
+                          {p.method === 'REWARD' && p.status === 'APPROVED' && paying && <div className="mt-1 text-right"><button onClick={() => askUndoReward()} className={`${BTN_ACTION_DANGER} min-h-11`}>Desfazer prêmio</button></div>}
+                          {undoable && <div className="mt-1 text-right"><button onClick={() => setTop({ kind: 'cancelPayment', payment: p })} className={`${BTN_ACTION_DANGER} min-h-11`}>{p.method === 'MP_POINT' ? 'Cancelar cobrança' : 'Desfazer'}</button></div>}
                         </li>
                       )
                     })}
@@ -278,7 +278,7 @@ export default function TabDetail({ id, onClose, onChanged, mode = 'modal' }: { 
                         {o.note && <p className="mt-1 text-sm text-muted">Recado: {o.note}</p>}
                         <div className="mt-1 flex items-center justify-between gap-2">
                           <span className="text-[15px] font-medium tabular-nums">{brl(o.totalCents)}</span>
-                          {!closed && o.status !== 'CANCELED' && <button onClick={() => setTop({ kind: 'cancelOrder', id: o.id, number: o.number })} className="rounded-lg px-2 py-1.5 text-sm text-bad hover:bg-bad-soft">Cancelar pedido</button>}
+                          {!closed && o.status !== 'CANCELED' && <button onClick={() => setTop({ kind: 'cancelOrder', id: o.id, number: o.number })} className={`${BTN_ACTION_DANGER} min-h-11`}>Cancelar pedido</button>}
                         </div>
                       </li>
                     ))}
@@ -292,12 +292,12 @@ export default function TabDetail({ id, onClose, onChanged, mode = 'modal' }: { 
         {!closed && (
           <footer className="border-t border-line bg-card px-5 py-3.5 md:px-7">
             <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-              {!paying && <Button className="min-h-12 flex-1 text-base sm:flex-none" onClick={() => setTop({ kind: 'add' })}><Plus className="size-5" aria-hidden /> Anotar pedido</Button>}
-              {!paying && <Button variant="primary" className="min-h-12 flex-1 text-base sm:flex-none" disabled={tab.totalCents <= 0} loading={busy === 'charge'} onClick={() => void act('charge', async () => { await api(`/tenant/admin/tabs/${tab.id}/charge`, { method: 'POST' }); toast('Cobrança iniciada.') })}><CreditCard className="size-5" aria-hidden /> Cobrar a conta</Button>}
-              {paying && <Button variant="primary" className="min-h-12 flex-1 text-base sm:flex-none" disabled={tab.remainingCents - pendingPoint <= 0} onClick={() => setTop({ kind: 'pay', mode: 'manual' })}><CreditCard className="size-5" aria-hidden /> Registrar pagamento</Button>}
-              {paying && mp.data?.pointReady && <Button className="min-h-12 text-base" disabled={pendingPoint > 0 || tab.remainingCents <= 0} onClick={() => setTop({ kind: 'pay', mode: 'point' })} title={pendingPoint > 0 ? 'Já há uma cobrança aguardando na maquininha' : undefined}>Cobrar na maquininha</Button>}
-              {paying && <Button className="min-h-12 text-base" disabled={pendingPoint > 0} onClick={() => setTop({ kind: 'confirm', title: 'Voltar a aceitar pedidos', text: 'A mesa volta a poder pedir. Pagamentos já aprovados continuam valendo; cobranças ainda não aprovadas são canceladas.', label: 'Reabrir a comanda', run: async () => { await api(`/tenant/admin/tabs/${tab.id}/reopen`, { method: 'POST' }); toast('Comanda reaberta.') } })}><Undo2 className="size-5" aria-hidden /> Voltar a aceitar pedidos</Button>}
-              <button onClick={() => setTop({ kind: 'cancelTab' })} className="w-full rounded-xl px-3 py-2 text-center text-[15px] text-bad hover:bg-bad-soft sm:ml-auto sm:w-auto sm:py-2.5"><Minus className="mr-1 inline size-4" aria-hidden />Cancelar comanda</button>
+              {!paying && <Button className="min-h-14 flex-1 text-[17px] font-bold sm:flex-none sm:px-6" onClick={() => setTop({ kind: 'add' })}><Plus className="size-5" aria-hidden /> Anotar pedido</Button>}
+              {!paying && <Button variant="primary" className="min-h-14 flex-1 text-[17px] font-bold sm:flex-none sm:px-6" disabled={tab.totalCents <= 0} loading={busy === 'charge'} onClick={() => void act('charge', async () => { await api(`/tenant/admin/tabs/${tab.id}/charge`, { method: 'POST' }); toast('Cobrança iniciada.') })}><CreditCard className="size-5" aria-hidden /> Cobrar a conta</Button>}
+              {paying && <Button variant="primary" className="min-h-14 flex-1 !bg-ok text-[17px] font-bold hover:!bg-ok/90 sm:flex-none sm:px-6" disabled={tab.remainingCents - pendingPoint <= 0} onClick={() => setTop({ kind: 'pay', mode: 'manual' })}><Banknote className="size-6" aria-hidden /> Registrar pagamento</Button>}
+              {paying && mp.data?.pointReady && <Button className="min-h-14 flex-1 !border-info/40 !bg-info-soft text-[17px] font-bold !text-info hover:!bg-info-soft/70 sm:flex-none sm:px-6" disabled={pendingPoint > 0 || tab.remainingCents <= 0} onClick={() => setTop({ kind: 'pay', mode: 'point' })} title={pendingPoint > 0 ? 'Já há uma cobrança aguardando na maquininha' : undefined}><CreditCard className="size-5" aria-hidden />Cobrar na maquininha</Button>}
+              {paying && <Button className="min-h-14 flex-1 text-[16px] sm:flex-none sm:px-5" disabled={pendingPoint > 0} onClick={() => setTop({ kind: 'confirm', title: 'Voltar a aceitar pedidos', text: 'A mesa volta a poder pedir. Pagamentos já aprovados continuam valendo; cobranças ainda não aprovadas são canceladas.', label: 'Reabrir a comanda', run: async () => { await api(`/tenant/admin/tabs/${tab.id}/reopen`, { method: 'POST' }); toast('Comanda reaberta.') } })}><Undo2 className="size-5" aria-hidden /> Voltar a aceitar pedidos</Button>}
+              <button onClick={() => setTop({ kind: 'cancelTab' })} className={`${BTN_ACTION_DANGER} min-h-14 w-full sm:ml-auto sm:w-auto sm:px-5`}><Minus className="size-5" aria-hidden />Cancelar comanda</button>
             </div>
             {paying && mp.data && !mp.data.pointReady && <p className="mt-2 text-sm text-muted">Quer cobrar pela maquininha Mercado Pago? O dono liga isso em Ajustes.</p>}
           </footer>

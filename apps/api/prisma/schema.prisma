@@ -211,11 +211,48 @@ enum StaffPosition {
   WAITER // garçom: salão, comandas, chamados, pedido de conta e pedido pronto para levar à mesa
 }
 
+enum MenuTheme {
+  DARK
+  LIGHT
+  AUTO
+}
+
+/// Onde o banner aparece no app do cliente: Início, topo do Cardápio (carrossel) ou entre as vitrines do Cardápio.
+enum BannerPlacement {
+  HOME
+  MENU
+  MENU_MID
+}
+
+/// O que acontece ao tocar no banner.
+enum BannerAction {
+  NONE
+  MENU
+  PRODUCT
+  CATEGORY
+  LINK
+}
+
+/// Vitrine = uma fileira horizontal de produtos no Cardápio. As duas primeiras (Mais vendidos, Novidades) existem em toda empresa e podem
+/// ser automáticas; as personalizadas ("Combos especiais", "Para o dia a dia") são sempre escolhidas à mão.
+enum ShowcaseKind {
+  BEST_SELLERS
+  NEWS
+  CUSTOM
+}
+
+enum ShowcaseMode {
+  AUTO
+  MANUAL
+}
+
 enum StoredFileKind {
   PRODUCT_IMAGE
   OPTION_IMAGE
   BRAND_LOGO
   BRAND_BANNER
+  /// Imagem de um banner promocional da Vitrine (um por banner).
+  PROMO_BANNER
 }
 
 /// Quem entra no admin do restaurante (empresa.dominio/admin). Separado das contas da UPVO.
@@ -314,13 +351,17 @@ model StoredFile {
   productId String?        @db.Uuid
   /// Só OPTION_IMAGE: a opção (ex.: "Grande") a que a foto pertence. Uma foto por opção. O produto continua em `productId`.
   choiceId  String?        @unique @db.Uuid
+  /// Só PROMO_BANNER: o banner da Vitrine dono da imagem. Apagou o banner: a linha cai junto (o arquivo no disco a API remove).
+  bannerId  String?        @unique @db.Uuid
   position  Int            @default(0)
   createdAt DateTime       @default(now())
 
   product Product?      @relation(fields: [productId, companyId], references: [id, companyId], onDelete: Cascade)
   choice  OptionChoice? @relation(fields: [choiceId, companyId], references: [id, companyId], onDelete: Cascade)
+  banner  Banner?       @relation(fields: [bannerId, companyId], references: [id, companyId], onDelete: Cascade)
 
   @@unique([choiceId, companyId])
+  @@unique([bannerId, companyId])
   @@index([companyId])
   @@index([productId])
   @@map("stored_files")
@@ -408,6 +449,10 @@ model CompanySettings {
   autoPrintOrders  Boolean  @default(false)
   /// Quem está no balcão recebe também os avisos do salão (mesa ocupada, chamado, conta pedida, pedido pronto).
   counterGetsAlerts Boolean @default(true)
+  /// Na tela "O que pagar" do cliente, além de "Minha parte", aparece "Mesa toda". Desligado (padrão): só dá para pagar a própria parte.
+  payWholeTable Boolean @default(false)
+  /// Aparência do cardápio do cliente: escuro (padrão, como sempre foi), claro ou o que o celular da pessoa estiver usando.
+  menuTheme        MenuTheme @default(DARK)
   wifiName         String?
   wifiPassword     String?
   /// Link para o cliente avaliar a loja no Google (opcional).
@@ -817,4 +862,54 @@ model LoyaltyLedger {
   @@index([companyId, customerId, createdAt(sort: Desc)])
   @@index([companyId, createdAt(sort: Desc)])
   @@map("loyalty_ledger")
+}
+
+
+// ───────────────────────── Vitrine: banners e fileiras de produtos do cardápio do cliente ─────────────────────────
+
+/// Banner promocional (Natal, combo, lançamento...). A imagem mora em stored_files (kind PROMO_BANNER, mesma cota de espaço).
+/// `productId`/`categoryId` não têm chave estrangeira de propósito (como em order_items): se o produto sair do cardápio, o banner
+/// continua existindo e a API só deixa de oferecer o botão.
+model Banner {
+  id        String          @id @default(uuid()) @db.Uuid
+  companyId String          @db.Uuid
+  placement BannerPlacement @default(MENU)
+  title     String
+  text      String?
+  ctaLabel  String?
+  action    BannerAction    @default(NONE)
+  productId String?         @db.Uuid
+  categoryId String?        @db.Uuid
+  url       String?
+  active    Boolean         @default(true)
+  position  Int             @default(0)
+  /// Campanha com data: só aparece entre estes dias (inclusive), no fuso do restaurante. Nulo = sem limite.
+  startsOn  DateTime?       @db.Date
+  endsOn    DateTime?       @db.Date
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  files StoredFile[]
+
+  @@unique([id, companyId])
+  @@index([companyId, placement, position])
+  @@map("banners")
+}
+
+model Showcase {
+  id         String       @id @default(uuid()) @db.Uuid
+  companyId  String       @db.Uuid
+  kind       ShowcaseKind
+  title      String
+  /// AUTO: o sistema escolhe (mais vendidos dos últimos 30 dias / produtos novos). MANUAL: valem `productIds`, na ordem.
+  mode       ShowcaseMode @default(AUTO)
+  productIds String[]     @default([])
+  active     Boolean      @default(true)
+  position   Int          @default(0)
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+
+  @@unique([id, companyId])
+  @@index([companyId, position])
+  @@map("showcases")
 }

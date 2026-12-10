@@ -139,3 +139,11 @@ export function ReasonModal({ title, intro, confirm, quick, danger = true, onClo
     </Modal>
   )
 }
+
+/**
+ * Botões de AÇÃO de verdade (borda e fundo visíveis, 48px de altura) para o painel no tablet e na maquininha.
+ * Antes várias ações eram só texto sublinhado, difícil de acertar com o dedo e de reconhecer como botão.
+ */
+export const BTN_ACTION = 'inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border px-4 text-[15px] font-semibold transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50'
+export const BTN_ACTION_NEUTRAL = `${BTN_ACTION} border-edge bg-card text-ink hover:bg-soft`
+export const BTN_ACTION_DANGER = `${BTN_ACTION} border-bad/40 bg-bad-soft/60 text-bad hover:bg-bad-soft`

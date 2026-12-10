@@ -28,6 +28,7 @@ import { tenantMenuRoutes } from './routes/tenantMenu.js'
 import { tenantOnboardingRoutes } from './routes/tenantOnboarding.js'
 import { tenantOrderRoutes } from './routes/tenantOrders.js'
 import { tenantOptionsRoutes } from './routes/tenantOptions.js'
+import { tenantVitrineRoutes } from './routes/tenantVitrine.js'
 import { mercadoPagoWebhookRoutes, tenantPaymentRoutes } from './routes/tenantPayments.js'
 import { tenantPublicRoutes } from './routes/tenantPublic.js'
 import { tenantReviewRoutes } from './routes/tenantReviews.js'
@@ -136,6 +137,7 @@ export function createApp(db: Db, cfg: Config, deps: Deps = {}) {
   admin.use(requirePositionAccess)
   admin.use(tenantMenuRoutes(ctx))
   admin.use(tenantOptionsRoutes(ctx))
+  admin.use(tenantVitrineRoutes(ctx))
   admin.use(tenantSettingsRoutes(ctx))
   admin.use(tenantStaffRoutes(ctx))
   admin.use(tenantHistoryRoutes(ctx))

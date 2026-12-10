@@ -28,12 +28,35 @@ function HouseSettings({ initial, wifiAvailable, reviewsAvailable, onSaved }: { 
   const [printTickets, setPrintTickets] = useState(initial.printTickets)
   const [autoPrint, setAutoPrint] = useState(initial.autoPrintOrders)
   const [counterAlerts, setCounterAlerts] = useState(initial.counterGetsAlerts)
+  const [wholeTable, setWholeTable] = useState(initial.payWholeTable ?? false)
   const [deviceMode, setDeviceMode] = useState<AutoPrintMode>(autoPrintMode)
   const [wifiName, setWifiName] = useState(initial.wifiName ?? '')
   const [wifiPass, setWifiPass] = useState(initial.wifiPassword ?? '')
   const [google, setGoogle] = useState(initial.googleReviewUrl ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  /** Chaves (ligar/desligar e escolhas) valem na hora, sem depender do botão "Salvar ajustes" lá embaixo. Em caso de erro volta ao que era. */
+  async function saveNow(patch: Record<string, boolean>, undo: () => void) {
+    setError(null)
+    try {
+      await api('/tenant/admin/settings', { method: 'PUT', body: patch })
+      toast('Salvo.')
+    } catch (err) {
+      undo()
+      setError(errMsg(err))
+    }
+  }
+  const pickViaCounter = (v: boolean) => { const was = viaCounter; setViaCounter(v); void saveNow({ ordersViaCounter: v }, () => setViaCounter(was)) }
+  const pickStaffOpens = (v: boolean) => { const was = staffOpens; setStaffOpens(v); void saveNow({ staffOpensTables: v }, () => setStaffOpens(was)) }
+  const pickCounterAlerts = (v: boolean) => { const was = counterAlerts; setCounterAlerts(v); void saveNow({ counterGetsAlerts: v }, () => setCounterAlerts(was)) }
+  const pickWholeTable = (v: boolean) => { const was = wholeTable; setWholeTable(v); void saveNow({ payWholeTable: v }, () => setWholeTable(was)) }
+  const pickPrintTickets = (v: boolean) => {
+    const was = { p: printTickets, a: autoPrint }
+    setPrintTickets(v); if (!v) setAutoPrint(false)
+    void saveNow(v ? { printTickets: true } : { printTickets: false, autoPrintOrders: false }, () => { setPrintTickets(was.p); setAutoPrint(was.a) })
+  }
+  const pickAutoPrint = (v: boolean) => { const was = autoPrint; setAutoPrint(v); void saveNow({ autoPrintOrders: v }, () => setAutoPrint(was)) }
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -68,7 +91,7 @@ function HouseSettings({ initial, wifiAvailable, reviewsAvailable, onSaved }: { 
             <p className="text-sm font-medium">Só o atendente abre a mesa</p>
             <p className="text-xs text-muted">Ligado: quem lê o QR vê “Chame um atendente” e só pede depois que a comanda for aberta. Desligado: o próprio cliente abre a mesa ao pedir.</p>
           </div>
-          <Switch checked={staffOpens} onChange={setStaffOpens} label="Só o atendente abre a mesa" />
+          <Switch checked={staffOpens} onChange={pickStaffOpens} label="Só o atendente abre a mesa" />
         </div>
         <fieldset>
           <legend className="mb-1 text-sm font-medium">Para onde vai o pedido do cliente</legend>
@@ -78,7 +101,7 @@ function HouseSettings({ initial, wifiAvailable, reviewsAvailable, onSaved }: { 
               [true, 'Passa pelo balcão', 'O pedido chega primeiro no balcão. Quem está no balcão confere e toca em “Enviar para a cozinha”.'],
             ] as const).map(([val, title, help]) => (
               <label key={String(val)} className={cx('flex cursor-pointer items-start gap-3 rounded-2xl border p-3 transition', viaCounter === val ? 'border-accent-ink bg-accent-soft/60 ring-1 ring-accent-ink' : 'border-line bg-card hover:bg-soft')}>
-                <input type="radio" name="fluxo-pedido" checked={viaCounter === val} onChange={() => setViaCounter(val)} className="sr-only" />
+                <input type="radio" name="fluxo-pedido" checked={viaCounter === val} onChange={() => pickViaCounter(val)} className="sr-only" />
                 <span className="min-w-0 leading-snug"><span className="block text-[15px] font-semibold">{title}</span><span className="block text-[13px] text-muted">{help}</span></span>
               </label>
             ))}
@@ -90,7 +113,14 @@ function HouseSettings({ initial, wifiAvailable, reviewsAvailable, onSaved }: { 
             <p className="text-sm font-medium">Balcão recebe os avisos do salão</p>
             <p className="text-xs text-muted">Ligado: quem está no balcão (e o dono) também vê e ouve chamado de garçom, mesa ocupada, pedido de conta e pedido pronto. Desligado: esses avisos ficam só com os garçons. Cada aparelho ainda escolhe quais avisos tocam, no botão ao lado do sino.</p>
           </div>
-          <Switch checked={counterAlerts} onChange={setCounterAlerts} label="Balcão recebe os avisos do salão" />
+          <Switch checked={counterAlerts} onChange={pickCounterAlerts} label="Balcão recebe os avisos do salão" />
+        </div>
+        <div className="flex items-center justify-between gap-3 rounded-xl bg-soft px-3 py-2.5">
+          <div>
+            <p className="text-sm font-medium">Cliente pode pagar a mesa toda</p>
+            <p className="text-xs text-muted">Desligado (padrão): na hora de pagar, o cliente vê só “Minha parte” e a comanda dele não fecha a mesa para os outros. Ligado: aparece também “Mesa toda”, uma conta só para todo mundo.</p>
+          </div>
+          <Switch checked={wholeTable} onChange={pickWholeTable} label="Cliente pode pagar a mesa toda" />
         </div>
         <fieldset className="space-y-3">
           <legend className="sr-only">Impressão</legend>
@@ -99,7 +129,7 @@ function HouseSettings({ initial, wifiAvailable, reviewsAvailable, onSaved }: { 
               <p className="text-sm font-medium">Imprimir comandas</p>
               <p className="text-xs text-muted">Ligado: aparece o botão “Imprimir” no pedido, na comanda da mesa e em cada pessoa da mesa. Serve para quem não tem tablet na cozinha. Funciona com qualquer impressora que o computador ou o tablet já enxerga (papel de 80 mm ou folha comum).</p>
             </div>
-            <Switch checked={printTickets} onChange={setPrintTickets} label="Imprimir comandas" />
+            <Switch checked={printTickets} onChange={pickPrintTickets} label="Imprimir comandas" />
           </div>
           {printTickets && (
             <div className="space-y-3 rounded-xl border border-line px-3 py-3">
@@ -108,7 +138,7 @@ function HouseSettings({ initial, wifiAvailable, reviewsAvailable, onSaved }: { 
                   <p className="text-sm font-medium">Imprimir cada pedido novo sozinho</p>
                   <p className="text-xs text-muted">O papel sai assim que o pedido chega, sem ninguém tocar em nada. Quem usa tablet na cozinha pode deixar desligado: os dois jeitos funcionam juntos.</p>
                 </div>
-                <Switch checked={autoPrint} onChange={setAutoPrint} label="Imprimir cada pedido novo sozinho" />
+                <Switch checked={autoPrint} onChange={pickAutoPrint} label="Imprimir cada pedido novo sozinho" />
               </div>
               {autoPrint && (
                 <div>
@@ -148,7 +178,7 @@ function HouseSettings({ initial, wifiAvailable, reviewsAvailable, onSaved }: { 
           </Field>
         )}
         {error && <ErrorBox message={error} />}
-        <div className="flex justify-end"><Button type="submit" variant="primary" loading={busy}>Salvar ajustes</Button></div>
+        <div className="flex items-center justify-between gap-3"><p className="text-xs text-muted">As chaves e escolhas acima já salvam na hora. Este botão grava a taxa, o Wi-Fi e o link do Google.</p><Button type="submit" variant="primary" loading={busy}>Salvar ajustes</Button></div>
       </form>
     </Card>
   )
@@ -221,7 +251,7 @@ function BrandCard() {
   return (
     <Card>
       <h2 className="font-display text-xl font-semibold">Marca da loja</h2>
-      <p className="mb-4 mt-1 text-sm text-muted">Aparecem na tela inicial do cardápio, a que tem o botão “Cardápio”, o sino e o Wi-Fi. Sem imagem, o cliente vê o nome da loja.</p>
+      <p className="mb-4 mt-1 text-sm text-muted">O logo aparece no topo do Início e do Cardápio. A foto da loja é o banner do Início enquanto você não criar banners na Vitrine. Sem imagem, o cliente vê o nome da loja.</p>
       {brand.loading && !b ? <Spinner /> : brand.error && !b ? <ErrorBox message={brand.error} onRetry={() => void brand.reload()} /> : (
         <div className="space-y-5">
           {row('banner', 'Banner', 'Foto larga da casa. Funciona melhor deitada (ex.: 1600 × 800).', b?.banner ?? null)}

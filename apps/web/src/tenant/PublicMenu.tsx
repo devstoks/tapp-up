@@ -1,6 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { AnimatePresence, motion } from 'framer-motion'
-import { BellRing, Check } from 'lucide-react'
+import { BellRing, Check, ChevronRight, Plus } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { ApiError, api, errMsg } from '../lib/api'
@@ -9,11 +9,13 @@ import { useLoad } from '../lib/hooks'
 import { lineKey, optionsProblem, productIndex, useCart } from './customer/cart'
 import { ComandaSheet, type ComandaTab, type DraftLine, type MinePart, type TableOrderView } from './customer/ComandaSheet'
 import { EntryFlow } from './customer/EntryFlow'
-import { PaymentChoice } from './customer/PaymentChoice'
+import { PaymentChoice, type PayLine, type PayPart } from './customer/PaymentChoice'
 import type { BillMethod, BillScope } from './customer/types'
 import { billChoiceLabel } from './customer/billLabels'
+import { BottomNav, type Screen } from './customer/BottomNav'
 import { Cardapio } from './customer/Cardapio'
 import { Home } from './customer/Home'
+import { Perfil } from './customer/Perfil'
 import { clearDiners, getDiners, getName, saveDiners, saveName } from './customer/identity'
 import { describeChoices, describeSaved } from './customer/options'
 import { CanceledScreen, EndedScreen, ThankYouScreen, WaitingScreen } from './customer/PhaseScreens'
@@ -23,8 +25,9 @@ import { cn } from './customer/ui/cn'
 import { CoffeeLoader } from './customer/ui/CoffeeLoader'
 import { BTN_GHOST_SM, BTN_PRIMARY_SM, MODAL_CARD, MODAL_OVERLAY } from './customer/ui/styles'
 import { Thumb } from './customer/ui/Thumb'
+import { CustomerThemeProvider, useCustomerTheme } from './customer/ui/theme'
 import { useTable } from './customer/useTable'
-import type { Menu, MenuProduct, TenantInfo } from './types'
+import type { Menu, MenuBanner, MenuProduct, TenantInfo } from './types'
 
 /**
  * O cardápio do cliente (o que o QR/NFC da mesa abre: /m/<código>; sem o código é só vitrine).
@@ -42,8 +45,6 @@ const STALE = new Set(['TAB_CHANGED', 'TAB_EXISTS', 'NOT_JOINED', 'BILL_REQUESTE
 const MENU_STALE = new Set(['PRICE_CHANGED', 'MENU_CHANGED', 'OUT_OF_STOCK'])
 
 type Dup = { product: MenuProduct; choices: string[]; note: string; who: string; qty: number; add: number }
-type WhoFor = { product: MenuProduct; choices: string[]; note: string; qty: number }
-
 const readStore = (k: string): string | null => { try { return sessionStorage.getItem(k) } catch { return null } }
 const writeStore = (k: string, v: string | null) => { try { if (v === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v) } catch { /* sem armazenamento: segue */ } }
 
@@ -63,14 +64,19 @@ function isFreshNavigation(): boolean {
 
 function Fatal({ message, onRetry, hideRetry }: { message: string; onRetry: () => void; hideRetry?: boolean }) {
   return (
-    <div role="alert" className="h-dvh bg-[#0F0E0D] text-[#F5F1EC] flex flex-col items-center justify-center gap-5 px-8 text-center">
+    <div role="alert" className="h-dvh bg-c-bg text-c-text flex flex-col items-center justify-center gap-5 px-8 text-center">
       <p className="text-[15px] leading-relaxed">{message}</p>
-      {!hideRetry && <button onClick={onRetry} className="h-12 px-7 rounded-2xl bg-[var(--menu-accent)] text-[#1A120C] text-[14px] font-bold active:scale-[0.98] transition">Tentar novamente</button>}
+      {!hideRetry && <button onClick={onRetry} className="h-12 px-7 rounded-2xl bg-[var(--menu-accent)] text-c-on-accent text-[14px] font-bold active:scale-[0.98] transition">Tentar novamente</button>}
     </div>
   )
 }
 
+/** O tema (escuro/claro) vale para o cardápio inteiro, inclusive as telas de carregando; por isso o provedor fica por fora. */
 export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
+  return <CustomerThemeProvider slug={tenant.slug}><PublicMenuScreens tenant={tenant} /></CustomerThemeProvider>
+}
+
+function PublicMenuScreens({ tenant }: { tenant: TenantInfo }) {
   const { code } = useParams()
   const slug = tenant.slug
   const menu = useLoad(() => api<Menu>('/tenant/menu'), [])
@@ -86,12 +92,20 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
   const table = useTable(code, who, diners?.names ?? [], { fresh, viewOnly: ended })
   const cart = useCart(`mc-cart:${slug}:${code ?? '-'}`, menu.data)
 
-  const [homeOpen, setHomeOpen] = useState(true)
+  /** Início · Cardápio · Perfil (a "Minha Comanda" da barra abre a comanda por cima, não é uma tela). A visita sempre começa no Início. */
+  const [screen, setScreen] = useState<Screen>('home')
+  /** Banner de categoria: manda o Cardápio abrir esta categoria (n muda a cada toque). */
+  const [catFocus, setCatFocus] = useState<{ categoryId: string; n: number } | null>(null)
+  const customerTheme = useCustomerTheme()
+  useEffect(() => { if (menu.data?.theme) customerTheme.setCompanyDefault(menu.data.theme) }, [menu.data?.theme]) // eslint-disable-line react-hooks/exhaustive-deps
   /** Feed do produto (fotos em tela cheia) e a personalização (Escolhas → Revisão). */
   const [story, setStory] = useState<MenuProduct | null>(null)
   const [flow, setFlow] = useState<MenuProduct | null>(null)
   const [dup, setDup] = useState<Dup | null>(null)
-  const [whoFor, setWhoFor] = useState<WhoFor | null>(null)
+  /** Para quem os itens entram agora. Guardado por mesa: não pergunta a cada item, só quando a pessoa troca. */
+  const targetKey = `mc-target:${slug}:${code ?? '-'}`
+  const [target, setTarget] = useState<string | null>(() => readStore(targetKey))
+  const [whoOpen, setWhoOpen] = useState(false)
 
   const [comandaOpen, setComandaOpen] = useState(false)
   const [comandaTab, setComandaTab] = useState<ComandaTab>('novo')
@@ -145,10 +159,6 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
   }, [menu.data, liveSoldOut])
   const products = useMemo(() => productIndex(menu.data), [menu.data])
 
-  // Tela de início: ler o QR/NFC da mesa sempre leva a ela (o cliente está no restaurante: sino e Wi-Fi ficam livres).
-  // Sem o QR (cardápio de vitrine), só aparece se houver algo para mostrar, como o link de avaliação.
-  const hasHome = !!company && (hasCode || (company.features.length > 0 && !!company.googleReviewUrl))
-  const showHome = hasHome && homeOpen
 
   // Telas que cobrem tudo, decididas pela fase da mesa (que vem do servidor).
   const myBill = phase === 'OPEN' ? (state?.me?.bill ?? null) : null
@@ -176,7 +186,7 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
     : phase === 'CANCELED' ? 'Esta comanda foi cancelada. Fale com um atendente.'
     : 'Não dá para enviar pedidos agora.'
 
-  const anyModalOpen = !!dup || !!whoFor || confirmOpen || !!success || comandaOpen || closeAsk || !!story || !!flow || !!bellDialog || addPerson
+  const anyModalOpen = !!dup || whoOpen || confirmOpen || !!success || comandaOpen || closeAsk || !!story || !!flow || !!bellDialog || addPerson
 
   // ───────── efeitos ─────────
 
@@ -206,6 +216,7 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
     if (fresh) {
       writeStore(endedKey, null)
       writeStore(thanksKey, null)
+      writeStore(targetKey, null); setTarget(null)
       setThanksDone(null)
       const mine = state.tab && state.me ? state.me.diners ?? [] : []
       if (mine.length > 0) {
@@ -236,10 +247,10 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
   // Casa ainda em implantação: um aviso curto na primeira vez que o cardápio aparece (não na tela de início).
   const warnedOnboarding = useRef(false)
   useEffect(() => {
-    if (tenant.status !== 'ONBOARDING' || warnedOnboarding.current || !menu.data || showHome || gated) return
+    if (tenant.status !== 'ONBOARDING' || warnedOnboarding.current || !menu.data || screen === 'home' || gated) return
     warnedOnboarding.current = true
     showToast('Casa em implantação: o cardápio pode mudar.', 4500)
-  }, [menu.data, showHome, gated]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [menu.data, screen, gated]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Rede de segurança de toque: o Radix bloqueia a página (body { pointer-events: none }) enquanto um modal está aberto.
   // Se dois modais abrem/fecham no mesmo instante esse bloqueio pode ficar preso e "nada clica". Sem modal aberto, solta.
@@ -251,7 +262,7 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
 
   // A conta foi pedida (ou a mesa mudou de fase): folhas e modais do pedido saem da frente da tela de espera.
   useEffect(() => {
-    if (overlay) { setComandaOpen(false); setStory(null); setFlow(null); setConfirmOpen(false); setDup(null); setWhoFor(null); setCloseAsk(false) }
+    if (overlay) { setComandaOpen(false); setStory(null); setFlow(null); setConfirmOpen(false); setDup(null); setWhoOpen(false); setCloseAsk(false) }
   }, [overlay])
 
   // Algo que já está no pedido acabou enquanto a pessoa escolhia: avisa uma vez por produto.
@@ -288,10 +299,16 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
     else commitAdd(p, choices, note, forWho, qty)
   }
 
-  // Duas ou mais pessoas no celular: antes de entrar no pedido, pergunta para quem é (o nome vai para a cozinha).
+  // Mais de uma pessoa na mesa: o item entra para quem está em "Pedindo para" (começa em quem entrou neste celular).
+  // Não pergunta a cada item: quem quiser pedir para outra pessoa toca no seletor "Pedindo para" uma vez.
   function addWithChoices(p: MenuProduct, choices: string[], note: string, qty = 1) {
-    if (askWho) setWhoFor({ product: p, choices, note, qty })
-    else addForDiner(p, choices, note, '', qty)
+    addForDiner(p, choices, note, askWho ? orderingFor : '', qty)
+  }
+
+  function chooseTarget(n: string) {
+    setTarget(n); writeStore(targetKey, n)
+    setWhoOpen(false); setWhoAdding(false); setWhoNew(''); setWhoErr(null)
+    showToast(`Os próximos itens entram para ${n}.`, 2400)
   }
 
   // "Adicionar à comanda" no Feed do produto: com opções (tamanho, adicionais) segue para as Escolhas; sem opções entra direto.
@@ -424,13 +441,14 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
     setDiners(null)
     cart.clear()
     cart.resetAttempt()
-    setHomeOpen(true)
+    setScreen('home')
     await table.leave()
   }
   /** "Pedir de novo nesta mesa": recomeça sem precisar ler o QR (volta para "quem é você?"). */
   async function restartVisit() {
     writeStore(endedKey, null)
     writeStore(thanksKey, null)
+    writeStore(targetKey, null); setTarget(null)
     setThanksDone(null)
     setEnded(false)
     table.hold(false)
@@ -465,6 +483,8 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
   })()
   const askWho = otherPeople.length > 0 || myNames.length >= 2
   const dinerNames = askWho ? [...myNames, ...otherPeople] : []
+  /** Quem recebe o próximo item: a escolha guardada (se a pessoa ainda está na mesa) ou quem entrou neste celular. */
+  const orderingFor = (target && dinerNames.some((n) => norm(n) === norm(target)) ? dinerNames.find((n) => norm(n) === norm(target)) : null) ?? myNames[0] ?? ''
   const minePart: MinePart = (() => {
     const fee = tab?.serviceFeeBps ?? 0
     const items: MinePart['items'] = []
@@ -492,30 +512,40 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
       persons: myNames.length >= 2 ? myNames.map((n) => ({ name: n, cents: withFee(per.get(n) ?? 0) })) : [],
     }
   })()
+  // A comanda da mesa toda, como o atendente a vê (os totais são os da própria comanda, com a taxa de serviço).
+  const wholePart: PayPart = (() => {
+    const items: PayLine[] = []
+    for (const o of tab?.orders ?? []) {
+      if (o.status === 'CANCELED') continue
+      for (const it of o.items) items.push({ key: it.id, name: it.name, quantity: it.quantity, unitCents: it.unitPriceCents, options: describeSaved(it.choices), who: it.dinerName ?? (o.mine ? (myNames[0] ?? null) : o.deviceLabel) })
+    }
+    return { label: 'Mesa toda', items, subtotalCents: tab?.subtotalCents ?? 0, serviceFeeCents: tab?.serviceFeeCents ?? 0, totalCents: tab?.totalCents ?? 0 }
+  })()
+  const myPayPart: PayPart = { label: minePart.label, items: minePart.items.map((i) => ({ key: i.key, name: i.name, quantity: i.quantity, unitCents: i.unitCents, options: i.options, who: i.who ?? null })), subtotalCents: minePart.subtotalCents, serviceFeeCents: minePart.serviceFeeCents, totalCents: minePart.totalCents }
   // Tem mais gente na mesa além deste celular? Só então "Minha parte" e "só a minha parte" fazem sentido.
   const hasOthers = !!tab && ((state?.people ?? []).filter((n) => !myKeys.has(norm(n))).length > 0 || tab.orders.some((o) => !o.mine && o.status !== 'CANCELED') || (tab.partySize ?? 1) > Math.max(1, myNames.length))
   const canClose = phase === 'OPEN' && orderViews.some((o) => o.status !== 'CANCELED')
   const googleUrl = state?.googleReviewUrl ?? company?.googleReviewUrl ?? null
   const bellAvailable = hasCode && !!company?.features.includes('waiter_bell') && !!state?.bell
 
-  // Os avisos sobem acima da barra de baixo do cardápio (Início · Cardápio · Comanda · Garçom).
+  // Os avisos sobem acima da barra de baixo do cardápio (Início · Cardápio · Minha Comanda · Perfil).
   // Com o Feed do produto ou as Escolhas abertos não há barra embaixo: os avisos sobem acima do botão principal.
   const toastBase = story || flow ? 128 : 92
 
   const toasts = (
     <>
       <AnimatePresence>
-        {added && !showHome && (
+        {added && (
           <motion.div
             initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 24 }}
             transition={{ duration: 0.3, ease: [0.32, 0.72, 0, 1] }}
             onClick={() => openComanda('novo')}
             style={{ bottom: `calc(env(safe-area-inset-bottom) + ${toastBase}px)` }}
-            className="fixed left-1/2 -translate-x-1/2 z-[80] w-[calc(100%-32px)] max-w-[440px] rounded-2xl bg-[#1A1816] border border-[#2A2724] shadow-[0_18px_40px_-12px_rgba(0,0,0,0.7)] text-[#F5F1EC] pl-2.5 pr-2 py-2 flex items-center gap-3 cursor-pointer"
+            className="fixed left-1/2 -translate-x-1/2 z-[80] w-[calc(100%-32px)] max-w-[440px] rounded-2xl bg-c-card border border-c-line shadow-[0_18px_40px_-12px_rgba(0,0,0,0.7)] text-c-text pl-2.5 pr-2 py-2 flex items-center gap-3 cursor-pointer"
           >
             <span className="w-8 h-8 rounded-full bg-[var(--menu-accent)]/15 text-[color:var(--menu-accent)] grid place-items-center flex-shrink-0"><Check className="w-4 h-4" strokeWidth={2.2} /></span>
             <span className="flex-1 min-w-0 text-[13px] leading-snug font-medium line-clamp-2 break-words">{added}</span>
-            <span className="h-8 px-3.5 rounded-xl bg-[var(--menu-accent)] text-[#1A120C] text-[12px] font-bold grid place-items-center flex-shrink-0">Ver comanda</span>
+            <span className="h-8 px-3.5 rounded-xl bg-[var(--menu-accent)] text-c-on-accent text-[12px] font-bold grid place-items-center flex-shrink-0">Ver comanda</span>
           </motion.div>
         )}
       </AnimatePresence>
@@ -524,8 +554,8 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
           <motion.div
             role="status"
             initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 12 }}
-            style={{ bottom: `calc(env(safe-area-inset-bottom) + ${toastBase + (added && !showHome ? 62 : 0)}px)` }}
-            className="fixed left-1/2 -translate-x-1/2 z-[80] max-w-[calc(100%-32px)] rounded-2xl bg-[#1A1816] border border-[#2A2724] shadow-[0_18px_40px_-12px_rgba(0,0,0,0.7)] text-[#F5F1EC] text-[13px] px-5 py-3 pointer-events-none text-center"
+            style={{ bottom: `calc(env(safe-area-inset-bottom) + ${toastBase + (added ? 62 : 0)}px)` }}
+            className="fixed left-1/2 -translate-x-1/2 z-[80] max-w-[calc(100%-32px)] rounded-2xl bg-c-card border border-c-line shadow-[0_18px_40px_-12px_rgba(0,0,0,0.7)] text-c-text text-[13px] px-5 py-3 pointer-events-none text-center"
           >{toast}</motion.div>
         )}
       </AnimatePresence>
@@ -576,7 +606,7 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
     const r = addMyPerson(personName)
     if ('error' in r) { setPersonError(r.error); return }
     setAddPerson(false); setPersonName(''); setPersonError(null)
-    showToast(`${r.name} entrou no seu pedido. Agora cada item pergunta “para quem é?”.`, 4200)
+    showToast(`${r.name} entrou no seu pedido. Use “Pedindo para” no topo do cardápio para escolher quem recebe os itens.`, 4200)
   }
 
   /** Confirmação do chamado do garçom (a mesma no Início e no cardápio) e "Outra pessoa" neste celular. */
@@ -592,12 +622,12 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
             <Dialog.Title className="text-[21px] font-bold tracking-tight">
               {bellDialog === 'done' ? 'Garçom chamado!' : bellDialog === 'open' ? 'O garçom já foi avisado' : 'Chamar o garçom?'}
             </Dialog.Title>
-            <p className="mt-1.5 mb-5 text-[13px] leading-relaxed text-white/70">
+            <p className="mt-1.5 mb-5 text-[13px] leading-relaxed text-c-text/70">
               {bellDialog === 'done' ? `A equipe já sabe que a ${state?.table.number ? `mesa ${state.table.number}` : 'sua mesa'} precisa de ajuda. É só aguardar um instante.`
                 : bellDialog === 'open' ? 'Seu chamado continua aberto: a equipe já sabe e vai até a sua mesa. Não precisa chamar de novo.'
                 : `Vamos avisar a equipe de que a ${state?.table.number ? `mesa ${state.table.number}` : 'sua mesa'} precisa de ajuda.`}
             </p>
-            {bellError && <p role="alert" className="mb-3 rounded-[14px] bg-[#b3261e]/25 border border-[#ff8a80]/40 px-3 py-2 text-[12.5px] leading-snug">{bellError}</p>}
+            {bellError && <p role="alert" className="mb-3 rounded-[14px] bg-c-bad/15 border border-c-bad/40 text-c-text px-3 py-2 text-[12.5px] leading-snug">{bellError}</p>}
             {bellDialog === 'ask' ? (
               <div className="flex gap-2.5">
                 <button onClick={() => setBellDialog(null)} disabled={bellBusy} className={cn(BTN_GHOST_SM, 'flex-1')}>Agora não</button>
@@ -615,13 +645,13 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
           <Dialog.Overlay className={cn(MODAL_OVERLAY, 'z-[130]')} />
           <Dialog.Content className={cn(MODAL_CARD, 'z-[131]')} aria-describedby={undefined}>
             <Dialog.Title className="text-[20px] font-bold tracking-tight">Pedir para outra pessoa</Dialog.Title>
-            <p className="mt-1.5 mb-4 text-[13px] leading-relaxed text-white/70">Quem mais pede por este celular? Cada item vai perguntar “para quem é?” e a conta de cada um fica separada.</p>
+            <p className="mt-1.5 mb-4 text-[13px] leading-relaxed text-c-text/70">Quem mais pede por este celular? Cada item vai perguntar “para quem é?” e a conta de cada um fica separada.</p>
             <form onSubmit={(e) => { e.preventDefault(); submitPerson() }} className="flex flex-col gap-2.5">
               <input
                 autoFocus value={personName} onChange={(e) => { setPersonName(e.target.value); setPersonError(null) }} maxLength={40} placeholder="Nome da pessoa" aria-label="Nome da pessoa"
-                className="w-full h-12 px-4 rounded-2xl border border-[#2A2724] bg-[#131110] text-[16px] text-[#F5F1EC] placeholder:text-[#6F6860] outline-none focus:border-[color:var(--menu-accent)] transition"
+                className="w-full h-12 px-4 rounded-2xl border border-c-line bg-c-inset text-[16px] text-c-text placeholder:text-c-ph outline-none focus:border-[color:var(--menu-accent)] transition"
               />
-              {personError && <p role="alert" className="px-1 text-[12.5px] leading-snug text-[#ffb4a8]">{personError}</p>}
+              {personError && <p role="alert" className="px-1 text-[12.5px] leading-snug text-c-bad">{personError}</p>}
               <button type="submit" disabled={!personName.trim()} className={BTN_PRIMARY_SM}>Adicionar</button>
               <button type="button" onClick={() => { setAddPerson(false); setPersonError(null) }} className={BTN_GHOST_SM}>Cancelar</button>
             </form>
@@ -634,12 +664,12 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
   // ───────── telas de carregando / erro ─────────
 
   if (menu.error && !menu.data) return <Fatal message={`Não foi possível carregar o cardápio. ${menu.error}`} onRetry={() => void menu.reload()} />
-  if (!menu.data || !company) return <div className="h-dvh bg-[#0F0E0D]"><CoffeeLoader fill tone="dark" label="Carregando cardápio" /></div>
+  if (!menu.data || !company) return <div className="h-dvh bg-c-bg"><CoffeeLoader fill tone="dark" label="Carregando cardápio" /></div>
   if (hasCode && (!state || !identityReady)) {
     if (table.error?.code === 'TABLE_INACTIVE') return <Fatal hideRetry message="Esta mesa não está em uso. Procure outra mesa ou chame um atendente." onRetry={() => {}} />
     if (table.error?.code === 'TABLE_NOT_FOUND') return <Fatal hideRetry message="Não encontramos esta mesa. Leia o QR code da placa de novo ou chame um atendente." onRetry={() => {}} />
     if (table.error && !state) return <Fatal message={`Não foi possível abrir a sua mesa. ${table.error.message}`} onRetry={() => void table.enter()} />
-    return <div className="h-dvh bg-[#0F0E0D]"><CoffeeLoader fill tone="dark" label="Abrindo a sua mesa" /></div>
+    return <div className="h-dvh bg-c-bg"><CoffeeLoader fill tone="dark" label="Abrindo a sua mesa" /></div>
   }
 
   // Entrada na mesa (1ª tela da visita): quantas pessoas e quem são; para quem chega depois, "você é uma destas pessoas, ou é uma nova?".
@@ -671,25 +701,22 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
     </AnimatePresence>
   )
 
-  if (showHome) {
-    return (
-      <>
-        <Home
-          company={company} tableNumber={state?.table.number ?? null} customerName={who || name} state={state} hasTable={hasCode}
-          onOpenMenu={() => setHomeOpen(false)} onBell={askBell} bellBusy={bellBusy} onOpenReview={reopenThanks}
-          onLoyaltyJoin={async (b) => { await table.loyaltyJoin(b) }} onLoyaltyUse={async () => { await table.loyaltyUse() }} onLoyaltyForget={table.loyaltyForget}
-        />
-        {overlays}
-        {toasts}
-        {entry}
-        {dialogs}
-        {endedScreen}
-      </>
-    )
-  }
-
   if (categories.length === 0) {
     return <Fatal message="O cardápio ainda está sendo preparado. Peça ajuda a um atendente." onRetry={() => void menu.reload()} />
+  }
+
+  // Banners do painel por lugar (Início, topo do Cardápio, entre as seções).
+  const homeBanners = (menu.data.banners ?? []).filter((b) => b.placement === 'HOME')
+  const menuBanners = (menu.data.banners ?? []).filter((b) => b.placement === 'MENU')
+  const midBanners = (menu.data.banners ?? []).filter((b) => b.placement === 'MENU_MID')
+  /** O que o toque no banner faz: abrir o cardápio, um produto, uma categoria ou um link. Destino que sumiu já vem como "sem ação" do servidor. */
+  function onBannerAction(b: MenuBanner) {
+    if (b.action === 'MENU') setScreen('menu')
+    else if (b.action === 'PRODUCT' && b.productId) {
+      const pr = products.get(b.productId)
+      if (pr) { setScreen('menu'); setAdded(null); setStory(pr) }
+    } else if (b.action === 'CATEGORY' && b.categoryId) { setScreen('menu'); setCatFocus({ categoryId: b.categoryId, n: Date.now() }) }
+    else if (b.action === 'LINK' && b.url && /^https?:\/\//i.test(b.url)) window.open(b.url, '_blank', 'noopener,noreferrer')
   }
 
   const categoryOf = (pr: MenuProduct) => categories.find((c) => c.products.some((x) => x.id === pr.id))?.name ?? null
@@ -699,15 +726,33 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
   const flowProduct = flow ? { ...flow, soldOut: isSoldOut(flow) } : null
 
   return (
-    <div className="h-dvh bg-[#0B0A09] overflow-hidden">
-      <div className="relative h-full mx-auto max-w-[480px] overflow-hidden bg-[#0B0A09] select-none">
-        <Cardapio
-          tableNumber={state?.table.number ?? null} customerName={who}
-          categories={categories} canComanda={canComanda} notice={blockedNotice} draftCount={cart.count}
-          hasHome={hasHome}
-          bell={{ available: bellAvailable, open: !!state?.bell?.open, busy: bellBusy }}
-          onOpenProduct={(pr) => { setAdded(null); setStory(pr) }} onOpenComanda={() => openComanda()} onHome={() => setHomeOpen(true)} onBell={askBell}
-        />
+    <div className="h-dvh bg-c-bg overflow-hidden">
+      <div className="relative h-full mx-auto max-w-[480px] overflow-hidden bg-c-bg select-none">
+        {screen === 'home' && (
+          <Home
+            company={company} tableNumber={state?.table.number ?? null} customerName={who || name} state={state} hasTable={hasCode}
+            banners={homeBanners} onBannerAction={onBannerAction}
+            onOpenMenu={() => setScreen('menu')} onBell={askBell} bellBusy={bellBusy} onOpenReview={reopenThanks}
+          />
+        )}
+        {/* O cardápio fica montado (só escondido) ao trocar de tela: a busca, a categoria e a rolagem continuam onde estavam. */}
+        <div className={cn('absolute inset-0', screen !== 'menu' && 'hidden')}>
+          <Cardapio
+            company={company} tableNumber={state?.table.number ?? null} customerName={who || name}
+            categories={categories} showcases={menu.data.showcases ?? []} topBanners={menuBanners} midBanners={midBanners}
+            canAdd={canAdd} canComanda={canComanda} notice={blockedNotice} draftCount={cart.count}
+            orderingFor={askWho && canAdd && orderingFor ? { name: orderingFor, onChange: () => setWhoOpen(true) } : null}
+            paused={screen !== 'menu'} focus={catFocus} onBannerAction={onBannerAction}
+            onOpenProduct={(pr) => { setAdded(null); setStory(pr) }} onAdd={requestAdd} onOpenComanda={() => openComanda()}
+          />
+        </div>
+        {screen === 'profile' && (
+          <Perfil
+            company={company} tableNumber={state?.table.number ?? null} customerName={who || name} state={state} hasTable={hasCode}
+            onLoyaltyJoin={async (b) => { await table.loyaltyJoin(b) }} onLoyaltyUse={async () => { await table.loyaltyUse() }} onLoyaltyForget={table.loyaltyForget}
+          />
+        )}
+        <BottomNav screen={screen} onGo={setScreen} canComanda={canComanda} draftCount={cart.count} onOpenComanda={() => openComanda()} />
 
         {/* Feed do produto → (se tiver opções) Escolhas e Revisão */}
         <AnimatePresence>
@@ -737,7 +782,7 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
             <Dialog.Overlay className={cn(MODAL_OVERLAY, 'z-[59]')} />
             <Dialog.Content className={cn(MODAL_CARD, 'z-[60]')} aria-describedby={undefined}>
               <Dialog.Title className="text-[19px] font-bold tracking-tight">Você já adicionou este item</Dialog.Title>
-              <p className="mt-1.5 mb-4 text-[13px] leading-relaxed text-white/70">
+              <p className="mt-1.5 mb-4 text-[13px] leading-relaxed text-c-text/70">
                 {dup ? `${dup.product.name}${describeChoices(dup.product, dup.choices).length ? ` (${describeChoices(dup.product, dup.choices).join(' · ')})` : ''}${dup.who ? ` para ${dup.who}` : ''} já está nos seus novos pedidos (${dup.qty}×). Quer adicionar mais uma unidade?` : ''}
               </p>
               <div className="flex gap-2.5">
@@ -748,44 +793,55 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
           </Dialog.Portal>
         </Dialog.Root>
 
-        {/* Mais de uma pessoa na mesa: para quem é este item? Eu, outra pessoa da mesa, ou uma pessoa nova (o nome vai para a cozinha) */}
-        <Dialog.Root open={!!whoFor} onOpenChange={(o) => { if (!o) { setWhoFor(null); setWhoAdding(false); setWhoNew(''); setWhoErr(null) } }}>
+        {/* Mais de uma pessoa na mesa: escolhe uma vez "Pedindo para quem?". Uma linha por pessoa (eu primeiro, depois as outras) e "Outra pessoa" no fim */}
+        <Dialog.Root open={whoOpen} onOpenChange={(o) => { if (!o) { setWhoOpen(false); setWhoAdding(false); setWhoNew(''); setWhoErr(null) } }}>
           <Dialog.Portal>
             <Dialog.Overlay className={cn(MODAL_OVERLAY, 'z-[59]')} />
             <Dialog.Content className={cn(MODAL_CARD, 'z-[60] max-h-[86dvh] overflow-y-auto')} aria-describedby={undefined}>
-              <Dialog.Title className="text-[19px] font-bold tracking-tight">Para quem é?</Dialog.Title>
-              <p className="mt-1.5 mb-4 text-[13px] leading-relaxed text-white/70">
-                {whoFor ? `${whoFor.product.name}${describeChoices(whoFor.product, whoFor.choices).length ? ` (${describeChoices(whoFor.product, whoFor.choices).join(' · ')})` : ''}: a cozinha vai saber de quem é.` : ''}
-              </p>
+              <Dialog.Title className="text-[20px] font-bold tracking-tight">Pedindo para quem?</Dialog.Title>
+              <p className="mt-1.5 mb-4 text-[13.5px] leading-snug text-c-text/60">Os próximos itens entram para a pessoa escolhida. Dá para trocar a qualquer hora.</p>
               {(() => {
-                const pick = (n: string) => { if (whoFor) addForDiner(whoFor.product, whoFor.choices, whoFor.note, n, whoFor.qty); setWhoFor(null); setWhoAdding(false); setWhoNew(''); setWhoErr(null) }
                 const addNew = () => {
                   const r = addMyPerson(whoNew)
                   if ('error' in r) { setWhoErr(r.error); return }
-                  pick(r.name)
+                  chooseTarget(r.name)
+                }
+                const Row = ({ name, mine }: { name: string; mine: boolean }) => {
+                  const on = norm(name) === norm(orderingFor)
+                  return (
+                    <button
+                      onClick={() => chooseTarget(name)} aria-pressed={on}
+                      className={cn('flex w-full items-center gap-3 rounded-2xl border bg-c-inset px-3 py-2.5 text-left transition active:scale-[0.985] hover:border-[color:var(--menu-accent)]', on ? 'border-[color:var(--menu-accent)]' : 'border-c-line')}
+                    >
+                      <span aria-hidden className={cn('grid size-10 shrink-0 place-items-center rounded-full text-[16px] font-bold', mine ? 'bg-[var(--menu-accent)] text-c-on-accent' : 'bg-c-line text-c-text')}>{name.trim().charAt(0).toUpperCase()}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[16px] font-semibold leading-tight text-c-text">{name}</span>
+                        {mine && <span className="block text-[12.5px] leading-tight text-c-text/55">{myNames.length === 1 ? 'Para mim' : 'Neste celular'}</span>}
+                      </span>
+                      {on ? <Check aria-hidden className="size-5 shrink-0 text-[color:var(--menu-accent)]" strokeWidth={2.4} /> : <ChevronRight aria-hidden className="size-4 shrink-0 text-c-text/35" strokeWidth={2} />}
+                    </button>
+                  )
                 }
                 return (
                   <div className="flex flex-col gap-2">
-                    {myNames.map((n) => (
-                      <button key={`me-${n}`} onClick={() => pick(n)} className={BTN_PRIMARY_SM}>{myNames.length === 1 ? `Para mim, ${n}` : `Para ${n}`}</button>
-                    ))}
-                    {otherPeople.length > 0 && <p className="mt-1.5 px-1 text-[12px] font-semibold text-white/55">Outras pessoas da mesa</p>}
-                    {otherPeople.map((n) => (
-                      <button key={`o-${n}`} onClick={() => pick(n)} className={BTN_GHOST_SM}>Para {n}</button>
-                    ))}
+                    {myNames.map((n) => <Row key={`me-${n}`} name={n} mine />)}
+                    {otherPeople.map((n) => <Row key={`o-${n}`} name={n} mine={false} />)}
                     {whoAdding ? (
-                      <form onSubmit={(e) => { e.preventDefault(); addNew() }} className="mt-1 flex flex-col gap-2">
+                      <form onSubmit={(e) => { e.preventDefault(); addNew() }} className="mt-1 flex flex-col gap-2 rounded-2xl border border-c-line bg-c-inset p-3">
                         <input
-                          autoFocus value={whoNew} onChange={(e) => { setWhoNew(e.target.value); setWhoErr(null) }} maxLength={40} placeholder="Nome da pessoa nova" aria-label="Nome da pessoa nova"
-                          className="w-full h-12 px-4 rounded-2xl border border-[#2A2724] bg-[#0F0E0D] text-[15px] text-[#F5F1EC] placeholder:text-[#6F6860] outline-none focus:border-[color:var(--menu-accent)] transition"
+                          autoFocus value={whoNew} onChange={(e) => { setWhoNew(e.target.value); setWhoErr(null) }} maxLength={40} placeholder="Nome da pessoa" aria-label="Nome da pessoa nova"
+                          className="w-full h-12 px-4 rounded-xl border border-c-line bg-c-bg text-[15px] text-c-text placeholder:text-c-ph outline-none focus:border-[color:var(--menu-accent)] transition"
                         />
-                        {whoErr && <p role="alert" className="px-1 text-[12.5px] leading-snug text-[#ffb4a8]">{whoErr}</p>}
+                        {whoErr && <p role="alert" className="px-1 text-[12.5px] leading-snug text-c-bad">{whoErr}</p>}
                         <button type="submit" disabled={!whoNew.trim()} className={BTN_PRIMARY_SM}>Adicionar e pedir para ela</button>
                       </form>
                     ) : (
-                      <button onClick={() => setWhoAdding(true)} className="h-12 w-full rounded-2xl border border-dashed border-[#3A352F] text-[14px] font-semibold text-[color:var(--menu-accent)] flex items-center justify-center gap-2 active:scale-[0.98] transition">+ Adicionar outra pessoa</button>
+                      <button onClick={() => setWhoAdding(true)} className="flex w-full items-center gap-3 rounded-2xl border border-dashed border-c-line2 px-3 py-2.5 text-left transition active:scale-[0.985] hover:border-[color:var(--menu-accent)]">
+                        <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full border border-dashed border-c-line2 text-[color:var(--menu-accent)]"><Plus className="size-5" strokeWidth={2} /></span>
+                        <span className="text-[15px] font-semibold text-[color:var(--menu-accent)]">Outra pessoa</span>
+                      </button>
                     )}
-                    <button onClick={() => setWhoFor(null)} className="h-11 w-full rounded-2xl text-[13.5px] font-medium text-white/60 active:scale-[0.98] transition">Cancelar</button>
+                    <button onClick={() => setWhoOpen(false)} className="mt-1 h-11 w-full rounded-2xl text-[13.5px] font-medium text-c-text/60 active:scale-[0.98] transition">Fechar</button>
                   </div>
                 )
               })()}
@@ -810,28 +866,28 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
             <Dialog.Overlay className={cn(MODAL_OVERLAY, 'z-[55]')} />
             <Dialog.Content className={cn(MODAL_CARD, 'z-[56]')} aria-describedby={undefined}>
               <Dialog.Title className="text-[20px] font-bold tracking-tight">Enviar pedido</Dialog.Title>
-              <p className="mt-1 mb-4 text-[12.5px] text-white/65">
+              <p className="mt-1 mb-4 text-[12.5px] text-c-text/65">
                 {state?.table.number ? `Mesa ${state.table.number} · ` : ''}{who ? `${who} · ` : ''}{draftLines.length} {draftLines.length === 1 ? 'item' : 'itens'}
               </p>
-              <ul className="rounded-[18px] border border-[#2A2724] bg-[#131110] px-3 py-2.5 mb-3 max-h-48 overflow-y-auto flex flex-col gap-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <ul className="rounded-[18px] border border-c-line bg-c-inset px-3 py-2.5 mb-3 max-h-48 overflow-y-auto flex flex-col gap-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {draftLines.map((l) => (
                   <li key={l.key} className="flex items-start gap-2.5">
                     <Thumb src={l.image} name={l.name} className="w-9 h-9 rounded-lg flex-shrink-0 text-[14px]" />
                     <div className="flex-1 min-w-0">
                       <div className="text-[13px] break-words">{l.qty}× {l.name}</div>
-                      {l.options.map((o) => <div key={o} className="text-[11px] leading-snug text-white/60 break-words">{o}</div>)}
-                      {l.note && <div className="text-[11px] leading-snug italic text-white/60 break-words">obs: {l.note}</div>}
+                      {l.options.map((o) => <div key={o} className="text-[11px] leading-snug text-c-text/60 break-words">{o}</div>)}
+                      {l.note && <div className="text-[11px] leading-snug italic text-c-text/60 break-words">obs: {l.note}</div>}
                     </div>
                     <span className="whitespace-nowrap text-[13px] font-semibold tabular-nums">{brl(l.unitCents * l.qty)}</span>
                   </li>
                 ))}
               </ul>
               <div className="flex items-baseline justify-between px-1">
-                <span className="text-[14px] text-white/75">Itens deste pedido</span>
+                <span className="text-[14px] text-c-text/75">Itens deste pedido</span>
                 <strong className="text-[22px] font-bold tracking-tight tabular-nums">{brl(cart.totalCents)}</strong>
               </div>
-              {!!state?.serviceFeeBps && <p className="mt-1 mb-3 px-1 text-[11.5px] leading-snug text-white/55">A taxa de serviço ({(state.serviceFeeBps / 100).toLocaleString('pt-BR')}%) é somada só na conta final da comanda.</p>}
-              {sendError && <p role="alert" className="mb-3 rounded-[14px] bg-[#b3261e]/25 border border-[#ff8a80]/40 px-3 py-2 text-[12.5px] leading-snug">{sendError}</p>}
+              {!!state?.serviceFeeBps && <p className="mt-1 mb-3 px-1 text-[11.5px] leading-snug text-c-text/55">A taxa de serviço ({(state.serviceFeeBps / 100).toLocaleString('pt-BR')}%) é somada só na conta final da comanda.</p>}
+              {sendError && <p role="alert" className="mb-3 rounded-[14px] bg-c-bad/15 border border-c-bad/40 text-c-text px-3 py-2 text-[12.5px] leading-snug">{sendError}</p>}
               <div className={cn('flex flex-col gap-2', !state?.serviceFeeBps && 'mt-4')}>
                 <button onClick={() => void sendOrder()} disabled={sending || draftLines.length === 0} className={BTN_PRIMARY_SM}>
                   {sending ? 'Enviando…' : (<><Check className="w-4 h-4" strokeWidth={2} /> Confirmar pedido</>)}
@@ -849,8 +905,8 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
             <Dialog.Content className={cn(MODAL_CARD, 'z-[66] text-center px-6 py-7')} aria-describedby={undefined}>
               <motion.div initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 220, damping: 16, delay: 0.05 }} className="w-14 h-14 rounded-full bg-[var(--menu-accent)]/15 text-[color:var(--menu-accent)] grid place-items-center mx-auto mb-4"><Check className="w-7 h-7" strokeWidth={1.8} /></motion.div>
               <Dialog.Title className="text-[22px] font-bold tracking-tight">Pedido enviado!</Dialog.Title>
-              <p className="mt-1.5 text-[13px] text-white/75">{state?.table.number ? `Mesa ${state.table.number} · ` : ''}Pedido #{success?.number} · {brl(success?.totalCents ?? 0)}</p>
-              <p className="mt-1 mb-5 text-[12px] leading-relaxed text-white/55">A cozinha já foi avisada. Acompanhe o andamento na comanda da mesa.</p>
+              <p className="mt-1.5 text-[13px] text-c-text/75">{state?.table.number ? `Mesa ${state.table.number} · ` : ''}Pedido #{success?.number} · {brl(success?.totalCents ?? 0)}</p>
+              <p className="mt-1 mb-5 text-[12px] leading-relaxed text-c-text/55">A cozinha já foi avisada. Acompanhe o andamento na comanda da mesa.</p>
               <div className="flex flex-col gap-2">
                 <button onClick={() => { setSuccess(null); openComanda('mesa') }} className={BTN_PRIMARY_SM}>Acompanhar pedido</button>
                 <button onClick={() => setSuccess(null)} className={BTN_GHOST_SM}>Continuar pedindo</button>
@@ -861,7 +917,8 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
 
         {/* Encerrar a comanda: "Como você quer pagar?" (forma de pagamento da V1) e só depois pede a conta */}
         <PaymentChoice
-          open={closeAsk} tableNumber={state?.table.number ?? null} totalCents={tab?.totalCents ?? 0} canSplit={hasOthers} mine={{ label: minePart.label, cents: minePart.totalCents }}
+          open={closeAsk} tableNumber={state?.table.number ?? null} serviceFeeBps={tab?.serviceFeeBps ?? state?.serviceFeeBps ?? 0}
+          canSplit={hasOthers} allowWhole={!!state?.payWholeTable} mine={myPayPart} whole={wholePart}
           busy={closing} error={billError}
           onConfirm={(choice) => void requestBill(choice)}
           onClose={() => { if (!closing) { setCloseAsk(false); setBillError(null); openComanda('mesa') } }}

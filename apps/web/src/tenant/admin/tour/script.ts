@@ -88,9 +88,17 @@ export function menuFor(role: TourRole, f: Flags): { title?: string; pages: Page
   const salon: Page[] = f.salon ? ['salao'] : []
   const counter: Page[] = f.viaCounter ? ['balcao'] : []
   if (role === 'owner') return [{ title: 'No dia a dia', pages: ['hoje', ...counter, ...salon, 'cozinha', 'comandas', 'caixa'] }, { title: 'Minha casa', pages: ['cardapio', ...(f.stock ? (['estoque'] as Page[]) : [])] }]
-  if (role === 'counter') return [{ pages: [...counter, ...salon, 'cozinha', 'comandas', 'caixa'] }]
+  // O cargo Balcão tem uma tela só (pedido novo, em preparo e saiu da cozinha): sem "Cozinha" separada.
+  if (role === 'counter') return [{ pages: ['balcao', ...salon, 'comandas', 'caixa'] }]
   if (role === 'waiter') return [{ title: 'No salão', pages: [...(f.salon ? salon : (['comandas'] as Page[])), 'levar'] }]
   return []
+}
+
+/** Para o cargo Balcão a cozinha é uma parte da própria tela "Balcão": o passo vai para ela e o número do menu também. */
+const inBalcao = (st: Step): Step => {
+  if (st.page !== 'cozinha') return st
+  const { cozinha, ...rest } = st.snap.badges
+  return { ...st, page: 'balcao', snap: { ...st.snap, badges: cozinha ? { ...rest, balcao: cozinha } : rest } }
 }
 
 /** A tela onde as mesas aparecem: o Salão, ou Comandas quando a empresa não tem o recurso Salão. */
@@ -153,24 +161,27 @@ export function buildSteps(role: TourRole, s: Sample, f: Flags): Step[] {
 
   // ───── Balcão ─────
   if (role === 'counter') {
+    // O Balcão NÃO vê a fila da cozinha: o pedido enviado some da tela até a cozinha começar a preparar ("Em preparo"), e volta em "Saiu da cozinha".
+    const afterSend: Step[] = [
+      { page: 'balcao', time: 'Sábado · 12:44', title: f.viaCounter ? 'Agora o pedido é da cozinha' : 'O pedido foi para a cozinha', text: 'O pedido saiu da sua tela: a fila da cozinha é da cozinha, o Balcão não a vê. Só aparece aqui um aviso de quantos pedidos aguardam lá.', why: 'Assim a tela do balcão fica limpa: nela só tem o que você pode fazer algo ou precisa acompanhar.', next: 'Passar alguns minutos', snap: S({ order: 'novo' }) },
+      { page: 'balcao', time: 'Sábado · 12:47', title: 'A cozinha começou a fazer', text: 'Quando a cozinha começa, o pedido aparece na coluna Em preparo. É só para você acompanhar.', next: 'Passar mais alguns minutos', snap: S({ order: 'preparo' }) },
+      { page: 'balcao', time: 'Sábado · 12:50', title: 'Saiu da cozinha', text: 'Na coluna Saiu da cozinha fica o que já pode ir para a mesa. Quem leva é avisado. Depois da entrega, o pedido sai daqui.', next: 'Passar 20 minutos', snap: S({ order: 'pronto' }) },
+    ]
     const start: Step[] = f.viaCounter
       ? [
         { page: 'balcao', time: 'Sábado · 12:40', title: 'Você começa pelo Balcão', text: 'Os pedidos dos clientes chegam aqui primeiro. Você confere e envia para a cozinha. Agora não há nenhum esperando.', next: 'Esperar um pedido', snap: S({}) },
         { page: 'balcao', time: 'Sábado · 12:42', title: 'Chegou um pedido da Mesa 5', text: `O cliente pediu ${s.order} pelo celular. Veja os avisos que apareceram juntos.`, why: 'Nesta casa o pedido passa pelo balcão antes da cozinha. Por isso a cozinha ainda não o vê: ele só chega lá depois que você enviar. O dono pode mudar isso em Ajustes.', ding: 'normal', sound: true, next: 'Entendi, e agora?', snap: S({ order: 'balcao', toast: 'balcao', badges: { balcao: 1 } }) },
         { page: 'balcao', time: 'Sábado · 12:43', title: 'Envie para a cozinha', text: 'Confira o pedido e toque em Enviar para a cozinha.', why: 'Se algo estiver errado, dá para cancelar aqui, com um motivo, antes de a cozinha perder tempo.', target: 'send', next: 'Enviar para a cozinha', snap: S({ order: 'balcao', badges: { balcao: 1 } }) },
-        { page: 'cozinha', time: 'Sábado · 12:44', title: 'Agora o pedido é da cozinha', text: 'O pedido apareceu na coluna Novos da Cozinha, com som para quem está lá. A partir daqui é com ela: preparar e marcar como pronto.', next: 'Passar alguns minutos', snap: S({ order: 'novo' }) },
-        { page: 'cozinha', time: 'Sábado · 12:50', title: 'Pronto para levar à mesa', text: 'Na coluna Pronto fica o que já pode ir para a mesa. Quem leva é avisado. Depois da entrega, o pedido sai daqui.', next: 'Passar 20 minutos', snap: S({ order: 'pronto' }) },
+        ...afterSend,
       ]
       : [
-        { page: 'cozinha', time: 'Sábado · 12:40', title: 'Você começa pela Cozinha', text: 'Nesta casa o pedido do cliente vai direto para a cozinha, e você acompanha daqui. Agora está calmo: só a Mesa 7 está sendo preparada.', next: 'Esperar um pedido', snap: S({}) },
-        ...kitchenSteps(s, {
-          kitchenOwner: true,
-          intro: 'O cliente pediu pelo celular, escaneando o QR Code da mesa. Repare nos avisos que apareceram juntos.',
-          why: 'O som chama quem está longe do tablet. A notificação no canto diz de qual mesa veio. O pedido novo ganha um cartão na coluna Novos. Assim ninguém precisa ficar olhando a tela o tempo todo.',
-        }),
+        { page: 'balcao', time: 'Sábado · 12:40', title: 'Você começa pelo Balcão', text: 'Nesta casa o pedido do cliente vai direto para a cozinha. Daqui você acompanha só o que está em preparo e o que já saiu. Agora está calmo: só a Mesa 7 está sendo preparada.', next: 'Esperar um pedido', snap: S({}) },
+        { page: 'balcao', time: 'Sábado · 12:42', title: 'A Mesa 5 pediu', text: `O cliente pediu ${s.order} pelo celular. O pedido foi direto para a cozinha.`, why: 'A cozinha recebe o aviso e o som. O Balcão não vê a fila de pedidos novos: só o que a cozinha já começou.', next: 'Entendi, e agora?', snap: S({ order: 'novo' }) },
+        { page: 'balcao', time: 'Sábado · 12:47', title: 'A cozinha começou a fazer', text: 'Quando a cozinha começa, o pedido aparece na coluna Em preparo. É só para você acompanhar.', next: 'Passar mais alguns minutos', snap: S({ order: 'preparo' }) },
+        { page: 'balcao', time: 'Sábado · 12:50', title: 'Saiu da cozinha', text: 'Na coluna Saiu da cozinha fica o que já pode ir para a mesa. Quem leva é avisado. Depois da entrega, o pedido sai daqui.', next: 'Passar 20 minutos', snap: S({ order: 'pronto' }) },
       ]
     return [
-      ...start,
+      ...start.map(inBalcao),
       ...billSteps(s, f, 'staff'),
       paid('Ver o Caixa', 'A comanda foi fechada e a Mesa 5 voltou a Livre, pronta para o próximo cliente. O valor já entrou no Caixa.'),
       { page: 'caixa', time: 'Sábado · 18:00', title: 'O Caixa soma o dia', text: 'Aqui você vê quanto entrou em Pix, cartão e dinheiro. No fim do expediente, toque em Fechar caixa para conferir o que tem na gaveta.', why: 'Fechar todo dia evita diferença que ninguém sabe de onde veio.', next: 'Terminar o tutorial', snap: S({ order: 'entregue', bill: 'pago' }) },

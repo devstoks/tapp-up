@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect } from 'react'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { Spinner } from '../panel/ui'
 import type { TenantInfo } from './types'
+import { inkOn } from './customer/ui/ink'
 
 export type { TenantInfo }
 
@@ -16,16 +17,23 @@ const PublicMenu = lazy(() => import('./PublicMenu'))
  *   /m/<código>  → cardápio já sabendo a mesa (é o que o QR e a tag NFC abrem)
  *   /admin/...   → painel do restaurante (login do dono e da equipe)
  */
-/** Pinta o cardápio do cliente na cor da empresa (versão para fundo escuro). Sem cor vinda da API, fica a laranja padrão do CSS. */
+
+/**
+ * Pinta o cardápio do cliente na cor da empresa. Entrega as duas versões da cor, e o tema (escuro ou claro) escolhe qual vale
+ * (ver index.css): night/night2 para fundo escuro; main/deep/soft para fundo claro. Sem cor vinda da API, ficam as laranjas padrão do CSS.
+ */
 function MenuTheme({ tenant }: { tenant: TenantInfo }) {
-  const night = tenant.identity?.night
-  const night2 = tenant.identity?.night2
+  const id = tenant.identity
   useEffect(() => {
+    if (!id) return
     const root = document.documentElement
-    if (night) root.style.setProperty('--menu-accent', night)
-    if (night2) root.style.setProperty('--menu-accent-2', night2)
-    return () => { root.style.removeProperty('--menu-accent'); root.style.removeProperty('--menu-accent-2') }
-  }, [night, night2])
+    const vars: Record<string, string | undefined> = {
+      '--menu-accent-dark': id.night, '--menu-accent-dark-2': id.night2,
+      '--menu-main': id.main, '--menu-deep': id.deep, '--menu-soft': id.soft, '--menu-on-main': id.main ? inkOn(id.main) : undefined,
+    }
+    for (const [k, v] of Object.entries(vars)) if (v) root.style.setProperty(k, v)
+    return () => { for (const k of Object.keys(vars)) root.style.removeProperty(k) }
+  }, [id])
   return null
 }
 

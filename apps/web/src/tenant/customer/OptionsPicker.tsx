@@ -13,10 +13,10 @@ export type Tone = 'dark' | 'light' | 'night'
 const T = {
   /** O redesign do cliente: fundo #0F0E0D, cartões #1A1816 e seleção âmbar. */
   night: {
-    title: 'text-[#F5F1EC]', sub: 'text-[#A39C94]', badgeReq: 'bg-[var(--menu-accent)] text-[#1A120C]', badgeOpt: 'border border-[#3A352F] text-[#A39C94]',
-    card: 'bg-[#1A1816] border-[#2A2724] text-[#F5F1EC]', cardOn: 'border-[color:var(--menu-accent)] bg-[var(--menu-accent)]/10 ring-1 ring-[color:var(--menu-accent)]',
-    check: 'bg-[var(--menu-accent)] text-[#1A120C]', box: 'bg-[#1A1816] border-[#2A2724] text-[#F5F1EC]', line: 'border-[#2A2724]', muted: 'text-[#A39C94]',
-    hoverCard: 'hover:outline-[color:var(--menu-accent)]', hoverHead: 'hover:bg-white/10',
+    title: 'text-c-text', sub: 'text-c-muted', badgeReq: 'bg-[var(--menu-accent)] text-c-on-accent', badgeOpt: 'border border-c-line2 text-c-muted',
+    card: 'bg-c-card border-c-line text-c-text', cardOn: 'border-[color:var(--menu-accent)] bg-[var(--menu-accent)]/10 ring-1 ring-[color:var(--menu-accent)]',
+    check: 'bg-[var(--menu-accent)] text-c-on-accent', box: 'bg-c-card border-c-line text-c-text', line: 'border-c-line', muted: 'text-c-muted',
+    hoverCard: 'hover:outline-[color:var(--menu-accent)]', hoverHead: 'hover:bg-c-text/10',
   },
   dark: {
     title: 'text-white', sub: 'text-white/60', badgeReq: 'bg-white text-[#1f1a14]', badgeOpt: 'bg-white/12 text-white/80',
@@ -161,7 +161,7 @@ function GroupBlock({ g, value, onChange, t, tone, organize, freshId }: GroupBlo
   const compact = tone === 'night' && single && g.choices.length <= 3 && !g.choices.some((c) => c.imageUrl)
   const newGroup = freshId === g.id
   // -m-2 + p-2 se anulam (nada muda de lugar); só dão espaço para o anel do "grupo novo" aparecer inteiro.
-  const cls = cn(freshId !== undefined && '-m-2 rounded-3xl p-2', newGroup && 'fresh-ring', lifted && cn('rounded-3xl shadow-[0_20px_40px_-16px_rgba(0,0,0,.55)] ring-1 ring-black/10', tone === 'dark' ? 'bg-[#1c120a]' : 'bg-[#F5F1E8]'))
+  const cls = cn(freshId !== undefined && '-m-2 rounded-3xl p-2', newGroup && 'fresh-ring', lifted && cn('rounded-3xl shadow-[0_20px_40px_-16px_rgba(0,0,0,.55)] ring-1 ring-black/10', tone === 'dark' ? 'bg-[#1c120a]' : tone === 'night' ? 'bg-c-card' : 'bg-[#F5F1E8]'))
 
   const content = (
     <>

@@ -34,7 +34,8 @@ const waitTone = (min: number) => (min >= 15 ? 'bg-bad-soft text-bad' : min >= 8
 /** Mesa como no Salão: "7" vira "07". */
 const pad = (n: string) => (/^\d$/.test(n) ? `0${n}` : n)
 
-function OrderCard({ o, now, busy, onMove, onCancel }: { o: StaffOrder; now: number; busy: boolean; onMove: (to: OrderStatus) => void; onCancel?: () => void }) {
+/** `tag`: texto curto ao lado do número do pedido (ex.: "Preparando · 2º da fila"). `printLabel`: de onde sai o papel (Cozinha ou Balcão). */
+export function OrderCard({ o, now, busy, onMove, onCancel, tag, printLabel = 'Cozinha' }: { o: StaffOrder; now: number; busy: boolean; onMove: (to: OrderStatus) => void; onCancel?: () => void; tag?: string; printLabel?: string }) {
   const waiting = o.status === 'RECEIVED' || o.status === 'PREPARING'
   // Esperando: tempo desde que o pedido chegou. Pronto: tempo desde que ficou pronto (quanto ele já está esperando o garçom).
   const min = minutesSince(o.status === 'READY' && o.readyAt ? o.readyAt : o.createdAt, now)
@@ -47,6 +48,7 @@ function OrderCard({ o, now, busy, onMove, onCancel }: { o: StaffOrder; now: num
         <div className="min-w-0">
           <p className="text-xl font-bold leading-tight">Mesa {pad(o.tableNumber)}</p>
           <p className="text-sm text-muted">Pedido {o.number} · {o.deviceLabel}</p>
+          {tag && <p className="mt-1 inline-block rounded-full bg-soft px-2.5 py-0.5 text-[13px] font-semibold text-ink">{tag}</p>}
         </div>
         <span className={cx('shrink-0 rounded-full px-3 py-1 text-sm font-bold tabular-nums', waiting ? waitTone(min) : 'bg-soft text-muted')} title={o.status === 'READY' ? 'Tempo desde que ficou pronto' : 'Tempo desde que o pedido chegou'}>
           {waitLabel(min)}
@@ -75,7 +77,7 @@ function OrderCard({ o, now, busy, onMove, onCancel }: { o: StaffOrder; now: num
         <span className="flex flex-wrap items-center">
           {o.status === 'RECEIVED' && <button disabled={busy} onClick={() => onMove('READY')} title="Café simples: já sai pronto" className="min-h-11 rounded-lg px-1.5 text-sm font-semibold text-muted hover:bg-soft hover:text-ink disabled:opacity-50">Já está pronto</button>}
           {back && <button disabled={busy} onClick={() => onMove(back)} title="Voltar o pedido um passo" aria-label="Voltar o pedido um passo" className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-sm text-muted hover:bg-soft hover:text-ink disabled:opacity-50"><Undo2 className="size-4" aria-hidden /> Voltar</button>}
-          <PrintButton label={`Imprimir o pedido ${o.number}`} onClick={() => printer.order(o, 'Cozinha')} />
+          <PrintButton label={`Imprimir o pedido ${o.number}`} onClick={() => printer.order(o, printLabel)} />
         </span>
         {onCancel && o.status !== 'DELIVERED' && o.status !== 'CANCELED' && <button disabled={busy} onClick={onCancel} title="Cancelar este pedido" aria-label={`Cancelar o pedido ${o.number}`} className="min-h-11 rounded-lg px-1.5 text-sm text-bad hover:bg-bad-soft disabled:opacity-50">Cancelar</button>}
       </div>

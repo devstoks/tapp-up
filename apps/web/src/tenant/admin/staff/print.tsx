@@ -165,16 +165,16 @@ export function memberTicketHtml(tab: TabDetailData, member: TabMember, company:
 }
 
 // ───────── Peças de tela ─────────
-/** Botão "Imprimir" discreto. Só aparece quando a casa ligou a impressão (`printTickets`). */
+/** Botão "Imprimir" (com borda, para ser fácil de tocar). Só aparece quando a casa ligou a impressão (`printTickets`). */
 export function PrintButton({ label, onClick, className = '' }: { label: string; onClick: () => void; className?: string }) {
   const { settings } = useLive()
   if (!settings?.printTickets) return null
   return (
     <button
       type="button" onClick={onClick} title={label} aria-label={label}
-      className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-muted transition hover:bg-soft hover:text-ink ${className}`}
+      className={`inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-edge bg-card px-3.5 text-sm font-semibold text-ink transition hover:bg-soft active:scale-[0.98] ${className}`}
     >
-      <Printer className="size-4" aria-hidden /> Imprimir
+      <Printer className="size-[18px]" aria-hidden /> Imprimir
     </button>
   )
 }

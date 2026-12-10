@@ -87,7 +87,7 @@ export function ProductStory({ product, businessName, logoUrl, categoryName, can
   return createPortal(
     <motion.div
       role="dialog" aria-modal="true" aria-label={product.name} data-testid="product-story" data-no-swipe
-      className="fixed inset-0 z-[57] bg-black"
+      className="cust-force-dark fixed inset-0 z-[57] bg-black"
       initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}
     >
       <motion.div

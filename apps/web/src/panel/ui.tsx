@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { Loader2, X } from 'lucide-react'
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 
@@ -134,7 +135,8 @@ export function Modal({ title, onClose, children, wide, xl, bare, dirty }: { tit
     const prev = document.activeElement as HTMLElement | null
     // Foco inicial: o primeiro campo de digitar. Sem campo (só confirmação), o próprio modal, para o teclado já estar dentro dele.
     const dialog = ref.current
-    ;(dialog?.querySelector<HTMLElement>('input:not([type="hidden"]),select,textarea') ?? dialog)?.focus({ preventScroll: true })
+    // `data-autofocus` marca o campo que deve receber o foco (ex.: o valor do pagamento, que não deve abrir o teclado do tablet por outro campo).
+    ;(dialog?.querySelector<HTMLElement>('[data-autofocus]') ?? dialog?.querySelector<HTMLElement>('input:not([type="hidden"]),select,textarea') ?? dialog)?.focus({ preventScroll: true })
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       if (live.current.asking) setAsking(false) // Esc na pergunta = "continuar editando"
@@ -160,7 +162,8 @@ export function Modal({ title, onClose, children, wide, xl, bare, dirty }: { tit
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
   }, [unsaved])
-  return (
+  // As janelas saem para o <body>: assim nenhum painel "grudado" (sticky) ou com rolagem própria prende a janela atrás de outros elementos da página.
+  return createPortal(
     <ModalCtx.Provider value={{ requestClose }}>
       {bare ? (
         <div className="fixed inset-0 z-50 overflow-y-auto bg-ink/60">
@@ -180,7 +183,8 @@ export function Modal({ title, onClose, children, wide, xl, bare, dirty }: { tit
       </div>
       )}
       {asking && <LeaveAsk onStay={() => setAsking(false)} onLeave={() => { setAsking(false); live.current.onClose() }} />}
-    </ModalCtx.Provider>
+    </ModalCtx.Provider>,
+    document.body,
   )
 }
 

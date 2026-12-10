@@ -42,6 +42,85 @@
   --font-display: 'Fraunces Variable', 'Fraunces', ui-serif, Georgia, 'Times New Roman', serif;
 }
 
+/* Cores do cardápio do cliente como utilitários do Tailwind (bg-c-card, text-c-muted, border-c-line...). "inline" faz a classe ler a variável
+   na hora, então trocar o tema (html.cust-light) repinta tudo sem trocar nenhuma classe. */
+@theme inline {
+  --color-c-bg: var(--c-bg);
+  --color-c-card: var(--c-card);
+  --color-c-card2: var(--c-card2);
+  --color-c-inset: var(--c-inset);
+  --color-c-line: var(--c-line);
+  --color-c-line2: var(--c-line2);
+  --color-c-text: var(--c-text);
+  --color-c-text2: var(--c-text2);
+  --color-c-muted: var(--c-muted);
+  --color-c-faint: var(--c-faint);
+  --color-c-ph: var(--c-ph);
+  --color-c-chip: var(--c-chip);
+  --color-c-on-accent: var(--c-on-accent);
+  --color-c-accent: var(--menu-accent);
+  --color-c-accent2: var(--menu-accent-2);
+  --color-c-accent-ink: var(--c-accent-ink);
+  --color-c-bad: var(--c-bad);
+  --color-c-warn: var(--c-warn);
+  --color-c-ok: var(--c-ok);
+}
+
+/* ===== Tema do cardápio do cliente (escuro, claro) =====
+   A classe cust-dark / cust-light fica na tag <html> enquanto o cardápio está aberto (ver customer/ui/theme.tsx): janelas e avisos saem para
+   o <body>, fora da página, e só herdam as cores se elas estiverem no topo. Sem classe vale o escuro (como o cardápio sempre foi).
+   A cor da loja chega do TenantApp: -dark = versão para fundo escuro (preset.night), main/deep/soft = versão para fundo claro. */
+:root, html.cust-dark, .cust-force-dark, .cust-scope-dark {
+  --menu-accent: var(--menu-accent-dark, #f2a65a);
+  --menu-accent-2: var(--menu-accent-dark-2, #f6b774);
+  --c-bg: #0f0e0d;
+  --c-card: #1a1816;
+  --c-card2: #171513;
+  --c-inset: #131110;
+  --c-line: #2a2724;
+  --c-line2: #3a352f;
+  --c-text: #f5f1ec;
+  --c-text2: #d8d1c9;
+  --c-muted: #a39c94;
+  --c-faint: #8f887f;
+  --c-ph: #6f6860;
+  --c-chip: #2a2420;
+  --c-on-accent: #1a120c;
+  --c-accent-ink: var(--menu-accent);
+  --c-bad: #ffb4a8;
+  --c-warn: #ffd9a0;
+  --c-ok: #7bc47f;
+  --c-shadow: none;
+  color-scheme: dark;
+}
+/* .cust-scope-dark / .cust-scope-light: o mesmo tema dentro de um pedaço da página (a prévia do celular na Vitrine do painel). */
+html.cust-light, .cust-scope-light {
+  --menu-accent: var(--menu-main, #f08a24);
+  --menu-accent-2: color-mix(in srgb, var(--menu-accent) 78%, white);
+  /* Fundo com um toque da cor da loja (e não branco puro): os cartões brancos se destacam e a tela tem a cara da casa. */
+  --c-bg: color-mix(in srgb, var(--menu-soft, #fdf1e5) 42%, #fbfaf7);
+  --c-card: #ffffff;
+  --c-card2: color-mix(in srgb, var(--menu-soft, #fdf1e5) 62%, #f3f1ec);
+  --c-inset: color-mix(in srgb, var(--menu-soft, #fdf1e5) 55%, #efede8);
+  --c-line: color-mix(in srgb, var(--menu-main, #f08a24) 16%, #e7e3da);
+  --c-line2: color-mix(in srgb, var(--menu-main, #f08a24) 22%, #d5d0c5);
+  --c-text: #1c1a17;
+  --c-text2: #3b3731;
+  --c-muted: #6a645b;
+  --c-faint: #7f796f;
+  --c-ph: #a39d93;
+  --c-chip: var(--menu-soft, #fdf1e5);
+  --c-on-accent: var(--menu-on-main, #1a120c);
+  --c-accent-ink: var(--menu-deep, #b05409);
+  --c-bad: #b3261e;
+  --c-warn: #8a5a00;
+  --c-ok: #2e7d32;
+  --c-shadow: 0 1px 2px rgba(28, 26, 23, 0.06), 0 6px 18px rgba(28, 26, 23, 0.05);
+  color-scheme: light;
+}
+html.cust-dark, html.cust-light { background: var(--c-bg); }
+.cust-scope-dark, .cust-scope-light { background: var(--c-bg); color: var(--c-text); }
+
 /* ===== Tema "claro premium" do painel do restaurante (/admin) =====
    A classe `adm` fica na tag <html> enquanto o /admin está aberto (ver AdminApp). Tem que ser no <html> e não num <div>:
    as janelas (Radix) e os avisos saem para o <body>, fora da página, e só herdam as cores se elas estiverem no topo.

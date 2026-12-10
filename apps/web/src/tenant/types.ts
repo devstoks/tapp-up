@@ -16,7 +16,19 @@ export type MenuProduct = {
 }
 /** `featured`: a categoria de destaque, por onde o Feed começa. */
 export type MenuCategory = { id: string; name: string; featured?: boolean; products: MenuProduct[] }
+/** Vitrine do cliente: banner promocional (Início, topo do Cardápio ou entre as seções). `action` diz o que o toque faz. */
+export type MenuBanner = {
+  id: string; placement: 'HOME' | 'MENU' | 'MENU_MID'; title: string | null; text: string | null; ctaLabel: string | null; imageUrl: string | null
+  action: 'NONE' | 'MENU' | 'PRODUCT' | 'CATEGORY' | 'LINK'; productId: string | null; categoryId: string | null; url: string | null
+}
+/** Prateleira horizontal ("Mais vendidos", "Novidades", ou escolhida pelo dono). `productIds` já vem na ordem certa e só com produto ativo. */
+export type MenuShowcase = { id: string; kind: 'BEST_SELLERS' | 'NEWS' | 'CUSTOM'; title: string; productIds: string[] }
+export type MenuThemePref = 'DARK' | 'LIGHT' | 'AUTO'
 export type Menu = {
+  /** Tema padrão da empresa para o cliente (o cliente pode trocar no Perfil). */
+  theme: MenuThemePref
+  banners: MenuBanner[]
+  showcases: MenuShowcase[]
   company: {
     name: string
     logoUrl: string | null

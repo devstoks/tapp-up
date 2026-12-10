@@ -1,4 +1,4 @@
-import { Banknote, Boxes, ChartColumn, ChefHat, ConciergeBell, HeartHandshake, History as HistoryIcon, LayoutDashboard, LayoutGrid, QrCode, ReceiptText, Settings, Star, Store, UsersRound, UtensilsCrossed } from 'lucide-react'
+import { Banknote, Boxes, ChartColumn, ChefHat, ConciergeBell, GalleryHorizontal, HeartHandshake, History as HistoryIcon, LayoutDashboard, LayoutGrid, QrCode, ReceiptText, Settings, Star, Store, UsersRound, UtensilsCrossed } from 'lucide-react'
 import { useEffect, useLayoutEffect } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import ChangePassword from '../../panel/ChangePassword'
@@ -12,6 +12,7 @@ import MenuAdmin from './MenuAdmin'
 import PrintTables from './PrintTables'
 import Tables from './Tables'
 import Team from './Team'
+import Vitrine from './Vitrine'
 import { CompanyBrandProvider } from './brandTheme'
 import { FirstRunProvider } from './setup/FirstRun'
 import { CompanyAuthProvider, useCompanyAuth } from './auth'
@@ -21,9 +22,10 @@ import Counter from './staff/Counter'
 import Deliveries from './staff/Deliveries'
 import Kitchen from './staff/Kitchen'
 import { DemoBanner } from './DemoBanner'
+import { DeliveryAlert } from './staff/DeliveryAlert'
 import { PrintProvider } from './staff/print'
 import { FlowProvider, useFlow } from './staff/flow'
-import { LiveProvider, useLiveLoad } from './staff/live'
+import { LiveProvider, useLive, useLiveLoad } from './staff/live'
 import Loyalty from './staff/Loyalty'
 import Reports from './staff/Reports'
 import Reviews from './staff/Reviews'
@@ -51,28 +53,37 @@ function useBadges(tenant: TenantInfo) {
   const fresh = list.filter((o) => o.status === 'RECEIVED' && o.sentToKitchenAt !== null).length
   const atCounter = list.filter((o) => o.status === 'RECEIVED' && o.sentToKitchenAt === null).length
   const toDeliver = list.filter((o) => o.status === 'READY').length
-  return { kitchen: fresh, counter: atCounter, deliver: toDeliver, calls: calls.data?.calls.length ?? 0, stock: stock.data ? stock.data.summary.attention + stock.data.summary.soon : 0 }
+  const ready = list.filter((o) => o.status === 'READY')
+  return { ready, ordersLoaded: orders.data !== null && orders.data !== undefined, kitchen: fresh, counter: atCounter, deliver: toDeliver, calls: calls.data?.calls.length ?? 0, stock: stock.data ? stock.data.summary.attention + stock.data.summary.soon : 0 }
 }
 
 function ShellInner({ tenant }: { tenant: TenantInfo }) {
   const { isOwner, position } = useCompanyAuth()
   const { viaCounter, ready: flowReady } = useFlow()
   const badges = useBadges(tenant)
+  const { settings: houseSettings } = useLive()
   const hasSalon = tenant.features.includes('staff_panel')
   const hasReviews = tenant.features.includes('reviews')
   const hasStock = tenant.features.includes('stock')
   const hasLoyalty = tenant.features.includes('loyalty')
   const isKitchen = position === 'KITCHEN'
   const isWaiter = position === 'WAITER'
+  // Cargo Balcão: a tela "Balcão" já traz o que está em preparo e o que saiu da cozinha, então ele não tem uma "Cozinha" separada.
+  const isCounter = position === 'COUNTER'
+
+  // Aviso de pedido pronto para levar: o garçom sempre recebe; dono e balcão quando a casa deixou (Ajustes, "Balcão recebe os avisos do salão").
+  const showDeliveryAlert = !isKitchen && (isWaiter || houseSettings?.counterGetsAlerts !== false)
 
   // Título da aba mostra o que espera a pessoa: pedidos novos (cozinha), pedidos no balcão ou pedidos prontos para levar.
-  const titleCount = isKitchen ? badges.kitchen : isWaiter ? badges.deliver + badges.calls : viaCounter ? badges.counter : badges.kitchen
+  // Cargo Balcão: só conta o que está esperando conferência no balcão. Sem "Passa pelo balcão" não há nada a conferir, e a fila da cozinha não é dele.
+  const counterCount = viaCounter ? badges.counter : 0
+  const titleCount = isKitchen ? badges.kitchen : isWaiter ? badges.deliver + badges.calls : isCounter ? counterCount : viaCounter ? badges.counter : badges.kitchen
   useEffect(() => {
     document.title = `${titleCount > 0 ? `(${titleCount}) ` : ''}${tenant.name} · ${isKitchen ? 'Cozinha' : 'Painel'}`
   }, [titleCount, tenant.name, isKitchen])
 
   // Onde cada um cai ao entrar (e para onde voltam os endereços que o cargo não alcança).
-  const landing = isOwner ? '/admin/hoje' : isKitchen ? '/admin/cozinha' : isWaiter ? (hasSalon ? '/admin/salao' : '/admin/comandas') : viaCounter ? '/admin/balcao' : '/admin/cozinha'
+  const landing = isOwner ? '/admin/hoje' : isKitchen ? '/admin/cozinha' : isWaiter ? (hasSalon ? '/admin/salao' : '/admin/comandas') : isCounter || viaCounter ? '/admin/balcao' : '/admin/cozinha'
 
   // Enquanto o jeito da casa trabalhar (pedido direto ou pelo balcão) não chega, ninguém é mandado para a tela errada.
   const go = flowReady ? <Navigate to={landing} replace /> : null
@@ -84,10 +95,11 @@ function ShellInner({ tenant }: { tenant: TenantInfo }) {
     ? { to: '/admin/comandas', label: 'Histórico', icon: HistoryIcon, tone: 'day' }
     : { to: '/admin/comandas', label: 'Comandas', icon: ReceiptText, tone: 'day', badge: badges.calls, badgeTone: 'warn' }
   const salon: NavItem = { to: '/admin/salao', label: 'Salão', icon: LayoutGrid, tone: 'day', badge: badges.calls, badgeTone: 'warn' }
-  const counter: NavItem = { to: '/admin/balcao', label: 'Balcão', icon: Store, tone: 'day', badge: badges.counter, badgeTone: 'accent' }
+  const counter: NavItem = { to: '/admin/balcao', label: 'Balcão', icon: Store, tone: 'day', badge: isCounter ? counterCount : badges.counter, badgeTone: 'accent' }
   const deliver: NavItem = { to: '/admin/levar', label: 'Para levar', icon: ConciergeBell, tone: 'day', badge: badges.deliver, badgeNote: 'prontos', badgeTone: 'accent' }
   const cash: NavItem = { to: '/admin/caixa', label: 'Caixa', icon: Banknote, tone: 'day' }
   const menu: NavItem = { to: '/admin/cardapio', label: 'Cardápio', icon: UtensilsCrossed, tone: 'house' }
+  const vitrine: NavItem = { to: '/admin/vitrine', label: 'Vitrine', icon: GalleryHorizontal, tone: 'house' }
   const tables: NavItem = { to: '/admin/mesas', label: 'Mesas e QR', icon: QrCode, tone: 'house' }
   const stock: NavItem = { to: '/admin/estoque', label: 'Estoque', icon: Boxes, tone: 'house', badge: badges.stock, badgeNote: 'insumos para repor', badgeTone: 'bad' }
   const loyalty: NavItem = { to: '/admin/clientes', label: 'Clientes', icon: HeartHandshake, tone: 'house' }
@@ -101,13 +113,13 @@ function ShellInner({ tenant }: { tenant: TenantInfo }) {
   const groups: NavGroup[] = isWaiter
     ? [{ title: 'No salão', items: [...(hasSalon ? [salon] : [tabs]), deliver] }]
     : [
-      { title: 'No dia a dia', items: [...(isOwner ? [today] : []), ...(viaCounter ? [counter] : []), ...(hasSalon ? [salon] : []), kitchen, tabs, cash] },
-      { title: 'Minha casa', items: [menu, tables, ...(hasStock ? [stock] : []), ...(hasLoyalty ? [loyalty] : [])] },
+      { title: 'No dia a dia', items: [...(isOwner ? [today] : []), ...(isCounter || viaCounter ? [counter] : []), ...(hasSalon ? [salon] : []), ...(isCounter ? [] : [kitchen]), tabs, cash] },
+      { title: 'Minha casa', items: [menu, vitrine, tables, ...(hasStock ? [stock] : []), ...(hasLoyalty ? [loyalty] : [])] },
       ...(isOwner ? [{ title: 'Gestão', items: [reports, ...(hasReviews ? [reviews] : []), team, settings] }] : []),
     ]
   const mobilePrimary = isWaiter
     ? [...(hasSalon ? [salon] : [tabs]), deliver]
-    : [...(isOwner ? [today] : []), ...(viaCounter ? [counter] : []), kitchen, tabs, ...(hasSalon ? [salon] : []), menu, ...(hasSalon ? [] : [tables])].slice(0, 4)
+    : [...(isOwner ? [today] : []), ...(isCounter || viaCounter ? [counter] : []), ...(isCounter ? [] : [kitchen]), tabs, ...(hasSalon ? [salon] : []), menu, ...(hasSalon ? [] : [tables])].slice(0, 4)
   const more = groups.flatMap((g) => g.items).filter((i) => !mobilePrimary.includes(i))
 
   // Cozinha: tela cheia, sem menu. A pessoa está ali só para ver os pedidos chegando.
@@ -134,14 +146,16 @@ function ShellInner({ tenant }: { tenant: TenantInfo }) {
         <DemoBanner tenant={tenant} />
         <main className="mx-auto max-w-7xl px-4 pb-28 pt-5 md:px-8 md:pb-10 md:pt-8 print:max-w-none print:p-0">
           {isWaiter && <div className="mb-4 flex items-center justify-end gap-3"><SoundButton /></div>}
+          {showDeliveryAlert && <DeliveryAlert ready={badges.ready} loaded={badges.ordersLoaded} hasListPage={isWaiter} />}
           <Routes>
             <Route path="hoje" element={isOwner ? <Today tenant={tenant} /> : go} />
-            <Route path="cozinha" element={isWaiter ? go : <Kitchen />} />
+            <Route path="cozinha" element={isWaiter || isCounter ? go : <Kitchen />} />
             <Route path="balcao" element={isWaiter ? go : <Counter />} />
             <Route path="levar" element={isWaiter ? <Deliveries /> : go} />
             <Route path="comandas" element={isWaiter && hasSalon ? go : <Tabs tenant={tenant} />} />
             <Route path="salao" element={hasSalon ? <Salon /> : <Navigate to="/admin/comandas" replace />} />
             <Route path="cardapio" element={isWaiter ? go : <MenuAdmin tenant={tenant} />} />
+            <Route path="vitrine" element={isWaiter ? go : <Vitrine tenant={tenant} />} />
             <Route path="mesas" element={isWaiter ? go : <Tables tenant={tenant} />} />
             <Route path="mesas/imprimir" element={isWaiter ? go : <PrintTables tenant={tenant} />} />
             <Route path="caixa" element={isWaiter ? go : <Cash />} />

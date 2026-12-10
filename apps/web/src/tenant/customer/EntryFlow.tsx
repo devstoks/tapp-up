@@ -79,11 +79,11 @@ export function EntryFlow(p: Props) {
       <div className={cn('mx-auto max-w-[480px] min-h-full flex flex-col px-5 pt-[calc(env(safe-area-inset-top)+16px)]', keyboard ? 'pb-3' : 'pb-[calc(env(safe-area-inset-bottom)+20px)]')}>
         <div className="flex items-center justify-between h-10">
           {step === 'name' && cameFromWho ? (
-            <button onClick={() => { setDupName(null); setStep('who') }} className="-ml-1 h-10 pl-1 pr-3 rounded-full text-[13.5px] font-medium text-[#A39C94] flex items-center gap-1 active:scale-95 transition">
+            <button onClick={() => { setDupName(null); setStep('who') }} className="-ml-1 h-10 pl-1 pr-3 rounded-full text-[13.5px] font-medium text-c-muted flex items-center gap-1 active:scale-95 transition">
               <ChevronLeft className="w-5 h-5" strokeWidth={1.7} /> Voltar
             </button>
           ) : <span className="text-[17px] font-bold tracking-tight truncate max-w-[65%]">{p.businessName}</span>}
-          {p.tableNumber && <span className="rounded-full bg-[#1A1816] border border-[#2A2724] px-3 py-1.5 text-[12px] font-semibold">Mesa {p.tableNumber}</span>}
+          {p.tableNumber && <span className="rounded-full bg-c-card border border-c-line px-3 py-1.5 text-[12px] font-semibold">Mesa {p.tableNumber}</span>}
         </div>
 
         <AnimatePresence mode="wait" initial={false}>
@@ -106,9 +106,9 @@ export function EntryFlow(p: Props) {
                     key={n}
                     type="button"
                     onClick={() => pick([n])}
-                    className="w-full h-14 px-4 rounded-2xl border border-[#2A2724] bg-[#1A1816] flex items-center gap-3 text-left active:scale-[0.98] active:border-[color:var(--menu-accent)] transition"
+                    className="w-full h-14 px-4 rounded-2xl border border-c-line bg-c-card flex items-center gap-3 text-left active:scale-[0.98] active:border-[color:var(--menu-accent)] transition"
                   >
-                    <span className="w-8 h-8 rounded-full bg-[#2A2724] grid place-items-center text-[13px] font-bold text-[color:var(--menu-accent)]" aria-hidden>{n.trim().charAt(0).toLocaleUpperCase('pt-BR')}</span>
+                    <span className="w-8 h-8 rounded-full bg-c-line grid place-items-center text-[13px] font-bold text-[color:var(--menu-accent)]" aria-hidden>{n.trim().charAt(0).toLocaleUpperCase('pt-BR')}</span>
                     <span className="flex-1 min-w-0 truncate text-[16px] font-semibold">{n}</span>
                   </button>
                 ))}
@@ -116,7 +116,7 @@ export function EntryFlow(p: Props) {
                 <button
                   type="button"
                   onClick={() => setStep('name')}
-                  className="w-full h-14 px-4 rounded-2xl border border-dashed border-[#3A352F] flex items-center gap-3 text-left text-[#F5F1EC] active:scale-[0.98] transition"
+                  className="w-full h-14 px-4 rounded-2xl border border-dashed border-c-line2 flex items-center gap-3 text-left text-c-text active:scale-[0.98] transition"
                 >
                   <span className="w-8 h-8 rounded-full bg-[color:var(--menu-accent)]/15 grid place-items-center text-[color:var(--menu-accent)]" aria-hidden><UserRound className="w-4 h-4" strokeWidth={2} /></span>
                   <span className="flex-1 min-w-0 truncate text-[16px] font-semibold">Sou uma pessoa nova</span>
@@ -141,16 +141,16 @@ export function EntryFlow(p: Props) {
                   autoComplete="given-name"
                   maxLength={40}
                   enterKeyHint="go"
-                  className="w-full h-14 px-5 rounded-2xl border border-[#2A2724] bg-[#1A1816] text-[16px] text-[#F5F1EC] placeholder:text-[#6F6860] outline-none focus:border-[color:var(--menu-accent)] transition"
+                  className="w-full h-14 px-5 rounded-2xl border border-c-line bg-c-card text-[16px] text-c-text placeholder:text-c-ph outline-none focus:border-[color:var(--menu-accent)] transition"
                 />
                 {dupName && (
-                  <p role="alert" className="px-2 text-[13px] leading-relaxed text-[#ffb4a8]">
+                  <p role="alert" className="px-2 text-[13px] leading-relaxed text-c-bad">
                     Já tem alguém chamado {dupName} nesta mesa. Se é você, volte e toque no seu nome. Se é outra pessoa, acrescente uma letra (ex.: {dupName} S.).
                   </p>
                 )}
               </div>
               {/* o botão acompanha o teclado: fica sempre visível logo acima dele e chama o clique quando os nomes estão preenchidos */}
-              <div className="mt-auto sticky bottom-0 -mx-5 px-5 pt-5 pb-1 bg-gradient-to-t from-[#0F0E0D] via-[#0F0E0D] to-[#0F0E0D]/0">
+              <div className="mt-auto sticky bottom-0 -mx-5 px-5 pt-5 pb-1 bg-gradient-to-t from-c-bg via-c-bg to-c-bg/0">
                 <button type="submit" disabled={!namesOk} className={cn(NIGHT.cta, 'w-full', namesOk && 'cta-nudge')}>
                   Ver o cardápio <ArrowRight className="w-4 h-4" strokeWidth={2.2} />
                 </button>

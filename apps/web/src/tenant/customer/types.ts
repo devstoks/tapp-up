@@ -27,6 +27,8 @@ export type TableState = {
   canOrder: boolean
   askPartySize: boolean
   serviceFeeBps: number
+  /** A casa deixa o cliente escolher "Mesa toda" na tela "O que pagar"? Ausente/falso = só a parte dele. */
+  payWholeTable?: boolean
   tab: TabView | null
   /** Quem é este celular na comanda (null = ainda não entrou numa). `diners` = os nomes, um a um, que este celular declarou. */
   me: { name: string | null; diners?: string[]; /** Este celular pediu para pagar só a parte dele (a mesa segue aberta). */ bill?: { method: BillMethod | null; since: string } } | null

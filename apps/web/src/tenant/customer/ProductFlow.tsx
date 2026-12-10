@@ -61,7 +61,7 @@ export function ProductFlow({ product, tableLabel, onClose, onConfirm }: Props) 
       <div className="mx-auto h-full max-w-[480px] flex flex-col">
         {step === 'choose' ? (
           <>
-            <header className="flex items-center gap-3.5 px-5 pt-[calc(env(safe-area-inset-top)+20px)] pb-[18px] border-b border-[#221F1C]">
+            <header className="flex items-center gap-3.5 px-5 pt-[calc(env(safe-area-inset-top)+20px)] pb-[18px] border-b border-c-line">
               <Thumb src={product.images[0]} name={product.name} className={cn('w-14 h-14 rounded-2xl flex-shrink-0 text-[22px]', NIGHT.photoBg)} />
               <div className="flex-1 min-w-0">
                 <h1 className="text-[18px] font-bold leading-tight break-words">{product.name}</h1>
@@ -76,15 +76,15 @@ export function ProductFlow({ product, tableLabel, onClose, onConfirm }: Props) 
                 <label htmlFor="flow-note" className="text-[16px] font-bold">Observações</label>
                 <textarea
                   id="flow-note" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} placeholder="Ex.: sem açúcar, leite sem lactose" rows={3}
-                  className="w-full min-h-[84px] rounded-2xl border border-[#2A2724] bg-[#1A1816] p-3.5 text-[16px] leading-snug text-[#F5F1EC] placeholder:text-[#6F6860] outline-none focus:border-[color:var(--menu-accent)] transition resize-none"
+                  className="w-full min-h-[84px] rounded-2xl border border-c-line bg-c-card p-3.5 text-[16px] leading-snug text-c-text placeholder:text-c-ph outline-none focus:border-[color:var(--menu-accent)] transition resize-none"
                 />
               </div>
             </div>
 
-            <footer className="px-4 pt-3.5 pb-[calc(env(safe-area-inset-bottom)+16px)] border-t border-[#221F1C] bg-[#0F0E0D]">
-              {problem && <p role="status" className="mb-2.5 text-center text-[12.5px] font-medium text-[#ffd9a0]">{problem}</p>}
+            <footer className="px-4 pt-3.5 pb-[calc(env(safe-area-inset-bottom)+16px)] border-t border-c-line bg-c-bg">
+              {problem && <p role="status" className="mb-2.5 text-center text-[12.5px] font-medium text-c-warn">{problem}</p>}
               <div className="flex items-center gap-3">
-                <div className="flex items-center gap-1 rounded-2xl border border-[#2A2724] bg-[#1A1816] p-1" role="group" aria-label="Quantidade">
+                <div className="flex items-center gap-1 rounded-2xl border border-c-line bg-c-card p-1" role="group" aria-label="Quantidade">
                   <button type="button" aria-label="Diminuir quantidade" disabled={qty <= 1} onClick={() => setQty((n) => Math.max(1, n - 1))} className="w-11 h-11 grid place-items-center disabled:opacity-35 active:scale-90 transition"><Minus className="w-5 h-5" strokeWidth={2.4} /></button>
                   <span className="min-w-[22px] text-center text-[16px] font-bold tabular-nums" aria-live="polite">{qty}</span>
                   <button type="button" aria-label="Aumentar quantidade" disabled={qty >= 20} onClick={() => setQty((n) => Math.min(20, n + 1))} className="w-11 h-11 grid place-items-center disabled:opacity-35 active:scale-90 transition"><Plus className="w-5 h-5" strokeWidth={2.4} /></button>
@@ -116,37 +116,37 @@ export function ProductFlow({ product, tableLabel, onClose, onConfirm }: Props) 
                   <button type="button" onClick={() => setStep('choose')} className="text-[13px] font-semibold text-[color:var(--menu-accent)] px-1 py-2">Editar</button>
                 </div>
                 {picked.map(({ group, choice }) => (
-                  <div key={choice.id} className="flex items-center gap-3 border-t border-dashed border-[#2E2A26] pt-3.5">
+                  <div key={choice.id} className="flex items-center gap-3 border-t border-dashed border-c-line pt-3.5">
                     {choice.imageUrl
                       ? <img src={choice.imageUrl} alt="" className="w-11 h-11 rounded-xl object-cover flex-shrink-0" />
-                      : <span aria-hidden className={cn('w-11 h-11 rounded-xl grid place-items-center flex-shrink-0 text-[color:var(--menu-accent)]', 'bg-[#2A2420]')}><Check className="w-[18px] h-[18px]" strokeWidth={2.4} /></span>}
+                      : <span aria-hidden className={cn('w-11 h-11 rounded-xl grid place-items-center flex-shrink-0 text-[color:var(--menu-accent)]', 'bg-c-chip')}><Check className="w-[18px] h-[18px]" strokeWidth={2.4} /></span>}
                     <span className="flex-1 min-w-0">
                       <span className="block text-[14px] font-semibold leading-tight break-words">{choice.name}</span>
                       <span className={cn('block text-[11.5px]', NIGHT.faint)}>{group}</span>
                     </span>
-                    <span className="text-[14px] text-[#D8D1C9] tabular-nums whitespace-nowrap">{signed(choice.priceDeltaCents)}</span>
+                    <span className="text-[14px] text-c-text2 tabular-nums whitespace-nowrap">{signed(choice.priceDeltaCents)}</span>
                   </div>
                 ))}
                 {note.trim() && (
-                  <div className="flex items-start gap-2.5 rounded-[14px] bg-[#221E1B] p-3">
+                  <div className="flex items-start gap-2.5 rounded-[14px] bg-c-card2 p-3">
                     <FileText className="w-[18px] h-[18px] flex-shrink-0 mt-px text-[color:var(--menu-accent)]" strokeWidth={2} aria-hidden />
-                    <span className="text-[13px] leading-snug text-[#D8D1C9] break-words min-w-0">{note.trim()}</span>
+                    <span className="text-[13px] leading-snug text-c-text2 break-words min-w-0">{note.trim()}</span>
                   </div>
                 )}
               </section>
 
               <section className={cn('rounded-[22px] p-[18px] flex flex-col gap-2.5', NIGHT.card)} aria-label="Resumo">
                 <h2 className="text-[11px] font-bold uppercase tracking-[0.14em] text-[color:var(--menu-accent)]">Resumo</h2>
-                <div className="flex justify-between gap-3 text-[14px] text-[#D8D1C9]"><span>{product.name}</span><span className="tabular-nums whitespace-nowrap">{brl(baseCents)}</span></div>
+                <div className="flex justify-between gap-3 text-[14px] text-c-text2"><span>{product.name}</span><span className="tabular-nums whitespace-nowrap">{brl(baseCents)}</span></div>
                 {picked.filter((x) => x.choice.priceDeltaCents !== 0).map(({ group, choice }) => (
-                  <div key={choice.id} className="flex justify-between gap-3 text-[14px] text-[#D8D1C9]">
+                  <div key={choice.id} className="flex justify-between gap-3 text-[14px] text-c-text2">
                     <span className="min-w-0 break-words">{group}: {choice.name}</span><span className="tabular-nums whitespace-nowrap">{signed(choice.priceDeltaCents)}</span>
                   </div>
                 ))}
                 {qty > 1 && (
-                  <div className="flex justify-between gap-3 text-[14px] text-[#D8D1C9]"><span>{brl(unitCents)} cada × {qty}</span><span /></div>
+                  <div className="flex justify-between gap-3 text-[14px] text-c-text2"><span>{brl(unitCents)} cada × {qty}</span><span /></div>
                 )}
-                <div className="mt-0.5 pt-3 border-t border-[#2A2724] flex items-baseline justify-between">
+                <div className="mt-0.5 pt-3 border-t border-c-line flex items-baseline justify-between">
                   <span className="text-[15px] font-bold">Total do item</span>
                   <span className="text-[22px] font-extrabold tabular-nums">{brl(total)}</span>
                 </div>
@@ -158,7 +158,7 @@ export function ProductFlow({ product, tableLabel, onClose, onConfirm }: Props) 
               </p>
             </div>
 
-            <footer className="px-4 pt-3.5 pb-[calc(env(safe-area-inset-bottom)+16px)] border-t border-[#221F1C] bg-[#0F0E0D] flex gap-2.5">
+            <footer className="px-4 pt-3.5 pb-[calc(env(safe-area-inset-bottom)+16px)] border-t border-c-line bg-c-bg flex gap-2.5">
               <button type="button" onClick={() => setStep('choose')} className={cn(NIGHT.ghost, 'px-[18px]')}><ChevronLeft className="w-4 h-4" strokeWidth={2.2} aria-hidden /> Editar</button>
               <button type="button" onClick={() => onConfirm(choices, note.trim(), qty)} className={cn(NIGHT.cta, 'flex-1')}>
                 <Check className="w-[18px] h-[18px]" strokeWidth={2.4} aria-hidden /> Adicionar à comanda
