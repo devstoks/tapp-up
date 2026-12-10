@@ -639,7 +639,7 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
             setName(d.names[0]!)
             saveDiners(slug, code, next)
             setDiners(next)
-            // Mesa livre: dar o nome e dizer quantos estão na mesa JÁ abre a comanda (o atendente vê "Aberta" no painel sem esperar o 1º pedido).
+            // Mesa livre: dar o nome JÁ abre a comanda (o atendente vê "Aberta" no painel sem esperar o 1º pedido).
             // Se falhar, nada se perde: o 1º pedido continua abrindo a comanda como antes.
             if (opening) void table.act('/enter', { name: d.names.join(' e ').slice(0, 40), diners: d.names, partySize: d.party }).catch(() => {})
           }}

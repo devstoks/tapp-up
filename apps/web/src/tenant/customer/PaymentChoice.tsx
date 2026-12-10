@@ -1,11 +1,10 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { Banknote, Check, ChevronLeft, CreditCard, QrCode, User, Users } from 'lucide-react'
+import { Banknote, Check, ChevronLeft, CreditCard, HandHelping, QrCode, User, Users } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { brl } from '../../lib/format'
 import type { BillMethod, BillScope } from './types'
 import { cn } from './ui/cn'
-import { Clover } from './ui/Clover'
 import { PAPER } from './ui/paper'
 
 /** A parte deste celular na conta: de quem é (os nomes das pessoas dele) e quanto dá, já com a taxa de serviço. */
@@ -27,12 +26,41 @@ type Props = {
   onClose: () => void
 }
 
-const METHODS: { id: BillMethod; title: string; hint: string; icon: ReactNode }[] = [
-  { id: 'PIX', title: 'Pix', hint: 'O atendente mostra o QR code ou a chave.', icon: <QrCode className="w-5 h-5" strokeWidth={1.8} /> },
-  { id: 'DEBIT', title: 'Cartão de débito', hint: 'O atendente leva a maquininha até a mesa.', icon: <CreditCard className="w-5 h-5" strokeWidth={1.8} /> },
-  { id: 'CREDIT', title: 'Cartão de crédito', hint: 'O atendente leva a maquininha até a mesa.', icon: <CreditCard className="w-5 h-5" strokeWidth={1.8} /> },
-  { id: 'CASH', title: 'Dinheiro', hint: 'O atendente leva a conta e o troco.', icon: <Banknote className="w-5 h-5" strokeWidth={1.8} /> },
+/**
+ * As 4 formas viram 4 quadrados no formato de um trevo: 2 × 2, cada "folha" com o canto de fora bem arredondado
+ * (e o de dentro quase reto), então juntas desenham as quatro folhas. O 5º caminho, "decidir com o atendente", fica embaixo.
+ */
+const METHODS: { id: BillMethod; title: string; icon: ReactNode; leaf: string }[] = [
+  { id: 'PIX', title: 'Pix', icon: <QrCode className="w-8 h-8" strokeWidth={1.6} />, leaf: 'rounded-tl-[64px] rounded-tr-[20px] rounded-bl-[20px] rounded-br-[10px]' },
+  { id: 'DEBIT', title: 'Débito', icon: <CreditCard className="w-8 h-8" strokeWidth={1.6} />, leaf: 'rounded-tr-[64px] rounded-tl-[20px] rounded-br-[20px] rounded-bl-[10px]' },
+  { id: 'CREDIT', title: 'Crédito', icon: <CreditCard className="w-8 h-8" strokeWidth={1.6} />, leaf: 'rounded-bl-[64px] rounded-tl-[20px] rounded-br-[20px] rounded-tr-[10px]' },
+  { id: 'CASH', title: 'Dinheiro', icon: <Banknote className="w-8 h-8" strokeWidth={1.6} />, leaf: 'rounded-br-[64px] rounded-tr-[20px] rounded-bl-[20px] rounded-tl-[10px]' },
 ]
+
+const METHOD_HINT: Record<BillMethod, string> = {
+  PIX: 'O atendente mostra o QR code ou a chave.',
+  DEBIT: 'O atendente leva a maquininha até a mesa.',
+  CREDIT: 'O atendente leva a maquininha até a mesa.',
+  CASH: 'O atendente leva a conta e o troco.',
+}
+
+/** Uma "folha" do trevo: quadrado grande com ícone e nome; a escolhida fica escura com a marca de seleção. */
+function Leaf({ icon, title, leaf, active, onClick }: { icon: ReactNode; title: string; leaf: string; active: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button" role="radio" aria-checked={active} onClick={onClick}
+      className={cn(
+        'relative aspect-square w-full border flex flex-col items-center justify-center gap-2.5 transition active:scale-[0.97]',
+        leaf,
+        active ? 'bg-[#1f1a14] text-[#F5F1E8] border-[#1f1a14] shadow-[0_16px_30px_-16px_rgba(31,26,20,0.75)]' : 'bg-white text-[#1f1a14] border-[#1f1a14]/15',
+      )}
+    >
+      {icon}
+      <span className="text-[15px] font-semibold leading-none">{title}</span>
+      {active && <span aria-hidden className="absolute top-3 right-3 w-5 h-5 rounded-full bg-white text-[#1f1a14] grid place-items-center"><Check className="w-3 h-3" strokeWidth={3} /></span>}
+    </button>
+  )
+}
 
 /** Linha de escolha (uma só marcada), no jeito da tela "forma de pagamento" da V1: ícone, título, apoio e marca de escolhida. */
 function Choice({ icon, title, hint, active, onClick }: { icon: ReactNode; title: string; hint?: string; active: boolean; onClick: () => void }) {
@@ -90,10 +118,7 @@ export function PaymentChoice(p: Props) {
               {p.tableNumber && <span className={PAPER.chip}>Mesa {p.tableNumber}</span>}
             </div>
 
-            <div className="mt-5 flex items-center gap-3.5">
-              <Clover className="size-12 text-[#1f1a14]" />
-              <h1 className="text-[28px] leading-[1.1] font-bold tracking-tight">Como você quer pagar?</h1>
-            </div>
+            <h1 className="mt-5 text-[28px] leading-[1.1] font-bold tracking-tight">Como você quer pagar?</h1>
             <p className={cn('mt-3 text-[14px] leading-relaxed', PAPER.muted)}>
               {individual ? (
                 <>Um atendente vai até você cobrar <strong className="font-semibold text-[#1f1a14]">a sua parte ({brl(p.mine.cents)})</strong>. Quem está na mesa continua pedindo normalmente.</>
@@ -116,10 +141,19 @@ export function PaymentChoice(p: Props) {
             )}
 
             <section className="mt-6" aria-label="Forma de pagamento">
-              <h2 className="mb-2.5 text-[13px] font-semibold text-[#1f1a14]/55">Forma de pagamento</h2>
-              <div role="radiogroup" aria-label="Forma de pagamento" className="flex flex-col gap-2.5">
-                {METHODS.map((m) => <Choice key={m.id} active={method === m.id} onClick={() => setMethod(m.id)} icon={m.icon} title={m.title} hint={m.hint} />)}
+              <h2 className="mb-3 text-[13px] font-semibold text-[#1f1a14]/55">Forma de pagamento</h2>
+              <div role="radiogroup" aria-label="Forma de pagamento" className="grid grid-cols-2 gap-2.5">
+                {METHODS.map((m) => <Leaf key={m.id} active={method === m.id} onClick={() => setMethod(m.id)} icon={m.icon} title={m.title} leaf={m.leaf} />)}
               </div>
+              <p className={cn('mt-2.5 min-h-[1.25rem] text-center text-[12.5px] leading-snug', PAPER.muted)} aria-live="polite">{method ? METHOD_HINT[method] : 'Toque em uma das opções.'}</p>
+              <button
+                type="button"
+                onClick={() => p.onConfirm(split ? { scope } : {})}
+                disabled={p.busy}
+                className="mt-2 w-full min-h-[64px] px-4 rounded-[22px] border border-dashed border-[#1f1a14]/30 bg-white text-[#1f1a14] flex items-center justify-center gap-3 text-[15px] font-semibold active:scale-[0.985] transition disabled:opacity-40"
+              >
+                <HandHelping className="w-6 h-6" strokeWidth={1.7} aria-hidden /> Decidir com o atendente
+              </button>
             </section>
 
             {p.error && <p role="alert" className={cn('mt-4', PAPER.error)}>{p.error}</p>}
@@ -131,9 +165,6 @@ export function PaymentChoice(p: Props) {
                 className="w-full h-14 rounded-full bg-[#1f1a14] text-white text-[14.5px] font-semibold flex items-center justify-center gap-2 disabled:opacity-35 disabled:cursor-not-allowed active:scale-[0.98] transition"
               >
                 {p.busy ? 'Pedindo a conta…' : method ? (individual ? 'Pedir a minha conta' : 'Pedir a conta') : 'Escolha a forma de pagamento'}
-              </button>
-              <button onClick={() => p.onConfirm(split ? { scope } : {})} disabled={p.busy} className="mt-2 w-full h-12 rounded-full text-[13.5px] font-medium text-[#1f1a14]/70 active:scale-[0.98] transition disabled:opacity-40">
-                Decidir com o atendente
               </button>
             </div>
           </div>

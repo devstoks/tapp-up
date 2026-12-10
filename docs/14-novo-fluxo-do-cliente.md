@@ -6,10 +6,10 @@ Redesenho da jornada de quem lê a plaquinha da mesa. Base: o HTML/PDF "MeetCoff
 
 1. **Plaquinha (QR/NFC)** — é a peça física impressa; abre `/m/<código>`. Não existe tela para ela no app.
 2. **Entrada — é a TELA 1** (uma vez por visita, antes de qualquer outra coisa):
-   - **Mesa livre** (ninguém abriu a comanda): "Quantas pessoas estão na mesa?" → o nome de cada uma (2 a 6) ou só o seu. O número vira o "nº de pessoas" da comanda. **Ao concluir, a comanda já é aberta** (v13c): o painel do atendente passa a mostrar a mesa como **Aberta** sem esperar o 1º pedido.
-   - **Mesa já aberta e com gente com nome** (quem chega depois, sem nada guardado no celular): **"Você é uma destas pessoas da mesa?"** com um botão por pessoa. Tocou no próprio nome → entra como ela. **"Sou uma pessoa nova"** → "Quantas pessoas vão pedir por este celular?" → nomes. Nome novo que já existe na mesa é recusado ("se é você, volte e toque no seu nome; se é outra pessoa, acrescente uma letra").
+   - **Mesa livre** (ninguém abriu a comanda): só o campo **"Como podemos te chamar?"** (a pergunta "quantas pessoas" foi removida na v17c; a comanda abre com 1 pessoa). **Ao concluir, a comanda já é aberta** (v13c): o painel do atendente passa a mostrar a mesa como **Aberta** sem esperar o 1º pedido.
+   - **Mesa já aberta e com gente com nome** (quem chega depois, sem nada guardado no celular): **"Você é uma destas pessoas da mesa?"** com um botão por pessoa. Tocou no próprio nome → entra como ela. **"Sou uma pessoa nova"** → campo de nome. Nome novo que já existe na mesa é recusado ("se é você, volte e toque no seu nome; se é outra pessoa, acrescente uma letra").
    - Se a página for reaberta e o celular esqueceu quem era, mas o servidor ainda sabe, a 1ª opção é **"Continuar como Ana"**.
-   - **Mesa aberta e ninguém deu nome ainda**: cai direto em "quantas pessoas vão pedir por este celular?".
+   - **Mesa aberta e ninguém deu nome ainda**: cai direto no campo de nome.
 3. **Início** — banner da loja (ou degradê), "Aberto agora", logo, "Boa tarde, Ana", cartão de carimbos (se a casa liga a fidelidade), botão laranja **Ver cardápio**, atalhos **Chamar garçom** e **Wi-Fi** e as linhas de avaliação.
 4. **Cardápio em lista** — saudação, busca (ignora acento, procura no nome e na descrição), chips de categoria, **Destaques da casa** (cartões grandes), **Cardápio completo** (linhas com foto pequena, nome, descrição, preço) e barra de baixo **Início · Cardápio · Comanda · Garçom**.
 5. **Feed do produto** (toque no produto) — fotos em tela cheia que passam sozinhas (4 s); toque na esquerda/direita volta/avança; segurar pausa; **arrastar para baixo (ou cima) ou X volta à lista**. Mostra categoria, nome, descrição, tempo de preparo e o botão **Adicionar à comanda**.
@@ -29,7 +29,7 @@ Fundo `#0F0E0D` (lista `#0B0A09`), cartões `#1A1816`, borda `#2A2724`, laranja 
 |---|---|
 | `PublicMenu.tsx` | Maestro: liga Entrada → Início → Cardápio → Feed do produto → Escolhas/Revisão → Comanda e as telas de fase |
 | `customer/Home.tsx` | Início |
-| `customer/EntryFlow.tsx` | Entrada, a tela 1 ("você é uma destas pessoas?", quantas pessoas, nomes). Não existe mais a escolha "Feed ou Lista" |
+| `customer/EntryFlow.tsx` | Entrada, a tela 1 ("você é uma destas pessoas?" e nome). Não existe mais a escolha "Feed ou Lista" |
 | `customer/Cardapio.tsx` | Lista, busca, chips, Destaques, barra de baixo |
 | `customer/ProductStory.tsx` | Feed do produto |
 | `customer/ProductFlow.tsx` | Escolhas → Revisão |
@@ -56,7 +56,7 @@ Ver `04-como-rodar.md` → "Testar no celular".
 
 ## Mesa aberta ao dar o nome + cores do painel (v13c)
 
-- **Quando a mesa vira "Aberta"**: no instante em que a Entrada termina numa mesa livre (nome + quantas pessoas), o app chama `POST /api/tenant/table/:code/enter` com `{ name, diners, partySize }` e o servidor cria a comanda (`OPEN`, com o nº de pessoas) e o celular ("Celular 1" já com o nome). Também publica o evento `tab.opened`: o Salão e as Comandas do atendente atualizam sozinhos.
+- **Quando a mesa vira "Aberta"**: no instante em que a Entrada termina numa mesa livre (só o nome), o app chama `POST /api/tenant/table/:code/enter` com `{ name, diners, partySize }` e o servidor cria a comanda (`OPEN`, com o nº de pessoas) e o celular ("Celular 1" já com o nome). Também publica o evento `tab.opened`: o Salão e as Comandas do atendente atualizam sozinhos.
 - **Quando NÃO abre**: entrar só lendo o QR (sem nome/pessoas) continua não criando nada; se a casa usa "só o atendente abre mesas" (`staffOpensTables`), dar o nome não abre; número de pessoas fora de 1 a 50 é recusado (400). Dois celulares dando o nome ao mesmo tempo geram **uma** comanda só.
 - **Segundo celular**: não muda o nº de pessoas da comanda; vê "Você é uma destas pessoas da mesa?".
 - **Mesa aberta e vazia**: se ninguém pedir, a mesa fica "Aberta · Sem pedidos" até o atendente cancelar a comanda (Comandas → abrir → cancelar). Não há expiração automática (ver limites).
@@ -74,4 +74,6 @@ Ver `04-como-rodar.md` → "Testar no celular".
 
 ---
 
-**Atualização (v17b):** o começo do app foi refeito (quem é a pessoa na mesa, comanda por pessoa, conta individual, pagamento V1 com trevo, voltar à tela de ler QR depois de encerrar). Detalhes em `18-nova-versao-upvo-e-primeiros-passos.md`, seção 5f.
+**Atualização (v17b):** o começo do app foi refeito (quem é a pessoa na mesa, comanda por pessoa, conta individual, pagamento V1 com 4 quadrados em forma de trevo, voltar à tela de ler QR depois de encerrar). Detalhes em `18-nova-versao-upvo-e-primeiros-passos.md`, seção 5f.
+
+**Atualização (v17c):** removida a pergunta "Quantas pessoas…"; se já há alguém na mesa pergunta "você é uma destas pessoas?" ou adiciona uma nova, senão só o nome. Pagamento: 4 quadrados em trevo + "Decidir com o atendente" abaixo; o ícone de comanda voltou nas telas de espera/encerrada.

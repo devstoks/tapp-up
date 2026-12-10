@@ -110,7 +110,7 @@ A tela inicial deixou de ser escura. Agora tem fundo branco e lembra a tela de "
 **1. Quem escaneia sempre cai na tela inicial.** QR ou NFC da mesa abre a **tela inicial** (sino e Wi-Fi sem restrição). A pergunta de pessoas só vem **depois de tocar em Cardápio**.
 
 **2. Entrada em 2 ou 3 perguntas** (`EntryFlow.tsx`):
-- **Quantas pessoas?** Se a comanda ainda não existe, é o **total da mesa** e vira o “nº de pessoas” da comanda (alimenta o ticket médio por pessoa). Se outro celular (ou o atendente) já abriu a mesa, a pergunta é “quantas pessoas pedem **por este celular**”.
+- **Quantas pessoas?** (removida na v17c) O app não pergunta mais o total da mesa: só o nome (ou "você é uma destas pessoas?" quando já há alguém). Mais gente no mesmo celular entra por "+ Outra pessoa".
 - **Nome(s).** Com 1 pessoa, só o nome dela. Com **2 a 6**, o celular pergunta o nome de cada uma. Acima de 6, pede-se um nome só: cada pessoa pede pelo próprio celular (`MAX_NAMED = 6`).
 - **Feed ou Lista.**
 - O nome fica guardado no aparelho. A resposta vale por visita; se a mesa liberar e abrir de novo, a entrada pergunta outra vez (`stale`).

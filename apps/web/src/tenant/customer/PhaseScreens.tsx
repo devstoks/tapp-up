@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion'
-import { CheckCircle2, ExternalLink, QrCode, Send, Smartphone, Star } from 'lucide-react'
+import { CheckCircle2, ExternalLink, QrCode, Receipt, Send, Smartphone, Star, Users } from 'lucide-react'
 import { createPortal } from 'react-dom'
 import { useState } from 'react'
 import { brl } from '../../lib/format'
@@ -7,7 +7,6 @@ import type { TabTotals } from './ComandaSheet'
 import { ThanksLoyalty } from './Loyalty'
 import type { LoyaltyView } from './types'
 import { cn } from './ui/cn'
-import { Clover } from './ui/Clover'
 import { PAPER } from './ui/paper'
 import { BTN_GHOST, BTN_PRIMARY, Brand, GLASS, IconBadge, Stage } from './ui/Stage'
 
@@ -44,7 +43,7 @@ export function WaitingScreen({ kind, tableNumber, totals, mine, payChoice, onRe
           <div className="relative w-24 h-24 mb-6 grid place-items-center">
             <span className="absolute inset-0 rounded-full border-[3px] border-[#1f1a14]/10" />
             <span className="absolute inset-0 rounded-full border-[3px] border-transparent border-t-[#1f1a14] animate-spin" />
-            <Clover className="size-12 text-[#1f1a14]" />
+            {bill ? <Receipt className="w-9 h-9 text-[#1f1a14]" strokeWidth={1.5} aria-hidden /> : <Users className="w-9 h-9 text-[#1f1a14]" strokeWidth={1.5} aria-hidden />}
           </div>
           <h2 className="text-[26px] leading-tight font-bold tracking-tight">{own ? 'Sua conta foi pedida' : bill ? 'Comanda encerrada' : 'Aguardando pagamento'}</h2>
           <p className={cn('mt-2 text-[14px] leading-relaxed max-w-[310px]', PAPER.muted)}>
@@ -102,7 +101,7 @@ export function EndedScreen({ businessName, tableNumber, onRestart }: { business
           {tableNumber && <span className={PAPER.chip}>Mesa {tableNumber}</span>}
         </div>
         <motion.div {...fade} className="flex-1 flex flex-col items-center justify-center text-center">
-          <Clover className="size-24 text-[#1f1a14] mb-7" title="Trevo" />
+          <span className="mb-7 w-24 h-24 rounded-full bg-[#1f1a14]/[0.06] grid place-items-center"><Receipt className="w-11 h-11 text-[#1f1a14]" strokeWidth={1.4} aria-hidden /></span>
           <h1 className="text-[28px] leading-[1.1] font-bold tracking-tight">Até a próxima!</h1>
           <p className={cn('mt-3 text-[14.5px] leading-relaxed max-w-[320px]', PAPER.muted)}>
             Sua visita foi encerrada. Para fazer um novo pedido, leia o QR code da mesa ou aproxime o celular da placa.
