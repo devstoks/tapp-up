@@ -4,7 +4,7 @@ import type { MenuThemePref } from '../../types'
 /**
  * Tema do cardápio do cliente (escuro / claro / automático).
  *  - A empresa escolhe o padrão no painel (Vitrine → Aparência).
- *  - O cliente pode trocar no Perfil; a escolha fica só neste aparelho (localStorage) até a casa mudar o padrão no painel (aí volta a valer o da casa).
+ *  - O cliente pode trocar no Perfil; a escolha fica só neste aparelho (localStorage) e some sozinha quando a casa muda o padrão no painel (aí vale o da casa).
  *  - "Automático" acompanha o tema do celular.
  * O resultado vira uma classe na tag <html> (cust-dark / cust-light); todas as cores da tela do cliente leem variáveis CSS (index.css),
  * então trocar o tema repinta tudo sem trocar uma classe sequer nos componentes.
@@ -12,8 +12,16 @@ import type { MenuThemePref } from '../../types'
 export type ThemeChoice = 'AUTO' | 'LIGHT' | 'DARK'
 const KEY = 'tappup.customer.theme'
 
-function readSaved(): ThemeChoice | null {
-  try { const v = localStorage.getItem(KEY); return v === 'AUTO' || v === 'LIGHT' || v === 'DARK' ? v : null } catch { return null }
+/** A escolha do cliente é guardada junto com o padrão da casa de quando ela foi feita: se a casa muda o padrão, a escolha velha deixa de valer sozinha. */
+type Saved = { c: ThemeChoice; b: ThemeChoice }
+const okChoice = (v: unknown): v is ThemeChoice => v === 'AUTO' || v === 'LIGHT' || v === 'DARK'
+const choiceKey = (slug: string) => `${KEY}.choice:${slug}`
+function readSaved(slug: string): Saved | null {
+  try {
+    const raw = localStorage.getItem(choiceKey(slug)); if (!raw) return null
+    const o = JSON.parse(raw) as Partial<Saved>
+    return okChoice(o.c) && okChoice(o.b) ? { c: o.c, b: o.b } : null
+  } catch { return null }
 }
 function systemDark(): boolean {
   try { return window.matchMedia('(prefers-color-scheme: dark)').matches } catch { return true }
@@ -36,7 +44,9 @@ function readDefault(slug: string): MenuThemePref {
 
 export function CustomerThemeProvider({ slug, children }: { slug: string; children: ReactNode }) {
   const [companyDefault, setDefault] = useState<MenuThemePref>(() => readDefault(slug))
-  const [saved, setSaved] = useState<ThemeChoice | null>(() => readSaved())
+  const [savedRaw, setSaved] = useState<Saved | null>(() => readSaved(slug))
+  // Só vale a escolha feita sobre o padrão atual da casa; se a casa mudou o padrão no painel, vale o da casa.
+  const saved: ThemeChoice | null = savedRaw && savedRaw.b === companyDefault ? savedRaw.c : null
   const [sysDark, setSysDark] = useState<boolean>(() => systemDark())
   const choice: ThemeChoice = saved ?? companyDefault
   const mode: 'dark' | 'light' = choice === 'AUTO' ? (sysDark ? 'dark' : 'light') : choice === 'LIGHT' ? 'light' : 'dark'
@@ -73,19 +83,13 @@ export function CustomerThemeProvider({ slug, children }: { slug: string; childr
   }, [mode])
 
   const setChoice = useCallback((c: ThemeChoice | null) => {
-    try { if (c) localStorage.setItem(KEY, c); else localStorage.removeItem(KEY) } catch { /* modo privado: vale só nesta visita */ }
-    setSaved(c)
-  }, [])
+    const next: Saved | null = c ? { c, b: companyDefault } : null
+    try { if (next) localStorage.setItem(choiceKey(slug), JSON.stringify(next)); else localStorage.removeItem(choiceKey(slug)) } catch { /* modo privado: vale só nesta visita */ }
+    setSaved(next)
+  }, [slug, companyDefault])
 
   const setCompanyDefault = useCallback((t: MenuThemePref) => {
-    let before: string | null = null
-    try { before = localStorage.getItem(defKey(slug)); localStorage.setItem(defKey(slug), t) } catch { /* sem armazenamento: vale só nesta visita */ }
-    // A casa mudou o padrão no painel: vale para todo mundo, inclusive quem já tinha escolhido no Perfil (a escolha antiga prendia o celular
-    // no tema velho e a mudança "não pegava"). Quem quiser, escolhe de novo no Perfil.
-    if (before !== null && before !== t) {
-      try { localStorage.removeItem(KEY) } catch { /* segue */ }
-      setSaved(null)
-    }
+    try { localStorage.setItem(defKey(slug), t); localStorage.removeItem(KEY) } catch { /* sem armazenamento: vale só nesta visita */ }
     setDefault(t)
   }, [slug])
 

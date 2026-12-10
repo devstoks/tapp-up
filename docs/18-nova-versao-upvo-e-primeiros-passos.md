@@ -172,6 +172,8 @@ Na API: `npm run db:generate` e `npm run db:deploy` (migration `20261208000000_m
 
 **Atualizar a VPS**: a API mudou (campo novo na Vitrine), então use `api` no `atualizar-vps.sh` (sem migração de banco).
 
+**v21b (correção do tema).** A escolha de Escuro/Claro que o cliente faz no Perfil agora é guardada junto com o padrão da casa daquele momento (`tappup.customer.theme.choice:<slug>` = `{c, b}`). Se o padrão da casa muda no painel, a escolha antiga deixa de valer sozinha (inclusive as guardadas no formato velho). O cardápio aberto também confere o tema de novo ao voltar para a aba e a cada 30 s, sem precisar recarregar.
+
 ## 6. O que ficou de fora (de propósito)
 
 

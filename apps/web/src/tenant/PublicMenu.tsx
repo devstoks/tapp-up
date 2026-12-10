@@ -27,7 +27,7 @@ import { BTN_GHOST_SM, BTN_PRIMARY_SM, MODAL_CARD, MODAL_OVERLAY } from './custo
 import { Thumb } from './customer/ui/Thumb'
 import { CustomerThemeProvider, useCustomerTheme } from './customer/ui/theme'
 import { useTable } from './customer/useTable'
-import type { Menu, MenuBanner, MenuProduct, TenantInfo } from './types'
+import type { Menu, MenuBanner, MenuProduct, MenuThemePref, TenantInfo } from './types'
 
 /**
  * O cardápio do cliente (o que o QR/NFC da mesa abre: /m/<código>; sem o código é só vitrine).
@@ -98,6 +98,13 @@ function PublicMenuScreens({ tenant }: { tenant: TenantInfo }) {
   const [catFocus, setCatFocus] = useState<{ categoryId: string; n: number } | null>(null)
   const customerTheme = useCustomerTheme()
   useEffect(() => { if (menu.data?.theme) customerTheme.setCompanyDefault(menu.data.theme) }, [menu.data?.theme]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Quem deixa o cardápio aberto e volta depois (ou a casa que acabou de trocar o tema no painel) vê a cor nova sem precisar recarregar.
+  useEffect(() => {
+    const check = () => { if (document.visibilityState === 'visible') api<{ theme?: MenuThemePref }>('/tenant/menu').then(m => { if (m.theme) customerTheme.setCompanyDefault(m.theme) }).catch(() => {}) }
+    document.addEventListener('visibilitychange', check)
+    const t = window.setInterval(check, 30000)
+    return () => { document.removeEventListener('visibilitychange', check); window.clearInterval(t) }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   /** Feed do produto (fotos em tela cheia) e a personalização (Escolhas → Revisão). */
   const [story, setStory] = useState<MenuProduct | null>(null)
   const [flow, setFlow] = useState<MenuProduct | null>(null)
