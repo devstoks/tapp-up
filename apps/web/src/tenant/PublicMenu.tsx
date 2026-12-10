@@ -76,8 +76,7 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
   const menu = useLoad(() => api<Menu>('/tenant/menu'), [])
   const [name, setName] = useState(() => getName(slug))
   const [diners, setDiners] = useState(() => getDiners(slug, code))
-  // Duas ou mais pessoas no mesmo celular: o app pergunta "para quem é?" a cada item. O atendente enxerga "Maria e Matheus" no lugar de "Celular 2".
-  const dinerNames = diners && diners.names.length >= 2 ? diners.names : []
+  // Com mais de uma pessoa na mesa (neste celular ou em outros), o app pergunta "para quem é?" a cada item. O atendente enxerga "Maria e Matheus" no lugar de "Celular 2".
   const who = diners ? diners.names.join(' e ').slice(0, 40) : name
   // Visita nova (ler o QR de novo) x só recarregar: decide o que ainda vale do que o celular guardou e se a comanda paga reaparece.
   const [fresh] = useState(() => !!code && isFreshNavigation())
@@ -110,6 +109,9 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
   const [bellDialog, setBellDialog] = useState<'ask' | 'done' | 'open' | null>(null)
   const [bellError, setBellError] = useState<string | null>(null)
   const [addPerson, setAddPerson] = useState(false)
+  const [whoAdding, setWhoAdding] = useState(false)
+  const [whoNew, setWhoNew] = useState('')
+  const [whoErr, setWhoErr] = useState<string | null>(null)
   const [personName, setPersonName] = useState('')
   const [personError, setPersonError] = useState<string | null>(null)
 
@@ -288,7 +290,7 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
 
   // Duas ou mais pessoas no celular: antes de entrar no pedido, pergunta para quem é (o nome vai para a cozinha).
   function addWithChoices(p: MenuProduct, choices: string[], note: string, qty = 1) {
-    if (dinerNames.length >= 2) setWhoFor({ product: p, choices, note, qty })
+    if (askWho) setWhoFor({ product: p, choices, note, qty })
     else addForDiner(p, choices, note, '', qty)
   }
 
@@ -450,8 +452,19 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
   }))
   // A parte deste celular: itens das pessoas dele (pedidos feitos por ele, ou itens com o nome de uma delas) + a taxa de serviço.
   // Com 2+ nomes no celular também mostra quanto cada um deve.
-  const myNames = state?.me?.diners?.length ? state.me.diners : (diners?.names ?? (who ? [who] : []))
+  const myNames = (() => {
+    const base = state?.me?.diners?.length ? state.me.diners : (diners?.names ?? (who ? [who] : []))
+    const seen = new Set(base.map(norm))
+    return [...base, ...(diners?.names ?? []).filter((n) => !seen.has(norm(n)))]
+  })()
   const myKeys = new Set(myNames.map(norm))
+  // "Para quem é?": primeiro as pessoas deste celular ("eu"), depois quem está nos outros celulares da mesa.
+  const otherPeople = (() => {
+    const seen = new Set<string>()
+    return (state?.people ?? []).filter((n) => { const k = norm(n); if (!n.trim() || myKeys.has(k) || seen.has(k)) return false; seen.add(k); return true })
+  })()
+  const askWho = otherPeople.length > 0 || myNames.length >= 2
+  const dinerNames = askWho ? [...myNames, ...otherPeople] : []
   const minePart: MinePart = (() => {
     const fee = tab?.serviceFeeBps ?? 0
     const items: MinePart['items'] = []
@@ -460,7 +473,9 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
     for (const o of tab?.orders ?? []) {
       if (o.status === 'CANCELED') continue
       for (const it of o.items) {
-        if (!(o.mine || (it.dinerName && myKeys.has(norm(it.dinerName))))) continue
+        // O item é meu se tem o nome de alguém deste celular; sem nome, vale quem fez o pedido. Item "para o Beto" (de outro celular) não entra na minha parte.
+        const forMe = it.dinerName ? myKeys.has(norm(it.dinerName)) : o.mine
+        if (!forMe) continue
         const cents = it.unitPriceCents * it.quantity
         sub += cents
         if (it.dinerName) per.set(it.dinerName, (per.get(it.dinerName) ?? 0) + cents)
@@ -538,22 +553,30 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
 
   const endedScreen = ended && company ? <EndedScreen businessName={company.name} tableNumber={state?.table.number ?? null} onRestart={() => void restartVisit()} /> : null
 
-  const submitPerson = () => {
-    const n = personName.trim().replace(/\s+/g, ' ')
-    if (!n) { setPersonError('Digite o nome da pessoa.'); return }
-    if (/[\u0000-\u001f\u007f]/.test(n)) { setPersonError('Nome inválido.'); return }
-    if (myNames.length >= 6) { setPersonError('No máximo 6 pessoas por celular. As outras podem pedir pelo próprio celular.'); return }
+  /** Acrescenta uma pessoa que pede por ESTE celular. Devolve o erro (para mostrar) ou o nome já ajustado. */
+  function addMyPerson(raw: string): { name: string } | { error: string } {
+    const n = raw.trim().replace(/\s+/g, ' ')
+    if (!n) return { error: 'Digite o nome da pessoa.' }
+    if (/[\u0000-\u001f\u007f]/.test(n)) return { error: 'Nome inválido.' }
+    if (myNames.length >= 6) return { error: 'No máximo 6 pessoas por celular. As outras podem pedir pelo próprio celular.' }
     const key = norm(n)
-    if (myKeys.has(key) || (state?.people ?? []).some((x) => norm(x) === key)) { setPersonError('Já tem alguém com esse nome na mesa. Acrescente uma letra (ex.: Ana S.).'); return }
-    const names = [...myNames, n.slice(0, 40)]
+    if (myKeys.has(key) || (state?.people ?? []).some((x) => norm(x) === key)) return { error: 'Já tem alguém com esse nome na mesa. Acrescente uma letra (ex.: Ana S.).' }
+    const nm = n.slice(0, 40)
+    const names = [...myNames, nm]
     const next = { party: names.length, names, opening: false }
     saveDiners(slug, code, next)
     setDiners(next)
     if (!name) { saveName(slug, names[0]!); setName(names[0]!) }
     // O que já estava na sacola era de quem pedia sozinho neste celular (a primeira pessoa): passa a mostrar "para quem é", que dá para trocar.
     if (myNames[0]) for (const l of cart.lines) if (!l.dinerName) cart.setDiner(l.key, myNames[0])
+    return { name: nm }
+  }
+
+  const submitPerson = () => {
+    const r = addMyPerson(personName)
+    if ('error' in r) { setPersonError(r.error); return }
     setAddPerson(false); setPersonName(''); setPersonError(null)
-    showToast(`${n} entrou no seu pedido. Agora cada item pergunta “para quem é?”.`, 4200)
+    showToast(`${r.name} entrou no seu pedido. Agora cada item pergunta “para quem é?”.`, 4200)
   }
 
   /** Confirmação do chamado do garçom (a mesma no Início e no cardápio) e "Outra pessoa" neste celular. */
@@ -725,21 +748,47 @@ export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
           </Dialog.Portal>
         </Dialog.Root>
 
-        {/* Duas ou mais pessoas no mesmo celular: para quem é este item? (o nome vai para a cozinha) */}
-        <Dialog.Root open={!!whoFor} onOpenChange={(o) => !o && setWhoFor(null)}>
+        {/* Mais de uma pessoa na mesa: para quem é este item? Eu, outra pessoa da mesa, ou uma pessoa nova (o nome vai para a cozinha) */}
+        <Dialog.Root open={!!whoFor} onOpenChange={(o) => { if (!o) { setWhoFor(null); setWhoAdding(false); setWhoNew(''); setWhoErr(null) } }}>
           <Dialog.Portal>
             <Dialog.Overlay className={cn(MODAL_OVERLAY, 'z-[59]')} />
-            <Dialog.Content className={cn(MODAL_CARD, 'z-[60]')} aria-describedby={undefined}>
+            <Dialog.Content className={cn(MODAL_CARD, 'z-[60] max-h-[86dvh] overflow-y-auto')} aria-describedby={undefined}>
               <Dialog.Title className="text-[19px] font-bold tracking-tight">Para quem é?</Dialog.Title>
               <p className="mt-1.5 mb-4 text-[13px] leading-relaxed text-white/70">
                 {whoFor ? `${whoFor.product.name}${describeChoices(whoFor.product, whoFor.choices).length ? ` (${describeChoices(whoFor.product, whoFor.choices).join(' · ')})` : ''}: a cozinha vai saber de quem é.` : ''}
               </p>
-              <div className="flex flex-col gap-2">
-                {dinerNames.map((n) => (
-                  <button key={n} onClick={() => { if (whoFor) addForDiner(whoFor.product, whoFor.choices, whoFor.note, n, whoFor.qty); setWhoFor(null) }} className={BTN_PRIMARY_SM}>{n}</button>
-                ))}
-                <button onClick={() => setWhoFor(null)} className={BTN_GHOST_SM}>Cancelar</button>
-              </div>
+              {(() => {
+                const pick = (n: string) => { if (whoFor) addForDiner(whoFor.product, whoFor.choices, whoFor.note, n, whoFor.qty); setWhoFor(null); setWhoAdding(false); setWhoNew(''); setWhoErr(null) }
+                const addNew = () => {
+                  const r = addMyPerson(whoNew)
+                  if ('error' in r) { setWhoErr(r.error); return }
+                  pick(r.name)
+                }
+                return (
+                  <div className="flex flex-col gap-2">
+                    {myNames.map((n) => (
+                      <button key={`me-${n}`} onClick={() => pick(n)} className={BTN_PRIMARY_SM}>{myNames.length === 1 ? `Para mim, ${n}` : `Para ${n}`}</button>
+                    ))}
+                    {otherPeople.length > 0 && <p className="mt-1.5 px-1 text-[12px] font-semibold text-white/55">Outras pessoas da mesa</p>}
+                    {otherPeople.map((n) => (
+                      <button key={`o-${n}`} onClick={() => pick(n)} className={BTN_GHOST_SM}>Para {n}</button>
+                    ))}
+                    {whoAdding ? (
+                      <form onSubmit={(e) => { e.preventDefault(); addNew() }} className="mt-1 flex flex-col gap-2">
+                        <input
+                          autoFocus value={whoNew} onChange={(e) => { setWhoNew(e.target.value); setWhoErr(null) }} maxLength={40} placeholder="Nome da pessoa nova" aria-label="Nome da pessoa nova"
+                          className="w-full h-12 px-4 rounded-2xl border border-[#2A2724] bg-[#0F0E0D] text-[15px] text-[#F5F1EC] placeholder:text-[#6F6860] outline-none focus:border-[color:var(--menu-accent)] transition"
+                        />
+                        {whoErr && <p role="alert" className="px-1 text-[12.5px] leading-snug text-[#ffb4a8]">{whoErr}</p>}
+                        <button type="submit" disabled={!whoNew.trim()} className={BTN_PRIMARY_SM}>Adicionar e pedir para ela</button>
+                      </form>
+                    ) : (
+                      <button onClick={() => setWhoAdding(true)} className="h-12 w-full rounded-2xl border border-dashed border-[#3A352F] text-[14px] font-semibold text-[color:var(--menu-accent)] flex items-center justify-center gap-2 active:scale-[0.98] transition">+ Adicionar outra pessoa</button>
+                    )}
+                    <button onClick={() => setWhoFor(null)} className="h-11 w-full rounded-2xl text-[13.5px] font-medium text-white/60 active:scale-[0.98] transition">Cancelar</button>
+                  </div>
+                )
+              })()}
             </Dialog.Content>
           </Dialog.Portal>
         </Dialog.Root>

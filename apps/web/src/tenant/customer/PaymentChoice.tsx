@@ -1,5 +1,5 @@
-import { AnimatePresence, motion } from 'framer-motion'
-import { Banknote, Check, ChevronLeft, CreditCard, HandHelping, QrCode, User, Users } from 'lucide-react'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
+import { Banknote, Check, ChevronLeft, CreditCard, HandHelping, QrCode, Receipt, User, Users } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { brl } from '../../lib/format'
@@ -84,6 +84,20 @@ function Scope({ icon, title, line, active, onClick }: { icon: ReactNode; title:
   )
 }
 
+/** Cada bloco da tela entra em sequência, depois da "cortina": dá a sensação de ter trocado de sessão. */
+function Rise({ i, still, className, children }: { i: number; still: boolean; className?: string; children: ReactNode }) {
+  return (
+    <motion.div
+      className={className}
+      initial={still ? false : { opacity: 0, y: 18 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ delay: still ? 0 : 0.78 + i * 0.07, duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
+    >
+      {children}
+    </motion.div>
+  )
+}
+
 /**
  * "Encerrar a comanda": antes de pedir a conta o cliente diz como prefere pagar (e, com 2+ pessoas, se é a mesa toda ou cada um o seu).
  * É só um aviso: o atendente leva a coisa certa (maquininha, QR do Pix, troco) e registra o pagamento de verdade.
@@ -93,6 +107,7 @@ export function PaymentChoice(p: Props) {
   const [scope, setScope] = useState<BillScope>('TABLE')
   const split = p.canSplit && p.mine.cents > 0
   const individual = split && scope === 'INDIVIDUAL'
+  const still = !!useReducedMotion()
 
   useEffect(() => { if (p.open) { setMethod(null); setScope('TABLE') } }, [p.open])
   useEffect(() => {
@@ -107,9 +122,25 @@ export function PaymentChoice(p: Props) {
       {p.open && (
         <motion.div
           data-no-swipe role="dialog" aria-modal="true" aria-label="Como você quer pagar?"
-          initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 24 }} transition={{ duration: 0.3, ease: [0.32, 0.72, 0, 1] }}
+          initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, y: 24 }} transition={{ duration: 0.2, ease: 'easeOut' }}
           className="fixed inset-0 z-[110] bg-white text-[#1f1a14] overflow-y-auto"
         >
+          {/* "cortina" escura com o ícone da comanda: cobre a tela e sobe, como uma troca de sessão */}
+          {!still && (
+            <motion.div
+              aria-hidden
+              className="pointer-events-none fixed inset-0 z-10 bg-[#1f1a14] grid place-items-center"
+              initial={{ y: 0 }} animate={{ y: '-100%' }}
+              transition={{ delay: 0.5, duration: 0.5, ease: [0.76, 0, 0.24, 1] }}
+            >
+              <motion.span
+                initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 260, damping: 16, delay: 0.08 }}
+                className="w-20 h-20 rounded-full border border-white/20 grid place-items-center text-[#F5F1E8]"
+              >
+                <Receipt className="w-9 h-9" strokeWidth={1.4} />
+              </motion.span>
+            </motion.div>
+          )}
           <div className="mx-auto max-w-[480px] min-h-full flex flex-col px-5 pt-[calc(env(safe-area-inset-top)+16px)] pb-[calc(env(safe-area-inset-bottom)+20px)]">
             <div className="flex items-center justify-between h-10">
               <button onClick={p.onClose} disabled={p.busy} className="-ml-1 h-10 pl-1 pr-3 rounded-full text-[13.5px] font-medium text-[#1f1a14]/70 flex items-center gap-1 active:scale-95 transition disabled:opacity-40">
@@ -118,26 +149,35 @@ export function PaymentChoice(p: Props) {
               {p.tableNumber && <span className={PAPER.chip}>Mesa {p.tableNumber}</span>}
             </div>
 
-            <h1 className="mt-5 text-[28px] leading-[1.1] font-bold tracking-tight">Como você quer pagar?</h1>
-            <p className={cn('mt-2 text-[14px] leading-snug', PAPER.muted)}>
+            <Rise i={0} still={still} className="mt-4 flex items-center gap-3.5">
+              <motion.span
+                initial={still ? false : { scale: 0.4, rotate: -12, opacity: 0 }} animate={{ scale: 1, rotate: 0, opacity: 1 }}
+                transition={{ delay: still ? 0 : 0.85, type: 'spring', stiffness: 260, damping: 15 }}
+                className="size-12 flex-shrink-0 rounded-2xl bg-[#F5F1E8] grid place-items-center text-[#1f1a14]"
+              >
+                <Receipt className="w-6 h-6" strokeWidth={1.6} aria-hidden />
+              </motion.span>
+              <h1 className="text-[25px] leading-[1.1] font-bold tracking-tight">Como você quer pagar?</h1>
+            </Rise>
+            <Rise i={1} still={still}><p className={cn('mt-2 text-[14px] leading-snug', PAPER.muted)}>
               {individual ? (
                 <>Um atendente vai até você cobrar <strong className="font-semibold text-[#1f1a14]">a sua parte ({brl(p.mine.cents)})</strong>. Quem está na mesa continua pedindo normalmente.</>
               ) : (
                 <>Os pedidos da mesa ficam pausados e um atendente leva a conta{p.totalCents > 0 ? <> (<strong className="font-semibold text-[#1f1a14]">{brl(p.totalCents)}</strong>, com a taxa de serviço)</> : ''}. Se mudar de ideia, dá para voltar a pedir antes de pagar.</>
               )}
-            </p>
+            </p></Rise>
 
             {split && (
-              <section className="mt-5" aria-label="O que pagar">
+              <Rise i={2} still={still}><section className="mt-5" aria-label="O que pagar">
                 <h2 className={cn('mb-2.5 text-[13px] font-semibold', PAPER.faint)}>O que pagar</h2>
                 <div role="radiogroup" aria-label="O que pagar" className="grid grid-cols-2 gap-2.5">
                   <Scope active={scope === 'TABLE'} onClick={() => setScope('TABLE')} icon={<Users className="w-5 h-5" strokeWidth={1.8} />} title="Mesa toda" line={p.totalCents > 0 ? brl(p.totalCents) : 'Uma conta só'} />
                   <Scope active={scope === 'INDIVIDUAL'} onClick={() => setScope('INDIVIDUAL')} icon={<User className="w-5 h-5" strokeWidth={1.8} />} title="Só a minha parte" line={`${p.mine.label} · ${brl(p.mine.cents)}`} />
                 </div>
-              </section>
+              </section></Rise>
             )}
 
-            <section className="mt-5" aria-label="Forma de pagamento">
+            <Rise i={3} still={still}><section className="mt-5" aria-label="Forma de pagamento">
               <h2 className="mb-3 text-[13px] font-semibold text-[#1f1a14]/55">Forma de pagamento</h2>
               <div role="radiogroup" aria-label="Forma de pagamento" className="grid grid-cols-2 gap-2.5 max-w-[300px] mx-auto">
                 {METHODS.map((m) => <Leaf key={m.id} active={method === m.id} onClick={() => setMethod(m.id)} icon={m.icon} title={m.title} leaf={m.leaf} />)}
@@ -151,11 +191,11 @@ export function PaymentChoice(p: Props) {
               >
                 <HandHelping className="w-6 h-6" strokeWidth={1.7} aria-hidden /> Decidir com o atendente
               </button>
-            </section>
+            </section></Rise>
 
             {p.error && <p role="alert" className={cn('mt-4', PAPER.error)}>{p.error}</p>}
 
-            <div className="pt-6">
+            <Rise i={4} still={still} className="pt-6">
               <button
                 onClick={() => p.onConfirm({ method: method ?? undefined, ...(split ? { scope } : {}) })}
                 disabled={!method || p.busy}
@@ -163,7 +203,7 @@ export function PaymentChoice(p: Props) {
               >
                 {p.busy ? 'Pedindo a conta…' : method ? (individual ? 'Pedir a minha conta' : 'Pedir a conta') : 'Escolha a forma de pagamento'}
               </button>
-            </div>
+            </Rise>
           </div>
         </motion.div>
       )}
