@@ -15,11 +15,16 @@ export type MenuProduct = {
   soldOut?: boolean
 }
 /** `featured`: a categoria de destaque, por onde o Feed começa. */
-export type MenuCategory = { id: string; name: string; featured?: boolean; products: MenuProduct[] }
+/** `imageUrl`: foto recortada pela casa. Sem foto: `iconKey` (ícone pronto) na cor `iconTone`. Sem nenhum dos dois: a foto do 1º produto. */
+export type MenuCategory = { id: string; name: string; featured?: boolean; imageUrl?: string | null; iconKey?: string | null; iconTone?: string | null; products: MenuProduct[] }
+/** Um bloco do Cardápio, na ordem que a casa montou na Vitrine. */
+export type MenuLayoutItem = { kind: 'showcase' | 'category'; id: string }
 /** Vitrine do cliente: banner promocional (Início, topo do Cardápio ou entre as seções). `action` diz o que o toque faz. */
 export type MenuBanner = {
   id: string; placement: 'HOME' | 'MENU' | 'MENU_MID'; title: string | null; text: string | null; ctaLabel: string | null; imageUrl: string | null
   action: 'NONE' | 'MENU' | 'PRODUCT' | 'CATEGORY' | 'LINK'; productId: string | null; categoryId: string | null; url: string | null
+  /** Só MENU_MID: fica logo acima desta categoria. Nulo = entre as fileiras. */
+  aboveCategoryId?: string | null
 }
 /** Prateleira horizontal ("Mais vendidos", "Novidades", ou escolhida pelo dono). `productIds` já vem na ordem certa e só com produto ativo. */
 export type MenuShowcase = { id: string; kind: 'BEST_SELLERS' | 'NEWS' | 'CUSTOM'; title: string; productIds: string[] }
@@ -29,6 +34,8 @@ export type Menu = {
   theme: MenuThemePref
   banners: MenuBanner[]
   showcases: MenuShowcase[]
+  /** Ordem dos blocos do Cardápio (fileiras e categorias). Servidor antigo não manda: fileiras primeiro, depois as categorias. */
+  layout?: MenuLayoutItem[]
   company: {
     name: string
     logoUrl: string | null
@@ -40,7 +47,7 @@ export type Menu = {
   categories: MenuCategory[]
 }
 
-export type Category = { id: string; name: string; productCount: number; featured: boolean }
+export type Category = { id: string; name: string; productCount: number; featured: boolean; position?: number; iconKey?: string | null; iconTone?: string | null; imageUrl?: string | null; imageBytes?: number }
 export type Image = { id: string; url: string; bytes: number }
 export type Product = {
   id: string; name: string; description: string | null; categoryId: string; categoryName: string; priceCents: number; active: boolean

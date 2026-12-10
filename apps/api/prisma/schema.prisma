@@ -253,6 +253,8 @@ enum StoredFileKind {
   BRAND_BANNER
   /// Imagem de um banner promocional da Vitrine (um por banner).
   PROMO_BANNER
+  /// Foto da categoria (atalho com foto no Cardápio do cliente). Uma por categoria.
+  CATEGORY_IMAGE
 }
 
 /// Quem entra no admin do restaurante (empresa.dominio/admin). Separado das contas da UPVO.
@@ -306,12 +308,21 @@ model Category {
   name      String
   /// Categoria de destaque: é por onde o Feed do cliente começa. No máximo uma por empresa (índice parcial no banco).
   featured  Boolean  @default(false)
+  /// Ordem no Cardápio do cliente e no painel (0 = primeira).
+  position  Int      @default(0)
+  /// Ícone pronto (biblioteca Lucide, ex.: "cake-slice") usado quando a categoria não tem foto.
+  iconKey   String?
+  /// Cor de fundo do ícone: "brand" (cor da casa), "orange", "pink", "blue", "purple".
+  iconTone  String?
   createdAt DateTime @default(now())
 
   products Product[]
+  files    StoredFile[]
+  bannersAbove Banner[] @relation("BannerAboveCategory")
 
   @@unique([id, companyId])
   @@index([companyId])
+  @@index([companyId, position])
   @@map("categories")
 }
 
@@ -353,15 +364,19 @@ model StoredFile {
   choiceId  String?        @unique @db.Uuid
   /// Só PROMO_BANNER: o banner da Vitrine dono da imagem. Apagou o banner: a linha cai junto (o arquivo no disco a API remove).
   bannerId  String?        @unique @db.Uuid
+  /// Só CATEGORY_IMAGE: a categoria dona da foto.
+  categoryId String?       @unique @db.Uuid
   position  Int            @default(0)
   createdAt DateTime       @default(now())
 
   product Product?      @relation(fields: [productId, companyId], references: [id, companyId], onDelete: Cascade)
   choice  OptionChoice? @relation(fields: [choiceId, companyId], references: [id, companyId], onDelete: Cascade)
   banner  Banner?       @relation(fields: [bannerId, companyId], references: [id, companyId], onDelete: Cascade)
+  category Category?    @relation(fields: [categoryId, companyId], references: [id, companyId], onDelete: Cascade)
 
   @@unique([choiceId, companyId])
   @@unique([bannerId, companyId])
+  @@unique([categoryId, companyId])
   @@index([companyId])
   @@index([productId])
   @@map("stored_files")
@@ -453,6 +468,8 @@ model CompanySettings {
   payWholeTable Boolean @default(false)
   /// Aparência do cardápio do cliente: escuro (padrão, como sempre foi), claro ou o que o celular da pessoa estiver usando.
   menuTheme        MenuTheme @default(DARK)
+  /// Ordem dos blocos do Cardápio do cliente: "s:<fileira>" e "c:<categoria>". Vazio = fileiras primeiro, depois as categorias.
+  menuLayout       String[]  @default([])
   wifiName         String?
   wifiPassword     String?
   /// Link para o cliente avaliar a loja no Google (opcional).
@@ -886,6 +903,9 @@ model Banner {
   /// Campanha com data: só aparece entre estes dias (inclusive), no fuso do restaurante. Nulo = sem limite.
   startsOn  DateTime?       @db.Date
   endsOn    DateTime?       @db.Date
+  /// Só MENU_MID: fica logo acima desta categoria no Cardápio. Nulo = entre as fileiras de produtos.
+  aboveCategoryId String?   @db.Uuid
+  aboveCategory   Category? @relation("BannerAboveCategory", fields: [aboveCategoryId], references: [id], onDelete: SetNull)
   createdAt DateTime        @default(now())
   updatedAt DateTime        @updatedAt
 

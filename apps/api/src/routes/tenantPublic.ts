@@ -6,7 +6,7 @@ import { FILE_NAME_RE, MIME_BY_EXT, companyDir } from '../lib/files.js'
 import { FailLimiter } from '../lib/limiter.js'
 import { loadSettings } from '../lib/tabs.js'
 import { productsLeft } from '../lib/stock.js'
-import { bannerLive, bannerToday, loadShowcaseRows, resolveShowcases } from '../lib/showcases.js'
+import { bannerLive, bannerToday, loadShowcaseRows, resolveLayout, resolveShowcases } from '../lib/showcases.js'
 import { mediaUrl } from './tenantMenu.js'
 import type { Ctx } from '../app.js'
 
@@ -20,8 +20,9 @@ export function tenantPublicRoutes({ db, cfg }: Ctx) {
     const t = req.tenant!
     const cats = await db.category.findMany({
       where: { companyId: t.id, products: { some: { active: true } } },
-      orderBy: { name: 'asc' },
+      orderBy: [{ position: 'asc' }, { name: 'asc' }],
       include: {
+        files: { where: { kind: 'CATEGORY_IMAGE' }, select: { fileName: true }, take: 1 },
         products: {
           where: { active: true, companyId: t.id },
           orderBy: { name: 'asc' },
@@ -55,15 +56,20 @@ export function tenantPublicRoutes({ db, cfg }: Ctx) {
           id: b.id, placement: b.placement, title: b.title, text: b.text, ctaLabel: action === 'NONE' ? null : b.ctaLabel,
           imageUrl: b.files[0] ? mediaUrl(b.files[0].fileName) : null,
           action, productId: action === 'PRODUCT' ? b.productId : null, categoryId: action === 'CATEGORY' ? b.categoryId : null, url: action === 'LINK' ? b.url : null,
+          // Banner "entre as vitrines" preso acima de uma categoria que está no cardápio agora. Senão, fica entre as fileiras.
+          aboveCategoryId: b.placement === 'MENU_MID' && b.aboveCategoryId && categorySet.has(b.aboveCategoryId) ? b.aboveCategoryId : null,
         }
       })
     const resolved = await resolveShowcases(db, t.id, showcaseRows.filter((r) => r.active), activeProducts.map((p) => ({ id: p.id, createdAt: p.createdAt })))
     const showcases = resolved.filter((x) => x.productIds.length > 0).map((x) => ({ id: x.row.id, kind: x.row.kind, title: x.row.title, productIds: x.productIds }))
+    // A ordem dos blocos do Cardápio que a casa montou na Vitrine (fileiras e categorias misturadas).
+    const layout = resolveLayout(settings.menuLayout, showcases.map((x) => x.id), cats.map((c) => c.id))
     res.setHeader('Cache-Control', 'no-cache')
     res.json({
       theme: settings.menuTheme,
       banners,
       showcases,
+      layout,
       company: {
         name: t.name,
         logoUrl: brand.logo ? mediaUrl(brand.logo.fileName) : null,
@@ -74,6 +80,7 @@ export function tenantPublicRoutes({ db, cfg }: Ctx) {
       },
       categories: cats.map((c) => ({
         id: c.id, name: c.name, featured: c.featured,
+        imageUrl: c.files[0] ? mediaUrl(c.files[0].fileName) : null, iconKey: c.iconKey, iconTone: c.iconTone,
         products: c.products.map((p) => ({
           id: p.id, name: p.name, description: p.description, priceCents: p.priceCents,
           soldOut: (left.get(p.id) ?? 1) <= 0,

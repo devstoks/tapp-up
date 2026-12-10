@@ -120,3 +120,28 @@ export function bannerLive(b: { active: boolean; startsOn: Date | null; endsOn: 
   if (e && today > e) return false
   return true
 }
+
+/** Um bloco do Cardápio do cliente, na ordem em que aparece: uma fileira de produtos ou uma categoria. */
+export type LayoutItem = { kind: 'showcase' | 'category'; id: string }
+
+/**
+ * A ordem salva pela casa ("s:<fileira>", "c:<categoria>") aplicada ao que existe AGORA.
+ * Chave de coisa que não existe mais é ignorada; o que ainda não está na ordem entra no fim (fileiras antes das categorias),
+ * então nada some do cardápio por causa de uma ordem velha. Ordem vazia = fileiras primeiro, depois as categorias.
+ */
+export function resolveLayout(keys: string[], showcaseIds: string[], categoryIds: string[]): LayoutItem[] {
+  const sSet = new Set(showcaseIds)
+  const cSet = new Set(categoryIds)
+  const out: LayoutItem[] = []
+  const seen = new Set<string>()
+  for (const k of keys) {
+    const kind = k.startsWith('s:') ? 'showcase' : k.startsWith('c:') ? 'category' : null
+    const id = k.slice(2)
+    if (!kind || seen.has(k)) continue
+    if ((kind === 'showcase' && sSet.has(id)) || (kind === 'category' && cSet.has(id))) { out.push({ kind, id }); seen.add(k) }
+  }
+  for (const id of showcaseIds) if (!seen.has(`s:${id}`)) out.push({ kind: 'showcase', id })
+  for (const id of categoryIds) if (!seen.has(`c:${id}`)) out.push({ kind: 'category', id })
+  return out
+}
+export const layoutKey = (i: LayoutItem) => `${i.kind === 'showcase' ? 's' : 'c'}:${i.id}`

@@ -9,7 +9,7 @@
 import { Moon, Sun, UtensilsCrossed, Home as HomeIcon } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties, type ReactNode } from 'react'
 import { cx } from '../../panel/ui'
-import type { Menu, MenuBanner, MenuCategory, MenuProduct, TenantInfo } from '../types'
+import type { Menu, MenuBanner, MenuCategory, MenuLayoutItem, MenuProduct, TenantInfo } from '../types'
 import { BottomNav } from '../customer/BottomNav'
 import { Cardapio } from '../customer/Cardapio'
 import { Home } from '../customer/Home'
@@ -65,7 +65,7 @@ export default function VitrinePreview({ data, tenant, focus, screen, setScreen,
   const live = useMemo(() => data.banners.filter((b) => b.live), [data.banners])
   const toMenu = (b: (typeof live)[number]): MenuBanner => ({
     id: b.id, placement: b.placement, title: b.title, text: b.text, ctaLabel: b.action === 'NONE' ? null : b.ctaLabel, imageUrl: b.imageUrl,
-    action: b.action, productId: b.productId, categoryId: b.categoryId, url: b.url,
+    action: b.action, productId: b.productId, categoryId: b.categoryId, url: b.url, aboveCategoryId: b.aboveCategoryId ?? null,
   })
   const homeBanners = useMemo(() => live.filter((b) => b.placement === 'HOME').map(toMenu), [live])
   const topBanners = useMemo(() => live.filter((b) => b.placement === 'MENU').map(toMenu), [live])
@@ -74,7 +74,7 @@ export default function VitrinePreview({ data, tenant, focus, screen, setScreen,
   const categories = useMemo<MenuCategory[]>(() => {
     const mk = (p: VitrineData['products'][number]): MenuProduct => ({ id: p.id, name: p.name, description: null, priceCents: p.priceCents, prep: null, serves: null, images: p.imageUrl ? [p.imageUrl] : [], options: [] })
     return data.categories
-      .map((c) => ({ id: c.id, name: c.name, products: data.products.filter((p) => p.active && p.categoryId === c.id).map(mk) }))
+      .map((c) => ({ id: c.id, name: c.name, imageUrl: c.imageUrl ?? null, iconKey: c.iconKey ?? null, iconTone: c.iconTone ?? null, products: data.products.filter((p) => p.active && p.categoryId === c.id).map(mk) }))
       .filter((c) => c.products.length > 0)
   }, [data.categories, data.products])
 
@@ -82,6 +82,8 @@ export default function VitrinePreview({ data, tenant, focus, screen, setScreen,
     () => [...data.showcases].sort((a, b) => a.position - b.position).filter((s) => s.active && s.preview.length > 0).map((s) => ({ id: s.id, kind: s.kind, title: s.title, productIds: s.preview.map((p) => p.id) })),
     [data.showcases],
   )
+
+  const layout = useMemo<MenuLayoutItem[] | undefined>(() => data.layout?.map((k) => ({ kind: k.startsWith('s:') ? 'showcase' as const : 'category' as const, id: k.slice(2) })), [data.layout])
 
   const company: Menu['company'] = useMemo(() => ({ name: tenant.name, logoUrl, bannerUrl: data.storeBannerUrl, googleReviewUrl: null, features: [] }), [tenant.name, logoUrl, data.storeBannerUrl])
 
@@ -130,7 +132,7 @@ export default function VitrinePreview({ data, tenant, focus, screen, setScreen,
     const sel = focus === 'home' ? '[data-slot=home]' : focus === 'top' ? '[data-slot=menu-top]' : focus === 'mid' ? '[data-slot=menu-mid]'
       : focus === 'shelves' ? (first ? `[data-shelf="${first}"]` : '[data-shelf]') : `[data-shelf="${focus.slice(6)}"]`
     const el = root.querySelector<HTMLElement>(sel)
-    const sc = el?.closest<HTMLElement>('[data-testid=home], [data-testid=cardapio] > div')
+    const sc = el?.closest<HTMLElement>('[data-testid=home], [data-scroller]')
     if (!el || !sc) return
     const top = (el.getBoundingClientRect().top - sc.getBoundingClientRect().top) / S + sc.scrollTop
     sc.scrollTo({ top: Math.max(0, top - 96), behavior: 'smooth' })
@@ -172,7 +174,7 @@ export default function VitrinePreview({ data, tenant, focus, screen, setScreen,
               ) : (
                 <Cardapio
                   company={company} tableNumber="4" customerName="Ana" categories={categories} showcases={showcases}
-                  topBanners={topBanners} midBanners={midBanners} canAdd canComanda notice={null} draftCount={0} paused
+                  topBanners={topBanners} midBanners={midBanners} layout={layout} canAdd canComanda notice={null} draftCount={0} paused unread={0} onOpenNotifications={noop}
                   onOpenProduct={noop} onAdd={noop} onOpenComanda={noop} onBannerAction={noop}
                 />
               )}

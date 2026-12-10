@@ -10,6 +10,7 @@ export type Action = 'NONE' | 'MENU' | 'PRODUCT' | 'CATEGORY' | 'LINK'
 export type Banner = {
   id: string; placement: Placement; title: string; text: string | null; ctaLabel: string | null; action: Action
   productId: string | null; categoryId: string | null; url: string | null; active: boolean; position: number
+  aboveCategoryId: string | null
   startsOn: string | null; endsOn: string | null; imageUrl: string | null; imageBytes: number; live: boolean
 }
 export type ShowcasePreview = { id: string; name: string; imageUrl: string | null; sold: number | null }
@@ -20,7 +21,10 @@ export type VitrineData = {
   theme: Theme
   storeBannerUrl: string | null
   rules: { bestSellersDays: number; newsDays: number; autoLimit: number; maxManualProducts: number; maxCustom: number; maxBannersPerPlacement: number }
-  banners: Banner[]; showcases: Showcase[]; products: PickProduct[]; categories: { id: string; name: string }[]
+  banners: Banner[]; showcases: Showcase[]; products: PickProduct[]
+  categories: { id: string; name: string; position?: number; iconKey?: string | null; iconTone?: string | null; imageUrl?: string | null }[]
+  /** Ordem dos blocos do Cardápio: "s:<fileira>" e "c:<categoria>". */
+  layout?: string[]
 }
 
 /** O que a prévia destaca. `shelf:<id>` é uma vitrine só; `shelves` são todas as vitrines da casa. */

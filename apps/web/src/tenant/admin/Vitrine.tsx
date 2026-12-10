@@ -49,6 +49,7 @@ function BannerForm({ data, placement, initial, onClose, onSaved }: { data: Data
   const [productId, setProductId] = useState(initial?.productId ?? data.products.find((p) => p.active)?.id ?? '')
   const [categoryId, setCategoryId] = useState(initial?.categoryId ?? data.categories[0]?.id ?? '')
   const [url, setUrl] = useState(initial?.url ?? '')
+  const [above, setAbove] = useState(initial?.aboveCategoryId ?? '')
   const [startsOn, setStartsOn] = useState(initial?.startsOn ?? '')
   const [endsOn, setEndsOn] = useState(initial?.endsOn ?? '')
   const [active, setActive] = useState(initial?.active ?? true)
@@ -70,6 +71,7 @@ function BannerForm({ data, placement, initial, onClose, onSaved }: { data: Data
       title, text: text.trim() || null, action, ctaLabel: action === 'NONE' ? null : ctaLabel.trim() || null, active,
       productId: action === 'PRODUCT' ? productId || null : null, categoryId: action === 'CATEGORY' ? categoryId || null : null, url: action === 'LINK' ? url.trim() || null : null,
       startsOn: startsOn || null, endsOn: endsOn || null,
+      ...(placement === 'MENU_MID' ? { aboveCategoryId: above || null } : {}),
     }
     try {
       // Imagem primeiro no navegador: se a foto for inválida, nada é criado pela metade.
@@ -122,6 +124,15 @@ function BannerForm({ data, placement, initial, onClose, onSaved }: { data: Data
         )}
         {action === 'CATEGORY' && <Field label="Categoria">{(id) => <Select id={id} value={categoryId} onChange={(e) => setCategoryId(e.target.value)} required>{data.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select>}</Field>}
         {action === 'LINK' && <Field label="Link" hint="Precisa começar com https://">{(id) => <Input id={id} type="url" inputMode="url" placeholder="https://" value={url} onChange={(e) => setUrl(e.target.value)} maxLength={300} required />}</Field>}
+
+        {placement === 'MENU_MID' && (
+          <Field label="Onde aparece no cardápio" hint="Escolha a categoria: o banner fica logo acima dela.">{(id) => (
+            <Select id={id} value={above} onChange={(e) => setAbove(e.target.value)}>
+              <option value="">Antes da primeira categoria</option>
+              {data.categories.map((c) => <option key={c.id} value={c.id}>Acima de {c.name}</option>)}
+            </Select>
+          )}</Field>
+        )}
 
         <div>
           <p className="mb-1.5 flex items-center gap-1.5 text-[15px] font-semibold"><CalendarDays className="size-4 text-muted" aria-hidden /> Campanha com data (opcional)</p>

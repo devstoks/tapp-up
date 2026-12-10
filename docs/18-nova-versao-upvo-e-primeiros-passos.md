@@ -174,6 +174,26 @@ Na API: `npm run db:generate` e `npm run db:deploy` (migration `20261208000000_m
 
 **v21b (correção do tema).** A escolha de Escuro/Claro que o cliente faz no Perfil agora é guardada junto com o padrão da casa daquele momento (`tappup.customer.theme.choice:<slug>` = `{c, b}`). Se o padrão da casa muda no painel, a escolha antiga deixa de valer sozinha (inclusive as guardadas no formato velho). O cardápio aberto também confere o tema de novo ao voltar para a aba e a cada 30 s, sem precisar recarregar.
 
+## 5k. Rodada v22: Início com banner de ponta a ponta, Cardápio novo (categorias com foto ou ícone) e Notificações
+
+Primeira rodada do redesenho combinado no canvas de design (App do cliente). As outras partes do canvas vêm nas próximas rodadas: **v23** Vitrine nova (lista ordenável, editor com Salvar, recorte de imagem, categoria com foto ou ícone, ícone da aba), **v24** Ajustes em seções + senha + Maquininhas + Equipe e acessos, **v25** tutorial guiado por área e cargo, **v26** simulador de venda da UPVO.
+
+1. **Início:** o banner agora ocupa **a largura toda, sem bordas**, no topo. É um **carrossel** (troca a cada 5 s, parado para quem pede menos movimento) com a **foto da loja + os banners do Início** da Vitrine. **Só a foto**: sem título e sem botão; por cima, o **logo e o nome da loja**. A saudação ("Boa noite, Matheus") e o chip da **Mesa** ficam **embaixo** do banner. Não há sino no Início.
+2. **Cardápio refeito:**
+   - Cabeçalho com logo, saudação, mesa, **sino de notificações** (com número de não lidas) e **sacola** (comanda). A **busca saiu**, e também o seletor **"Pedindo para"** (o app já pergunta para quem é na hora de pedir).
+   - **Carrossel de banners** do Topo do Cardápio.
+   - **Categorias em quadradinhos**: cada uma mostra a **foto da categoria**, ou um **ícone de comida** (biblioteca Lucide, 32 ícones: café, pizza, hambúrguer, bolo, sorvete…) na cor escolhida, ou, se não tiver nenhum dos dois, a foto do 1º produto. "Mais vendidos" tem o seu quadradinho (chama). **Tocar numa categoria rola a página até ela** (não abre outra tela).
+   - **Mais vendidos** em cartões com **posição (1º, 2º, 3º)**.
+   - As seções seguem **a ordem da Vitrine** (fileiras e categorias misturadas, como a casa montar). Dentro da categoria, **um produto por linha** (foto, nome, descrição curta, preço e "+").
+   - **Banner acima de uma categoria:** um banner "Entre as vitrines" pode ficar **logo acima** de uma categoria escolhida (no painel: Vitrine → Banners entre as vitrines → "Onde aparece no cardápio").
+   - Ao rolar, aparece uma **barra fixa** no topo com a loja e as **categorias em texto** (sem ícones); a categoria em que você está fica destacada.
+3. **Notificações (novo):** tela cheia pelo sino, com **Tudo / Pedidos / Promoções**, "Novas" e "Mais cedo" e **Marcar como lidas**. Avisos de pedido: **Pedido enviado → A cozinha recebeu → Saiu da cozinha → Entregue** (e cancelado), garçom a caminho/atendido, e **promoções** a partir dos banners com título ("Ver no cardápio"). Fica guardado no próprio celular, por mesa; ao abrir pela 1ª vez, os pedidos que já existiam entram como lidos.
+
+**Migrations (2):** `20261212000000_categoria_foto_tipo` (tipo de arquivo `CATEGORY_IMAGE`) e `20261212000100_cardapio_layout` (categorias com `position`, `iconKey`, `iconTone`; foto da categoria em `stored_files`; `banners.aboveCategoryId`; `company_settings.menuLayout`). Nada é apagado; a ordem das categorias começa pela ordem alfabética de hoje.
+**API:** `GET /menu` devolve `layout` (ordem dos blocos), categoria com `imageUrl/iconKey/iconTone` e banner com `aboveCategoryId`. Novas rotas do painel: `PUT /api/tenant/admin/category-order`, `PUT/DELETE /api/tenant/admin/categories/:id/image`, `PUT /api/tenant/admin/vitrine/layout` (as telas do painel que usam isso chegam na v23). **Testes:** `apps/api/src/v22.test.ts` (7); suíte completa **704 testes, 0 falhas**.
+**Atualizar a VPS:** tem migration, então no **Mac**: `bash atualizar-vps.sh upvo-v22.tgz api`.
+**Arquivos principais:** `apps/web/src/tenant/customer/{Home,Cardapio,Shelf,Notificacoes}.tsx`, `customer/notifications.ts`, `src/lib/foodIcons.tsx`, `tenant/PublicMenu.tsx`, `admin/Vitrine.tsx` (campo "Onde aparece no cardápio"), `admin/VitrinePreview.tsx`; `apps/api/src/routes/{tenantMenu,tenantPublic,tenantVitrine}.ts`, `lib/showcases.ts` (`resolveLayout`).
+
 ## 6. O que ficou de fora (de propósito)
 
 

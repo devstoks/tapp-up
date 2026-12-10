@@ -14,6 +14,8 @@ import type { BillMethod, BillScope } from './customer/types'
 import { billChoiceLabel } from './customer/billLabels'
 import { BottomNav, type Screen } from './customer/BottomNav'
 import { Cardapio } from './customer/Cardapio'
+import { Notificacoes } from './customer/Notificacoes'
+import { useNotifications } from './customer/notifications'
 import { Home } from './customer/Home'
 import { Perfil } from './customer/Perfil'
 import { clearDiners, getDiners, getName, saveDiners, saveName } from './customer/identity'
@@ -151,6 +153,10 @@ function PublicMenuScreens({ tenant }: { tenant: TenantInfo }) {
   }
 
   const state = table.state
+  // Sino do Cardápio: pedidos, garçom e promoções desta visita (sai do que o celular já recebe).
+  const allBanners = useMemo(() => menu.data?.banners ?? [], [menu.data?.banners])
+  const notif = useNotifications(slug, code, state, allBanners)
+  const [notifOpen, setNotifOpen] = useState(false)
   const tab = state?.tab ?? null
   const phase = state?.phase ?? null
   const hasCode = !!code
@@ -746,10 +752,10 @@ function PublicMenuScreens({ tenant }: { tenant: TenantInfo }) {
         <div className={cn('absolute inset-0', screen !== 'menu' && 'hidden')}>
           <Cardapio
             company={company} tableNumber={state?.table.number ?? null} customerName={who || name}
-            categories={categories} showcases={menu.data.showcases ?? []} topBanners={menuBanners} midBanners={midBanners}
+            categories={categories} showcases={menu.data.showcases ?? []} layout={menu.data.layout} topBanners={menuBanners} midBanners={midBanners}
             canAdd={canAdd} canComanda={canComanda} notice={blockedNotice} draftCount={cart.count}
-            orderingFor={askWho && canAdd && orderingFor ? { name: orderingFor, onChange: () => setWhoOpen(true) } : null}
-            paused={screen !== 'menu'} focus={catFocus} onBannerAction={onBannerAction}
+            unread={notif.unread} onOpenNotifications={() => setNotifOpen(true)}
+            paused={screen !== 'menu' || notifOpen} focus={catFocus} onBannerAction={onBannerAction}
             onOpenProduct={(pr) => { setAdded(null); setStory(pr) }} onAdd={requestAdd} onOpenComanda={() => openComanda()}
           />
         </div>
@@ -760,6 +766,15 @@ function PublicMenuScreens({ tenant }: { tenant: TenantInfo }) {
           />
         )}
         <BottomNav screen={screen} onGo={setScreen} canComanda={canComanda} draftCount={cart.count} onOpenComanda={() => openComanda()} />
+
+        <AnimatePresence>
+          {notifOpen && (
+            <Notificacoes
+              list={notif.list} onClose={() => { setNotifOpen(false); notif.markAllRead() }} onMarkAll={notif.markAllRead}
+              onOpenPromo={(id) => { const b = allBanners.find((x) => x.id === id); setNotifOpen(false); notif.markAllRead(); if (b) onBannerAction(b); else setScreen('menu') }}
+            />
+          )}
+        </AnimatePresence>
 
         {/* Feed do produto → (se tiver opções) Escolhas e Revisão */}
         <AnimatePresence>

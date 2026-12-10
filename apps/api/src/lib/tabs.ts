@@ -48,6 +48,7 @@ export async function loadSettings(db: Q, companyId: string) {
     counterGetsAlerts: s?.counterGetsAlerts ?? true,
     payWholeTable: s?.payWholeTable ?? false,
     menuTheme: s?.menuTheme ?? ('DARK' as 'DARK' | 'LIGHT' | 'AUTO'),
+    menuLayout: s?.menuLayout ?? ([] as string[]),
     wifiName: s?.wifiName ?? null,
     wifiPassword: s?.wifiPassword ?? null,
     googleReviewUrl: s?.googleReviewUrl ?? null,

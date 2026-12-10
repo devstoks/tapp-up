@@ -1,9 +1,10 @@
-import { ArrowLeft, ChevronDown, Info, Search, ShoppingBag, X } from 'lucide-react'
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import type { Menu, MenuBanner, MenuCategory, MenuProduct, MenuShowcase } from '../types'
+import { Bell, Flame, Info, ShoppingBag, UtensilsCrossed } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { foodIcon, toneStyle } from '../../lib/foodIcons'
+import type { Menu, MenuBanner, MenuCategory, MenuLayoutItem, MenuProduct, MenuShowcase } from '../types'
 import { BannerCarousel } from './BannerCarousel'
 import { BrandMark } from './Home'
-import { ProductCard, Shelf } from './Shelf'
+import { ProductRow, Shelf } from './Shelf'
 import { cn } from './ui/cn'
 import { firstName, greeting } from './ui/greeting'
 import { NIGHT } from './ui/night'
@@ -12,11 +13,13 @@ type Props = {
   company: Menu['company']
   tableNumber: string | null
   customerName: string
-  /** As categorias do cardápio, na ordem (só as que têm produto ativo). */
+  /** As categorias do cardápio (só as que têm produto ativo). */
   categories: MenuCategory[]
-  /** Vitrines montadas pelo servidor (mais vendidos, novidades, as da casa). Só chegam as que têm produto. */
+  /** Fileiras montadas pelo servidor (mais vendidos, novidades, as da casa). Só chegam as que têm produto. */
   showcases: MenuShowcase[]
-  /** Banners do topo do cardápio e os pequenos que ficam entre as seções. */
+  /** Ordem dos blocos que a casa montou na Vitrine. Sem ela: fileiras primeiro, depois categorias. */
+  layout?: MenuLayoutItem[]
+  /** Banners do topo do cardápio e os que ficam entre os blocos (presos acima de uma categoria ou soltos). */
   topBanners: MenuBanner[]
   midBanners: MenuBanner[]
   /** Só com o QR da mesa dá para pedir. */
@@ -26,11 +29,12 @@ type Props = {
   /** Por que não dá para pedir agora (sem QR, mesa fechada...). Aparece como um aviso no topo. */
   notice: string | null
   draftCount: number
-  /** Com mais de uma pessoa na mesa: para quem os itens entram agora (um toque troca). Sem isso, não aparece. */
-  orderingFor?: { name: string; onChange: () => void } | null
+  /** Notificações ainda não vistas (o número no sino). */
+  unread: number
+  onOpenNotifications: () => void
   /** A tela está escondida atrás de outra (os banners param de passar). */
   paused?: boolean
-  /** Um banner de "categoria" pediu para abrir esta categoria. `n` muda a cada pedido, para repetir o mesmo destino. */
+  /** Um banner de "categoria" pediu para ir até esta categoria. `n` muda a cada pedido, para repetir o mesmo destino. */
   focus?: { categoryId: string; n: number } | null
   onOpenProduct: (p: MenuProduct) => void
   onAdd: (p: MenuProduct) => void
@@ -38,113 +42,171 @@ type Props = {
   onBannerAction: (b: MenuBanner) => void
 }
 
-const plain = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
+type Block =
+  | { key: string; kind: 'showcase'; title: string; products: MenuProduct[]; ranked: boolean }
+  | { key: string; kind: 'category'; title: string; products: MenuProduct[]; cat: MenuCategory }
 
-/** 'all' = prateleiras; `c:<id>` = uma categoria; `s:<id>` = uma vitrine ("Ver todos"). */
-type View = 'all' | `c:${string}` | `s:${string}`
+/** Altura da barra que gruda no topo (cabeçalho curto + nomes das categorias): a rolagem para logo abaixo dela. */
+const STICKY = 124
+
+/** Sino e sacola do cabeçalho, com o número por cima. */
+function HeaderButtons({ p }: { p: Props }) {
+  return (
+    <>
+      <button type="button" onClick={p.onOpenNotifications} aria-label={`Notificações${p.unread ? `, ${p.unread} ${p.unread === 1 ? 'nova' : 'novas'}` : ''}`} data-testid="header-bell" className={cn(NIGHT.round, 'relative size-11')}>
+        <Bell className="size-5" strokeWidth={1.9} />
+        {p.unread > 0 && <span className="absolute -right-0.5 -top-0.5 grid h-[18px] min-w-[18px] place-items-center rounded-full border-2 border-c-bg bg-[#C2410C] px-1 text-[10px] font-extrabold text-white">{p.unread > 9 ? '9+' : p.unread}</span>}
+      </button>
+      {p.canComanda && (
+        <button type="button" onClick={p.onOpenComanda} aria-label={`Abrir a comanda${p.draftCount ? `, ${p.draftCount} no pedido` : ''}`} data-testid="header-comanda" className={cn(NIGHT.round, 'relative size-11')}>
+          <ShoppingBag className="size-5" strokeWidth={1.9} />
+          {p.draftCount > 0 && <span className="absolute -right-0.5 -top-0.5 grid h-[18px] min-w-[18px] place-items-center rounded-full border-2 border-c-bg bg-[var(--menu-accent)] px-1 text-[10px] font-extrabold text-c-on-accent">{p.draftCount}</span>}
+        </button>
+      )}
+    </>
+  )
+}
+
+/** A figurinha do atalho: foto recortada da categoria, ou o ícone pronto, ou a foto do 1º produto, ou um ícone neutro. */
+function CategoryArt({ cat, size }: { cat: MenuCategory; size: number }) {
+  const box = { width: size, height: size }
+  if (cat.imageUrl) return <img src={cat.imageUrl} alt="" style={box} className="rounded-[22px] object-cover" />
+  const icon = foodIcon(cat.iconKey)
+  if (icon) {
+    const t = toneStyle(cat.iconTone)
+    return <span aria-hidden style={{ ...box, background: t.background, color: t.color }} className="grid place-items-center rounded-[22px]"><icon.Icon style={{ width: size * 0.4, height: size * 0.4 }} strokeWidth={1.8} /></span>
+  }
+  const first = cat.products.find((x) => x.images[0])?.images[0]
+  if (first) return <img src={first} alt="" style={box} className="rounded-[22px] object-cover" />
+  const t = toneStyle('brand')
+  return <span aria-hidden style={{ ...box, background: t.background, color: t.color }} className="grid place-items-center rounded-[22px]"><UtensilsCrossed style={{ width: size * 0.4, height: size * 0.4 }} strokeWidth={1.8} /></span>
+}
 
 /**
- * O cardápio: cabeçalho (logo, saudação, mesa, busca e comanda), banners do painel, categorias em chips e as vitrines na horizontal
- * ("Mais vendidos", "Novidades", as da casa e uma por categoria). Toque no produto abre o Feed dele; o "+" adiciona direto.
+ * O cardápio: cabeçalho (logo, saudação, mesa, sino e sacola), banners do topo, atalhos de categoria com foto, depois os blocos
+ * na ordem da Vitrine (fileiras em caixinhas e categorias com os produtos um por linha). Tocar num atalho NÃO abre outra tela:
+ * a página rola até o bloco. Passando dos atalhos, uma barra com os nomes gruda no topo e marca onde você está.
  */
 export function Cardapio(p: Props) {
-  const [query, setQuery] = useState('')
-  const [searchOpen, setSearchOpen] = useState(false)
-  const [view, setView] = useState<View>('all')
   const scroller = useRef<HTMLDivElement>(null)
-  const searchInput = useRef<HTMLInputElement>(null)
+  const tiles = useRef<HTMLElement>(null)
+  const chipsRow = useRef<HTMLDivElement>(null)
+  const sections = useRef(new Map<string, HTMLElement>())
+  const [stuck, setStuck] = useState(false)
+  const [current, setCurrent] = useState<string | null>(null)
   const who = firstName(p.customerName)
-  const q = plain(query.trim())
 
   const byId = useMemo(() => new Map(p.categories.flatMap((c) => c.products).map((x) => [x.id, x] as const)), [p.categories])
 
-  // Uma prateleira por vitrine do painel e uma por categoria (a de destaque da casa primeiro). Nunca vazia.
-  const shelves = useMemo(() => {
-    const out: { id: string; key: View; title: string; products: MenuProduct[] }[] = []
-    for (const s of p.showcases) {
-      const items = s.productIds.map((id) => byId.get(id)).filter((x): x is MenuProduct => !!x)
-      if (items.length > 0) out.push({ id: s.id, key: `s:${s.id}`, title: s.title, products: items })
+  const blocks = useMemo<Block[]>(() => {
+    const layout: MenuLayoutItem[] = p.layout ?? [...p.showcases.map((s) => ({ kind: 'showcase' as const, id: s.id })), ...p.categories.map((c) => ({ kind: 'category' as const, id: c.id }))]
+    const shows = new Map(p.showcases.map((s) => [s.id, s] as const))
+    const cats = new Map(p.categories.map((c) => [c.id, c] as const))
+    const out: Block[] = []
+    const seen = new Set<string>()
+    const push = (it: MenuLayoutItem) => {
+      const key = `${it.kind === 'showcase' ? 's' : 'c'}:${it.id}`
+      if (seen.has(key)) return
+      if (it.kind === 'showcase') {
+        const s = shows.get(it.id)
+        const items = s ? s.productIds.map((id) => byId.get(id)).filter((x): x is MenuProduct => !!x) : []
+        if (s && items.length) { out.push({ key, kind: 'showcase', title: s.title, products: items, ranked: s.kind === 'BEST_SELLERS' }); seen.add(key) }
+      } else {
+        const c = cats.get(it.id)
+        if (c && c.products.length) { out.push({ key, kind: 'category', title: c.name, products: c.products, cat: c }); seen.add(key) }
+      }
     }
-    const cats = [...p.categories].sort((a, b) => Number(!!b.featured) - Number(!!a.featured))
-    for (const c of cats) if (c.products.length > 0) out.push({ id: c.id, key: `c:${c.id}`, title: c.name, products: c.products })
+    layout.forEach(push)
+    // Segurança: o que não veio na ordem (servidor antigo, cache) entra no fim, para nada sumir.
+    p.showcases.forEach((s) => push({ kind: 'showcase', id: s.id }))
+    p.categories.forEach((c) => push({ kind: 'category', id: c.id }))
     return out
-  }, [p.showcases, p.categories, byId])
+  }, [p.layout, p.showcases, p.categories, byId])
 
-  const results = useMemo(() => (q ? p.categories.flatMap((c) => c.products).filter((x) => plain(`${x.name} ${x.description ?? ''}`).includes(q)) : []), [p.categories, q])
+  // Banners presos acima de uma categoria; os soltos ficam antes da primeira categoria.
+  const above = useMemo(() => {
+    const m = new Map<string, MenuBanner[]>()
+    for (const b of p.midBanners) if (b.aboveCategoryId) m.set(b.aboveCategoryId, [...(m.get(b.aboveCategoryId) ?? []), b])
+    return m
+  }, [p.midBanners])
+  const loose = p.midBanners.filter((b) => !b.aboveCategoryId || !blocks.some((x) => x.kind === 'category' && x.cat.id === b.aboveCategoryId))
+  const firstCatKey = blocks.find((b) => b.kind === 'category')?.key
 
-  // Banner de categoria (ou "Ver todos"): abre a categoria e volta ao topo.
+  const goTo = useCallback((key: string) => {
+    const el = sections.current.get(key)
+    const sc = scroller.current
+    if (!el || !sc) return
+    let reduce = false
+    try { reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches } catch { /* segue */ }
+    sc.scrollTo({ top: Math.max(0, el.offsetTop - STICKY + 2), behavior: reduce ? 'auto' : 'smooth' })
+  }, [])
+
+  const onScroll = () => {
+    const sc = scroller.current
+    if (!sc) return
+    const t = tiles.current
+    setStuck(!!t && sc.scrollTop > t.offsetTop + t.offsetHeight - STICKY)
+    let cur: string | null = null
+    for (const b of blocks) {
+      const el = sections.current.get(b.key)
+      if (el && el.offsetTop - STICKY - 12 <= sc.scrollTop) cur = b.key
+    }
+    setCurrent(cur)
+  }
+
+  // O nome da vez fica visível na barra (rola de lado sozinha).
+  useEffect(() => {
+    const row = chipsRow.current
+    if (!row || !current) return
+    const chip = row.querySelector<HTMLElement>(`[data-key="${current}"]`)
+    if (chip) row.scrollTo({ left: chip.offsetLeft - row.clientWidth / 2 + chip.clientWidth / 2, behavior: 'smooth' })
+  }, [current])
+
+  // Banner de categoria: vai até a categoria.
   useEffect(() => {
     if (!p.focus) return
-    if (p.categories.some((c) => c.id === p.focus!.categoryId)) { setView(`c:${p.focus.categoryId}`); setQuery(''); scroller.current?.scrollTo({ top: 0 }) }
-  }, [p.focus]) // eslint-disable-line react-hooks/exhaustive-deps
+    const id = setTimeout(() => goTo(`c:${p.focus!.categoryId}`), 60)
+    return () => clearTimeout(id)
+  }, [p.focus, goTo])
 
-  const openSearch = () => { setSearchOpen(true); setTimeout(() => searchInput.current?.focus(), 30) }
-  const closeSearch = () => { setSearchOpen(false); setQuery('') }
-  const go = (v: View) => { setView(v); setQuery(''); scroller.current?.scrollTo({ top: 0 }) }
-
-  const activeCat = view.startsWith('c:') ? p.categories.find((c) => `c:${c.id}` === view) ?? null : null
-  const activeShelf = view.startsWith('s:') ? shelves.find((s) => s.key === view) ?? null : null
-  // Se a categoria/vitrine que estava aberta sumiu (cardápio mudou), volta para as prateleiras.
-  const shown: View = view === 'all' || activeCat || activeShelf ? view : 'all'
-  const grid = q ? results : activeCat ? activeCat.products : activeShelf ? activeShelf.products : null
-  const gridTitle = q ? 'Resultados' : activeCat?.name ?? activeShelf?.title ?? ''
-
-  // Banners pequenos entre as seções: um depois da 2ª, outro depois da 4ª... o que sobrar vai no fim.
-  const midAt = (i: number) => (i % 2 === 1 ? p.midBanners[Math.floor(i / 2)] : undefined)
-  const midLeft = p.midBanners.slice(Math.ceil(shelves.length / 2))
-
-  const cards = (items: MenuProduct[]) => (
-    <div className="grid grid-cols-2 gap-x-3 gap-y-5 px-5 md:grid-cols-3">
-      {items.map((it) => <ProductCard key={it.id} product={it} canAdd={p.canAdd} onOpen={() => p.onOpenProduct(it)} onAdd={() => p.onAdd(it)} />)}
-    </div>
+  const setRef = (key: string) => (el: HTMLElement | null) => { if (el) sections.current.set(key, el); else sections.current.delete(key) }
+  const chip = (b: Block) => (
+    <button
+      key={b.key} type="button" data-key={b.key} onClick={() => goTo(b.key)} aria-current={current === b.key ? 'true' : undefined} data-testid="chip"
+      className={cn('h-[38px] flex-none whitespace-nowrap rounded-full px-4 text-[14px] transition-colors', current === b.key ? 'bg-[var(--menu-accent)] font-bold text-c-on-accent' : 'border border-c-line bg-c-card font-semibold text-c-text2')}
+    >{b.title}</button>
   )
 
   return (
     <div className="absolute inset-0 flex flex-col bg-c-bg text-c-text" data-testid="cardapio">
-      <div ref={scroller} className={cn('flex-1 overflow-y-auto overscroll-contain', NIGHT.noBar)} style={{ touchAction: 'pan-y', paddingBottom: 'calc(env(safe-area-inset-bottom) + 92px)' }}>
-        <header className="flex items-center gap-3 px-5 pt-[calc(env(safe-area-inset-top)+16px)]">
-          <BrandMark company={p.company} size={40} />
+      {/* Barra que gruda: cabeçalho curto + nomes dos blocos (sem foto), para se orientar rápido. */}
+      <div
+        aria-hidden={!stuck}
+        className={cn('absolute inset-x-0 top-0 z-20 border-b border-c-line bg-c-bg/95 backdrop-blur transition-[transform,opacity] duration-300', stuck ? 'translate-y-0 opacity-100' : 'pointer-events-none -translate-y-full opacity-0')}
+        style={{ paddingTop: 'env(safe-area-inset-top)' }} data-testid="sticky-bar"
+      >
+        <div className="flex items-center gap-2.5 px-5 pb-1.5 pt-2.5">
+          <BrandMark company={p.company} size={34} className="rounded-[11px]" />
           <div className="min-w-0 flex-1 leading-tight">
-            <h1 className="text-[16px] font-bold tracking-tight truncate">{greeting()}{who ? `, ${who}` : ''}</h1>
-            <p className={cn('text-[12.5px] truncate', NIGHT.muted)}>{p.tableNumber ? `Mesa ${p.tableNumber} · ` : ''}{p.company.name}</p>
+            <p className="truncate text-[15px] font-bold">{p.company.name}</p>
+            {p.tableNumber && <p className={cn('truncate text-[12.5px]', NIGHT.muted)}>Mesa {p.tableNumber}</p>}
           </div>
-          <button type="button" onClick={searchOpen ? closeSearch : openSearch} aria-label={searchOpen ? 'Fechar a busca' : 'Buscar no cardápio'} aria-expanded={searchOpen} data-testid="search-toggle" className={NIGHT.round}>
-            {searchOpen ? <X className="size-[18px]" strokeWidth={2} /> : <Search className="size-[18px]" strokeWidth={2} />}
-          </button>
-          {p.canComanda && (
-            <button type="button" onClick={p.onOpenComanda} aria-label={`Abrir a comanda${p.draftCount ? `, ${p.draftCount} no pedido` : ''}`} data-testid="header-comanda" className={cn(NIGHT.round, 'relative')}>
-              <ShoppingBag className="size-[18px]" strokeWidth={2} />
-              {p.draftCount > 0 && <span className="absolute -right-1 -top-1 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[var(--menu-accent)] px-1 text-[10px] font-extrabold text-c-on-accent">{p.draftCount}</span>}
-            </button>
-          )}
+          <HeaderButtons p={p} />
+        </div>
+        <div ref={chipsRow} className={cn('flex gap-2 overflow-x-auto px-5 pb-3 pt-1', NIGHT.noBar)} role="navigation" aria-label="Ir para">
+          {blocks.map(chip)}
+        </div>
+      </div>
+
+      <div ref={scroller} onScroll={onScroll} data-scroller className={cn('relative flex-1 overflow-y-auto overscroll-contain', NIGHT.noBar)} style={{ touchAction: 'pan-y', paddingBottom: 'calc(env(safe-area-inset-bottom) + 92px)' }}>
+        <header className="flex items-center gap-2.5 px-5 pt-[calc(env(safe-area-inset-top)+16px)]">
+          <BrandMark company={p.company} size={46} className="rounded-[13px]" />
+          <div className="min-w-0 flex-1 leading-tight">
+            <h1 className="truncate text-[17px] font-bold tracking-tight">{greeting()}{who ? `, ${who}` : ''}</h1>
+            <p className={cn('truncate text-[13px]', NIGHT.muted)}>{p.tableNumber ? `Mesa ${p.tableNumber} · ` : ''}{p.company.name}</p>
+          </div>
+          <HeaderButtons p={p} />
         </header>
-
-        {searchOpen && (
-          <div className="px-5 pt-3.5">
-            <label className="flex h-12 items-center gap-2.5 rounded-full border border-c-line bg-c-card px-4 transition-colors focus-within:border-[color:var(--menu-accent)]">
-              <Search className="size-[18px] shrink-0 text-c-faint" strokeWidth={2} aria-hidden />
-              <input
-                ref={searchInput} type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar no cardápio" aria-label="Buscar no cardápio"
-                enterKeyHint="search" autoComplete="off" onKeyDown={(e) => { if (e.key === 'Escape') closeSearch() }}
-                className="min-w-0 flex-1 bg-transparent text-[16px] text-c-text outline-none placeholder:text-c-ph [&::-webkit-search-cancel-button]:hidden"
-              />
-              {query && <button type="button" onClick={() => setQuery('')} aria-label="Limpar a busca" className="grid size-6 place-items-center rounded-full bg-c-chip"><X className="size-3.5" strokeWidth={2.4} /></button>}
-            </label>
-          </div>
-        )}
-
-        {p.orderingFor && (
-          <div className="px-5 pt-3.5">
-            <button
-              type="button" onClick={p.orderingFor.onChange} aria-label={`Pedindo para ${p.orderingFor.name}. Toque para trocar a pessoa`}
-              className="flex max-w-full items-center gap-2 rounded-full border border-c-line bg-c-card py-1 pl-1 pr-3 text-[13px] transition active:scale-[0.97]"
-            >
-              <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-full bg-[var(--menu-accent)] text-[12px] font-bold text-c-on-accent">{p.orderingFor.name.trim().charAt(0).toUpperCase()}</span>
-              <span className="min-w-0 truncate"><span className={NIGHT.muted}>Pedindo para </span><b className="font-semibold">{p.orderingFor.name}</b></span>
-              <ChevronDown aria-hidden className="size-4 shrink-0 text-c-faint" strokeWidth={2} />
-            </button>
-          </div>
-        )}
 
         {p.notice && (
           <div role="status" className="mx-5 mt-3.5 flex items-start gap-2.5 rounded-2xl border border-c-line bg-c-card px-3.5 py-3">
@@ -153,47 +215,47 @@ export function Cardapio(p: Props) {
           </div>
         )}
 
-        {shown === 'all' && !q && p.topBanners.length > 0 && <BannerCarousel className="mt-4" size="hero" banners={p.topBanners} paused={p.paused} onAction={p.onBannerAction} label="Promoções" slot="menu-top" />}
+        {p.topBanners.length > 0 && <BannerCarousel className="mt-4" size="hero" banners={p.topBanners} paused={p.paused} onAction={p.onBannerAction} label="Promoções" slot="menu-top" />}
 
-        {/* Categorias: ficam à vista enquanto a lista rola */}
-        <nav aria-label="Categorias" className="sticky top-0 z-10 mt-3 bg-c-bg py-2.5">
-          <div className={cn('flex gap-2 overflow-x-auto px-5', NIGHT.noBar)}>
-            {[{ id: 'all', name: 'Tudo' }, ...p.categories.map((c) => ({ id: `c:${c.id}`, name: c.name }))].map((c) => {
-              const on = !q && (c.id === 'all' ? shown === 'all' || !!activeShelf : shown === c.id)
-              return (
-                <button
-                  key={c.id} type="button" onClick={() => go(c.id as View)} aria-pressed={on} data-testid="chip"
-                  className={cn('h-9 flex-none whitespace-nowrap rounded-full px-4 text-[13px] transition-colors', on ? 'bg-[var(--menu-accent)] font-bold text-c-on-accent' : 'border border-c-line bg-c-card font-medium text-c-text2')}
-                >{c.name}</button>
-              )
-            })}
-          </div>
-        </nav>
-
-        {grid ? (
-          <section className="pt-3" aria-label={gridTitle}>
-            <div className="flex items-center gap-2 px-5 pb-4">
-              {activeShelf && !q && <button type="button" onClick={() => go('all')} aria-label="Voltar" className="-ml-1.5 grid size-8 place-items-center rounded-full text-c-text2 active:scale-90 transition"><ArrowLeft className="size-5" strokeWidth={2} /></button>}
-              <h2 className="flex-1 text-[17px] font-bold tracking-tight">{gridTitle}</h2>
-              <span className="text-[12px] text-c-faint">{grid.length} {grid.length === 1 ? 'item' : 'itens'}</span>
+        {blocks.length > 0 && (
+          <section ref={tiles} aria-label="Categorias" className="pt-6" data-testid="category-tiles">
+            <h2 className="px-5 pb-3 text-[20px] font-bold tracking-tight">Categorias</h2>
+            <div className={cn('flex gap-3 overflow-x-auto px-5 pb-1', NIGHT.noBar)}>
+              {blocks.map((b) => (
+                <button key={b.key} type="button" onClick={() => goTo(b.key)} data-testid="category-tile" className="flex w-[80px] shrink-0 flex-col items-center gap-2 active:scale-95 transition-transform">
+                  {b.kind === 'category'
+                    ? <CategoryArt cat={b.cat} size={76} />
+                    : <span aria-hidden className="grid size-[76px] place-items-center rounded-[22px] bg-[var(--menu-accent)] text-c-on-accent">{b.ranked ? <Flame className="size-[30px]" strokeWidth={1.8} /> : <UtensilsCrossed className="size-[30px]" strokeWidth={1.8} />}</span>}
+                  <span className="line-clamp-2 text-center text-[13px] font-semibold leading-tight text-c-text">{b.title}</span>
+                </button>
+              ))}
+              <span aria-hidden className="w-1 shrink-0" />
             </div>
-            {grid.length > 0 ? cards(grid) : <p className={cn('px-5 py-14 text-center text-[14px]', NIGHT.muted)}>{q ? `Nada encontrado para “${query.trim()}”.` : 'Nenhum produto disponível no momento.'}</p>}
           </section>
-        ) : (
-          <div className="flex flex-col gap-7 pt-4" data-testid="shelves">
-            {shelves.map((s, i) => {
-              const mid = midAt(i)
-              return (
-                <Fragment key={s.key}>
-                  <Shelf id={s.id} title={s.title} products={s.products} canAdd={p.canAdd} onOpen={p.onOpenProduct} onAdd={p.onAdd} onSeeAll={() => go(s.key)} />
-                  {mid && <BannerCarousel size="strip" banners={[mid]} paused={p.paused} onAction={p.onBannerAction} label="Promoção" slot="menu-mid" />}
-                </Fragment>
-              )
-            })}
-            {midLeft.length > 0 && <BannerCarousel size="strip" banners={midLeft} paused={p.paused} onAction={p.onBannerAction} label="Promoções" slot="menu-mid" />}
-            {shelves.length === 0 && <p className={cn('px-5 py-14 text-center text-[14px]', NIGHT.muted)}>Nenhum produto disponível no momento.</p>}
-          </div>
         )}
+
+        <div className="flex flex-col gap-8 pt-7" data-testid="blocks">
+          {blocks.map((b) => (
+            <div key={b.key} ref={setRef(b.key)} data-block={b.key}>
+              {b.key === firstCatKey && loose.length > 0 && <BannerCarousel className="mb-7" size="strip" banners={loose} paused={p.paused} onAction={p.onBannerAction} label="Promoções" slot="menu-mid" />}
+              {b.kind === 'category' && (above.get(b.cat.id)?.length ?? 0) > 0 && <BannerCarousel className="mb-6" size="strip" banners={above.get(b.cat.id)!} paused={p.paused} onAction={p.onBannerAction} label={`Promoção de ${b.title}`} slot="menu-mid" />}
+              {b.kind === 'showcase'
+                ? <Shelf id={b.key.slice(2)} title={b.title} products={b.products} ranked={b.ranked} canAdd={p.canAdd} onOpen={p.onOpenProduct} onAdd={p.onAdd} />
+                : (
+                  <section aria-label={b.title} className="px-5" data-testid="category-section">
+                    <div className="flex items-baseline justify-between pb-3">
+                      <h2 className="text-[21px] font-bold tracking-tight">{b.title}</h2>
+                      <span className={cn('text-[13px]', NIGHT.muted)}>{b.products.length} {b.products.length === 1 ? 'item' : 'itens'}</span>
+                    </div>
+                    <div className="flex flex-col gap-2.5">
+                      {b.products.map((it) => <ProductRow key={it.id} product={it} canAdd={p.canAdd} onOpen={() => p.onOpenProduct(it)} onAdd={() => p.onAdd(it)} />)}
+                    </div>
+                  </section>
+                )}
+            </div>
+          ))}
+          {blocks.length === 0 && <p className={cn('px-5 py-14 text-center text-[14px]', NIGHT.muted)}>Nenhum produto disponível no momento.</p>}
+        </div>
       </div>
     </div>
   )

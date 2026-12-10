@@ -13,7 +13,7 @@ import { IMAGE_TYPES, MAX_IMAGE_BYTES, removeFiles, sniffImage, writeImage } fro
 import { DATE_RE, isRealDate } from '../lib/reports.js'
 import {
   AUTO_LIMIT, BEST_SELLERS_DAYS, MAX_BANNERS_PER_PLACEMENT, MAX_CUSTOM_SHOWCASES, MAX_MANUAL_PRODUCTS, NEWS_DAYS,
-  bannerLive, bannerToday, ensureBuiltIns, loadShowcaseRows, resolveShowcases,
+  bannerLive, bannerToday, ensureBuiltIns, layoutKey, loadShowcaseRows, resolveLayout, resolveShowcases,
 } from '../lib/showcases.js'
 import { assertQuota, lockCompany, refreshLocalUsage } from '../lib/storageUsage.js'
 import { loadSettings } from '../lib/tabs.js'
@@ -49,6 +49,8 @@ const createBannerSchema = z.object({
   active: z.boolean().default(true),
   startsOn: day.optional(),
   endsOn: day.optional(),
+  /** Só "Entre as vitrines": a categoria logo abaixo do banner. Nulo = entre as fileiras. */
+  aboveCategoryId: z.union([z.string().uuid(), z.null()]).optional(),
 })
 const patchBannerSchema = createBannerSchema.partial().omit({ placement: true })
 
@@ -88,6 +90,9 @@ export function tenantVitrineRoutes({ db, cfg }: Ctx) {
     }
     if (b.action === 'LINK' && !b.url) throw new HttpError(400, 'Informe o link que o botão abre.', 'VALIDATION')
   }
+  const checkAbove = async (companyId: string, catId: string | null) => {
+    if (catId && !(await db.category.findFirst({ where: { id: catId, companyId }, select: { id: true } }))) throw new HttpError(400, 'Essa categoria não existe.', 'VALIDATION')
+  }
   const checkDates = (startsOn: string | null, endsOn: string | null) => {
     if (startsOn && endsOn && endsOn < startsOn) throw new HttpError(400, 'A data final não pode ser antes da data inicial.', 'VALIDATION')
   }
@@ -103,7 +108,7 @@ export function tenantVitrineRoutes({ db, cfg }: Ctx) {
     db.banner.findMany({ where: { companyId }, orderBy: [{ placement: 'asc' }, { position: 'asc' }, { createdAt: 'asc' }], include: { files: { where: { kind: 'PROMO_BANNER' }, select: { fileName: true, bytes: true }, take: 1 } } })
   const bannerDto = (b: BannerRow, today: string) => ({
     id: b.id, placement: b.placement, title: b.title, text: b.text, ctaLabel: b.ctaLabel, action: b.action,
-    productId: b.productId, categoryId: b.categoryId, url: b.url, active: b.active, position: b.position,
+    productId: b.productId, categoryId: b.categoryId, url: b.url, active: b.active, position: b.position, aboveCategoryId: b.aboveCategoryId,
     startsOn: b.startsOn ? b.startsOn.toISOString().slice(0, 10) : null, endsOn: b.endsOn ? b.endsOn.toISOString().slice(0, 10) : null,
     imageUrl: b.files[0] ? mediaUrl(b.files[0].fileName) : null, imageBytes: b.files[0]?.bytes ?? 0,
     live: bannerLive(b, today),
@@ -126,7 +131,10 @@ export function tenantVitrineRoutes({ db, cfg }: Ctx) {
         where: { companyId }, orderBy: { name: 'asc' },
         select: { id: true, name: true, categoryId: true, priceCents: true, active: true, createdAt: true, files: { where: { kind: 'PRODUCT_IMAGE' }, orderBy: { position: 'asc' }, take: 1, select: { fileName: true } } },
       }),
-      db.category.findMany({ where: { companyId }, orderBy: { name: 'asc' }, select: { id: true, name: true } }),
+      db.category.findMany({
+        where: { companyId }, orderBy: [{ position: 'asc' }, { name: 'asc' }],
+        select: { id: true, name: true, position: true, iconKey: true, iconTone: true, files: { where: { kind: 'CATEGORY_IMAGE' }, select: { fileName: true }, take: 1 }, _count: { select: { products: { where: { active: true } } } } },
+      }),
       loadBrand(db, companyId),
     ])
     const info = new Map(products.map((p) => [p.id, p]))
@@ -145,7 +153,9 @@ export function tenantVitrineRoutes({ db, cfg }: Ctx) {
         preview: productIds.map((id) => ({ id, name: info.get(id)!.name, imageUrl: info.get(id)!.files[0] ? mediaUrl(info.get(id)!.files[0]!.fileName) : null, sold: sales.get(id) ?? null })),
       })),
       products: products.map((p) => ({ id: p.id, name: p.name, categoryId: p.categoryId, priceCents: p.priceCents, active: p.active, imageUrl: p.files[0] ? mediaUrl(p.files[0].fileName) : null })),
-      categories,
+      categories: categories.map((c) => ({ id: c.id, name: c.name, position: c.position, iconKey: c.iconKey, iconTone: c.iconTone, imageUrl: c.files[0] ? mediaUrl(c.files[0].fileName) : null, activeProducts: c._count.products })),
+      // A ordem dos blocos do Cardápio (fileiras e categorias), já com o que existe hoje.
+      layout: resolveLayout(settings.menuLayout, resolved.map((x) => x.row.id), categories.map((c) => c.id)).map(layoutKey),
     })
   })
 
@@ -156,6 +166,8 @@ export function tenantVitrineRoutes({ db, cfg }: Ctx) {
     const target = { action: b.action, productId: b.productId ?? null, categoryId: b.categoryId ?? null, url: b.url ?? null }
     await checkTargets(companyId, target)
     checkDates(b.startsOn ?? null, b.endsOn ?? null)
+    const above = b.placement === 'MENU_MID' ? (b.aboveCategoryId ?? null) : null
+    await checkAbove(companyId, above)
     const created = await db.$transaction(async (tx) => {
       await lockCompany(tx, companyId)
       const count = await tx.banner.count({ where: { companyId, placement: b.placement } })
@@ -165,7 +177,7 @@ export function tenantVitrineRoutes({ db, cfg }: Ctx) {
         data: {
           companyId, placement: b.placement, title: b.title, text: b.text ?? null, ctaLabel: b.ctaLabel ?? null, action: b.action, active: b.active,
           ...targetFields(b.action, target.productId, target.categoryId, target.url),
-          startsOn: toDate(b.startsOn), endsOn: toDate(b.endsOn), position: (last._max.position ?? -1) + 1,
+          startsOn: toDate(b.startsOn), endsOn: toDate(b.endsOn), position: (last._max.position ?? -1) + 1, aboveCategoryId: above,
         },
       })
     })
@@ -188,6 +200,7 @@ export function tenantVitrineRoutes({ db, cfg }: Ctx) {
     const startsOn = b.startsOn !== undefined ? b.startsOn : cur.startsOn?.toISOString().slice(0, 10) ?? null
     const endsOn = b.endsOn !== undefined ? b.endsOn : cur.endsOn?.toISOString().slice(0, 10) ?? null
     checkDates(startsOn, endsOn)
+    if (b.aboveCategoryId !== undefined && cur.placement === 'MENU_MID') await checkAbove(companyId, b.aboveCategoryId)
     await db.banner.updateMany({
       where: { id, companyId },
       data: {
@@ -197,6 +210,7 @@ export function tenantVitrineRoutes({ db, cfg }: Ctx) {
         ...(b.active !== undefined ? { active: b.active } : {}),
         action: next.action, ...targetFields(next.action, next.productId, next.categoryId, next.url),
         startsOn: toDate(startsOn), endsOn: toDate(endsOn),
+        ...(b.aboveCategoryId !== undefined && cur.placement === 'MENU_MID' ? { aboveCategoryId: b.aboveCategoryId } : {}),
       },
     })
     res.json({ banner: await oneBanner(companyId, id) })
@@ -279,6 +293,33 @@ export function tenantVitrineRoutes({ db, cfg }: Ctx) {
       await syncUsage(companyId)
     }
     res.json({ banner: await oneBanner(companyId, id) })
+  })
+
+  /**
+   * Ordem dos blocos do Cardápio do cliente: fileiras ("s:<id>") e categorias ("c:<id>") misturadas.
+   * Precisa vir a lista COMPLETA (nada some nem sobra). A ordem das categorias também vira a ordem delas no painel.
+   */
+  r.put('/vitrine/layout', async (req, res) => {
+    const companyId = req.tenant!.id
+    const { layout } = parse(z.object({ layout: z.array(z.string().regex(/^[sc]:[0-9a-f-]{36}$/i, 'Bloco inválido.')).max(300) }), req.body)
+    await db.$transaction(async (tx) => {
+      await lockCompany(tx, companyId)
+      const [shows, cats] = await Promise.all([
+        tx.showcase.findMany({ where: { companyId }, select: { id: true } }),
+        tx.category.findMany({ where: { companyId }, select: { id: true } }),
+      ])
+      const want = new Set([...shows.map((x) => `s:${x.id}`), ...cats.map((x) => `c:${x.id}`)])
+      const same = layout.length === want.size && new Set(layout).size === layout.length && layout.every((k) => want.has(k.toLowerCase()))
+      if (!same) throw new HttpError(400, 'O cardápio mudou enquanto você arrumava. Recarregue a tela e tente de novo.', 'VALIDATION')
+      const keys = layout.map((k) => k.toLowerCase())
+      await tx.companySettings.upsert({ where: { companyId }, create: { companyId, menuLayout: keys }, update: { menuLayout: keys } })
+      let i = 0
+      for (const k of keys) if (k.startsWith('c:')) await tx.category.updateMany({ where: { id: k.slice(2), companyId }, data: { position: i++ } })
+      // Fileiras seguem a mesma ordem relativa (o painel antigo e a prévia usam `position`).
+      let j = 0
+      for (const k of keys) if (k.startsWith('s:')) await tx.showcase.updateMany({ where: { id: k.slice(2), companyId }, data: { position: j++ } })
+    })
+    res.json({ ok: true })
   })
 
   // ───────────── Fileiras de produtos ─────────────
