@@ -329,11 +329,18 @@ describe('rodada v17 (Postgres real)', { skip }, () => {
       assert.equal((await demo(A, 'GET', '/export')).status, 404, 'sem dados, sem planilha')
     })
 
-    it('empresa sem cardápio ou sem mesas: explica e não cria nada', async () => {
-      const r = await demo(B, 'POST', '', { enabled: true })
-      assert.equal(r.status, 409)
-      assert.equal(r.body.code, 'DEMO_NEEDS_MENU')
-      assert.equal(await h.db.tab.count({ where: { companyId: B.id } }), 0)
+    it('empresa vazia (sem cardápio e sem mesas): a demonstração cria cardápio de exemplo e 10 mesas sozinha, e desligar não apaga o cadastro', async () => {
+      assert.equal(await h.db.product.count({ where: { companyId: B.id } }), 0)
+      assert.equal(await h.db.cafeTable.count({ where: { companyId: B.id } }), 0)
+      const r = await demo(B, 'POST', '', { enabled: true, months: 1 })
+      assert.equal(r.status, 200, JSON.stringify(r.body))
+      assert.ok(r.body.counts.tabs > 0 && r.body.counts.orders > 0)
+      assert.ok(await h.db.product.count({ where: { companyId: B.id } }) > 0, 'cardápio de exemplo criado')
+      assert.equal(await h.db.cafeTable.count({ where: { companyId: B.id } }), 10)
+      assert.equal((await demo(B, 'POST', '', { enabled: false })).status, 200)
+      assert.equal(await h.db.tab.count({ where: { companyId: B.id } }), 0, 'a demonstração some')
+      assert.ok(await h.db.product.count({ where: { companyId: B.id } }) > 0, 'o cadastro fica')
+      assert.equal(await h.db.cafeTable.count({ where: { companyId: B.id } }), 10)
     })
 
     it('entrada inválida: meses fora de 1 a 6 = 400', async () => {

@@ -4,7 +4,7 @@
  *
  *  - Tudo que é criado aqui nasce marcado `isDemo` (comandas e clientes); o resto (pedidos, pagamentos, avaliações) é achado pela comanda.
  *    Por isso `clearDemo` apaga exatamente isto e nada mais, e os dados reais da empresa nunca são tocados.
- *  - Usa o cardápio e as mesas que a empresa JÁ tem (não inventa produto nem mesa). Sem eles, recusa e explica.
+ *  - Usa o cardápio e as mesas que a empresa JÁ tem. Se a empresa está vazia, cria um cardápio de exemplo (do nicho) e 10 mesas; elas ficam (são cadastro, não dado de mentira).
  *  - Gera com semente: a mesma semente repete os mesmos números.
  *
  * Para REMOVER o recurso do sistema por completo: docs/20-modo-demonstracao.md.
@@ -13,6 +13,8 @@ import { randomUUID } from 'node:crypto'
 import type { Prisma } from '../generated/prisma/client.js'
 import { HttpError } from '../lib/errors.js'
 import { feeCents } from '../lib/orders.js'
+import { NICHES, nicheByKey } from '../shared/identity.js'
+import { randomBytes } from 'node:crypto'
 import { makeRng, type Rng } from './random.js'
 
 type Tx = Prisma.TransactionClient
@@ -60,11 +62,37 @@ type Line = { productId: string; name: string; unitPriceCents: number; quantity:
 
 const chunk = <T,>(arr: T[], n = 800): T[][] => { const out: T[][] = []; for (let i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n)); return out }
 
+/** Empresa nova (sem cardápio ou sem mesas): cria um cardápio de exemplo do nicho dela e 10 mesas, para a demonstração funcionar sozinha. Quem já tem não é tocado. */
+async function ensureMenuAndTables(tx: Tx, companyId: string) {
+  const [cats, prods, tableCount] = await Promise.all([
+    tx.category.count({ where: { companyId } }), tx.product.count({ where: { companyId } }), tx.cafeTable.count({ where: { companyId } }),
+  ])
+  if (cats === 0 && prods === 0) {
+    const c = await tx.company.findUnique({ where: { id: companyId }, select: { niche: true } })
+    const niche = nicheByKey(c?.niche ?? undefined) ?? NICHES[0]!
+    for (const cat of niche.categories) {
+      const made = await tx.category.create({ data: { companyId, name: cat.name } })
+      for (const i of cat.items) {
+        await tx.product.create({
+          data: { companyId, categoryId: made.id, name: i.name, description: i.description, priceCents: i.priceCents, active: true, prepMinMinutes: i.prepMin, prepMaxMinutes: i.prepMax, servesMin: i.servesMin ?? 1, servesMax: i.servesMax ?? 1 },
+        })
+      }
+    }
+  }
+  if (tableCount === 0) {
+    await tx.cafeTable.createMany({
+      data: Array.from({ length: 10 }, (_, i) => ({ companyId, number: String(i + 1), qrCode: randomBytes(9).toString('base64url'), nfcCode: randomBytes(9).toString('base64url') })),
+      skipDuplicates: true,
+    })
+  }
+}
+
 export async function generateDemo(tx: Tx, companyId: string, opts: { months: number; seed?: number; now?: Date }): Promise<DemoCounts> {
   const now = (opts.now ?? new Date()).getTime()
   const rng: Rng = makeRng(opts.seed ?? 20261209)
   const days = Math.min(Math.max(Math.round(opts.months), 1), DEMO_MAX_MONTHS) * 30
 
+  await ensureMenuAndTables(tx, companyId)
   const tables = await tx.cafeTable.findMany({ where: { companyId, deactivatedAt: null }, select: { id: true, number: true } })
   const productsRaw = await tx.product.findMany({ where: { companyId, active: true }, select: { id: true, name: true, priceCents: true } })
   const settings = await tx.companySettings.findUnique({ where: { companyId }, select: { serviceFeeBps: true } })

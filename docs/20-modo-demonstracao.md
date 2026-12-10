@@ -19,7 +19,7 @@ Por segurança o botão vem **bloqueado**. Produção de verdade nunca gera dado
 
 ## 2. O que o botão faz
 
-- **Gerar dados de demonstração** (escolha de 1 a 6 meses, padrão 3). Usa o cardápio e as mesas que a empresa **já tem** (sem cardápio/mesas ele avisa e não cria nada).
+- **Gerar dados de demonstração** (escolha de 1 a 6 meses, padrão 3). Usa o cardápio e as mesas que a empresa **já tem**. Se a empresa está vazia, ele cria sozinho um **cardápio de exemplo** (do nicho dela) e **10 mesas**; esses dois ficam como cadastro normal mesmo depois de desligar a demonstração.
   - Comandas fechadas (pagas e algumas canceladas), com 1 a 4 pessoas, vários pedidos, pagamento em Pix, cartão, dinheiro e maquininha (algumas contas divididas), movimento maior no fim de semana e nos horários de almoço e jantar.
   - Clientes de fidelidade com histórico de compras e avaliações (nota e comentário).
   - **Mesas em uso agora:** comandas abertas em andamento (pedidos recebidos, preparando, prontos), só em mesas livres.
