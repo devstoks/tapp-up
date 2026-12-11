@@ -1,6 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { Minus, MessageSquarePlus, Plus, Receipt, Trash2, X } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { brl } from '../../lib/format'
 import { cn } from './ui/cn'
 import { Thumb } from './ui/Thumb'
@@ -111,26 +111,24 @@ function OptionList({ options, className }: { options: string[]; className?: str
   )
 }
 
-/** Observação da linha: mostra o texto e, ao tocar, abre um campo para trocar (grava ao sair do campo ou ao apertar Enter). */
+/** Observação da linha: um campo de texto sempre à vista (com rótulo), para ficar claro que dá para escrever. Grava ao sair do campo ou no Enter. */
 function NoteEditor({ note, onSave }: { note: string; onSave: (n: string) => void }) {
-  const [editing, setEditing] = useState(false)
   const [text, setText] = useState(note)
-  if (!editing) {
-    return (
-      <button type="button" onClick={() => { setText(note); setEditing(true) }} className="mt-1 inline-flex items-center gap-1 text-left text-[11.5px] text-c-text/60 active:text-c-text">
-        <MessageSquarePlus className="w-3.5 h-3.5 flex-shrink-0" strokeWidth={1.6} aria-hidden />
-        <span className={cn('break-words', note && 'italic')}>{note ? `obs: ${note}` : 'Adicionar observação'}</span>
-      </button>
-    )
-  }
-  const done = () => { onSave(text); setEditing(false) }
+  useEffect(() => setText(note), [note])
+  const done = () => { if (text.trim() !== note) onSave(text.trim()) }
   return (
-    <input
-      autoFocus value={text} maxLength={200} onChange={(e) => setText(e.target.value)} onBlur={done}
-      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); done() } }}
-      placeholder="Ex.: sem açúcar" aria-label="Observação do item"
-      className="mt-1.5 w-full h-9 px-3 rounded-full border border-c-line2 bg-c-card2 text-[13px] text-c-text placeholder:text-c-text/40 outline-none focus:border-[color:var(--menu-accent)]"
-    />
+    <label className="mt-2 block">
+      <span className="mb-1 block text-[12px] font-semibold text-c-text/70">Observação</span>
+      <span className="relative block">
+        <MessageSquarePlus aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-c-text/45" strokeWidth={1.8} />
+        <input
+          value={text} maxLength={200} onChange={(e) => setText(e.target.value)} onBlur={done}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); (e.target as HTMLInputElement).blur() } }}
+          placeholder="Ex.: sem açúcar" aria-label="Observação do item" enterKeyHint="done"
+          className="h-11 w-full rounded-xl border border-c-line2 bg-c-card2 pl-9 pr-3 text-[14px] text-c-text placeholder:text-c-text/45 outline-none transition focus:border-[color:var(--menu-accent)] focus:ring-2 focus:ring-[color:var(--menu-accent)]/25"
+        />
+      </span>
+    </label>
   )
 }
 

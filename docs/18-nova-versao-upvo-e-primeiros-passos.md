@@ -215,6 +215,10 @@ Aplica de uma vez o resto do que foi desenhado no canvas (menos o painel da UPVO
 **Atualizar:** tem migration → VPS com `api`. No Mac, para rodar local, use o novo `atualizar-local.sh` (copia o pacote para a pasta `upvo-plataforma`, instala e aplica as migrations no banco local).
 **Ficou para depois:** painel da UPVO (simulador de proposta, apresentação, tabela de preços e ícone da aba da UPVO) — o código está guardado e volta numa próxima rodada.
 
+**v23b (ajuste do app do cliente):** com 2 ou mais pessoas na mesa, **cada item pergunta "Para quem é?" num modal** antes de entrar no pedido (a última pessoa escolhida vem marcada; "Outra pessoa" cadastra na hora; "Cancelar" não adiciona). O seletor pequeno na lista de novos pedidos continua só para corrigir depois. O botão **"+" dos produtos saiu** do Cardápio: toca no produto para abrir e adicionar. Só o site muda (sem migration).
+
+**v23c:** na lista de novos pedidos, a **observação de cada item é um campo de texto sempre à vista** (rótulo "Observação", exemplo "Ex.: sem açúcar"), no lugar do link pequeno. Grava ao sair do campo ou no Enter. Só o site muda.
+
 ## 6. O que ficou de fora (de propósito)
 
 

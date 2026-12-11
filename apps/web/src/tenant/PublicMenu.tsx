@@ -115,6 +115,8 @@ function PublicMenuScreens({ tenant }: { tenant: TenantInfo }) {
   const targetKey = `mc-target:${slug}:${code ?? '-'}`
   const [target, setTarget] = useState<string | null>(() => readStore(targetKey))
   const [whoOpen, setWhoOpen] = useState(false)
+  /** Item esperando a resposta de "Para quem é?" (a mesa tem 2+ pessoas: pergunta a cada item, num modal). */
+  const [whoPending, setWhoPending] = useState<{ p: MenuProduct; choices: string[]; note: string; qty: number } | null>(null)
 
   const [comandaOpen, setComandaOpen] = useState(false)
   const [comandaTab, setComandaTab] = useState<ComandaTab>('novo')
@@ -312,16 +314,19 @@ function PublicMenuScreens({ tenant }: { tenant: TenantInfo }) {
     else commitAdd(p, choices, note, forWho, qty)
   }
 
-  // Mais de uma pessoa na mesa: o item entra para quem está em "Pedindo para" (começa em quem entrou neste celular).
-  // Não pergunta a cada item: quem quiser pedir para outra pessoa toca no seletor "Pedindo para" uma vez.
+  // Mais de uma pessoa na mesa: cada item pergunta "Para quem é?" num modal antes de entrar (a última escolha fica marcada).
   function addWithChoices(p: MenuProduct, choices: string[], note: string, qty = 1) {
-    addForDiner(p, choices, note, askWho ? orderingFor : '', qty)
+    if (!askWho) { addForDiner(p, choices, note, '', qty); return }
+    setWhoPending({ p, choices, note, qty })
+    setWhoOpen(true)
   }
 
   function chooseTarget(n: string) {
     setTarget(n); writeStore(targetKey, n)
     setWhoOpen(false); setWhoAdding(false); setWhoNew(''); setWhoErr(null)
-    showToast(`Os próximos itens entram para ${n}.`, 2400)
+    const pending = whoPending
+    setWhoPending(null)
+    if (pending) addForDiner(pending.p, pending.choices, pending.note, n, pending.qty)
   }
 
   // "Adicionar à comanda" no Feed do produto: com opções (tamanho, adicionais) segue para as Escolhas; sem opções entra direto.
@@ -619,7 +624,7 @@ function PublicMenuScreens({ tenant }: { tenant: TenantInfo }) {
     const r = addMyPerson(personName)
     if ('error' in r) { setPersonError(r.error); return }
     setAddPerson(false); setPersonName(''); setPersonError(null)
-    showToast(`${r.name} entrou no seu pedido. Use “Pedindo para” no topo do cardápio para escolher quem recebe os itens.`, 4200)
+    showToast(`${r.name} entrou no seu pedido. A cada item, o app pergunta para quem é.`, 4200)
   }
 
   /** Confirmação do chamado do garçom (a mesma no Início e no cardápio) e "Outra pessoa" neste celular. */
@@ -816,12 +821,12 @@ function PublicMenuScreens({ tenant }: { tenant: TenantInfo }) {
         </Dialog.Root>
 
         {/* Mais de uma pessoa na mesa: escolhe uma vez "Pedindo para quem?". Uma linha por pessoa (eu primeiro, depois as outras) e "Outra pessoa" no fim */}
-        <Dialog.Root open={whoOpen} onOpenChange={(o) => { if (!o) { setWhoOpen(false); setWhoAdding(false); setWhoNew(''); setWhoErr(null) } }}>
+        <Dialog.Root open={whoOpen} onOpenChange={(o) => { if (!o) { setWhoOpen(false); setWhoPending(null); setWhoAdding(false); setWhoNew(''); setWhoErr(null) } }}>
           <Dialog.Portal>
             <Dialog.Overlay className={cn(MODAL_OVERLAY, 'z-[59]')} />
             <Dialog.Content className={cn(MODAL_CARD, 'z-[60] max-h-[86dvh] overflow-y-auto')} aria-describedby={undefined}>
-              <Dialog.Title className="text-[20px] font-bold tracking-tight">Pedindo para quem?</Dialog.Title>
-              <p className="mt-1.5 mb-4 text-[13.5px] leading-snug text-c-text/60">Os próximos itens entram para a pessoa escolhida. Dá para trocar a qualquer hora.</p>
+              <Dialog.Title className="text-[20px] font-bold tracking-tight">Para quem é?</Dialog.Title>
+              <p className="mt-1.5 mb-4 text-[13.5px] leading-snug text-c-text/60">{whoPending ? `${whoPending.qty > 1 ? `${whoPending.qty}× ` : ''}${whoPending.p.name}: toque em quem vai receber. Na conta, cada um vê a sua parte.` : 'Toque em quem vai receber.'}</p>
               {(() => {
                 const addNew = () => {
                   const r = addMyPerson(whoNew)
@@ -855,7 +860,7 @@ function PublicMenuScreens({ tenant }: { tenant: TenantInfo }) {
                           className="w-full h-12 px-4 rounded-xl border border-c-line bg-c-bg text-[15px] text-c-text placeholder:text-c-ph outline-none focus:border-[color:var(--menu-accent)] transition"
                         />
                         {whoErr && <p role="alert" className="px-1 text-[12.5px] leading-snug text-c-bad">{whoErr}</p>}
-                        <button type="submit" disabled={!whoNew.trim()} className={BTN_PRIMARY_SM}>Adicionar e pedir para ela</button>
+                        <button type="submit" disabled={!whoNew.trim()} className={BTN_PRIMARY_SM}>{whoPending ? 'Adicionar e pedir para ela' : 'Adicionar pessoa'}</button>
                       </form>
                     ) : (
                       <button onClick={() => setWhoAdding(true)} className="flex w-full items-center gap-3 rounded-2xl border border-dashed border-c-line2 px-3 py-2.5 text-left transition active:scale-[0.985] hover:border-[color:var(--menu-accent)]">
@@ -863,7 +868,7 @@ function PublicMenuScreens({ tenant }: { tenant: TenantInfo }) {
                         <span className="text-[15px] font-semibold text-[color:var(--menu-accent)]">Outra pessoa</span>
                       </button>
                     )}
-                    <button onClick={() => setWhoOpen(false)} className="mt-1 h-11 w-full rounded-2xl text-[13.5px] font-medium text-c-text/60 active:scale-[0.98] transition">Fechar</button>
+                    <button onClick={() => { setWhoOpen(false); setWhoPending(null) }} className="mt-1 h-11 w-full rounded-2xl text-[13.5px] font-medium text-c-text/60 active:scale-[0.98] transition">{whoPending ? 'Cancelar' : 'Fechar'}</button>
                   </div>
                 )
               })()}

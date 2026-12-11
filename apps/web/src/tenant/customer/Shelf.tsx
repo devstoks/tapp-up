@@ -6,21 +6,6 @@ import { NIGHT } from './ui/night'
 import { Thumb } from './ui/Thumb'
 
 /** "+" do produto. Com opções, abre as Escolhas; sem opções, entra direto no pedido. */
-function AddButton({ product, onAdd, filled }: { product: MenuProduct; onAdd: () => void; filled?: boolean }) {
-  const custom = product.options.length > 0
-  return (
-    <button
-      type="button" onClick={onAdd} data-testid="quick-add"
-      aria-label={custom ? `Escolher opções de ${product.name}` : `Adicionar ${product.name} à comanda`}
-      className={cn(
-        'grid size-9 shrink-0 place-items-center rounded-full active:scale-90 transition-transform',
-        filled ? 'bg-[var(--menu-accent)] text-c-on-accent' : 'border-[1.5px] border-[color:var(--menu-accent)] bg-c-card text-c-accent-ink',
-      )}
-    >
-      <Plus className="size-[18px]" strokeWidth={2.6} aria-hidden />
-    </button>
-  )
-}
 
 /**
  * Produto em caixinha (fileiras como "Mais vendidos"): foto em cima, nome, preço e o "+".
@@ -42,7 +27,7 @@ export function ProductBox({ product, onOpen, onAdd, canAdd, rank }: { product: 
       </button>
       <div className="flex items-center justify-between gap-2 pl-1">
         <span className={cn('text-[15px] font-bold tabular-nums', product.soldOut ? 'line-through text-c-faint' : 'text-c-text')}>{brl(product.priceCents)}</span>
-        {canAdd && onAdd && !product.soldOut && <AddButton product={product} onAdd={onAdd} filled />}
+        
       </div>
     </div>
   )
@@ -89,7 +74,7 @@ export function ProductRow({ product, onOpen, onAdd, canAdd }: { product: MenuPr
           <span className={cn('text-[16px] font-bold tabular-nums', product.soldOut ? 'line-through text-c-faint' : 'text-c-text')}>{brl(product.priceCents)}</span>
           {product.soldOut
             ? <span className="text-[12.5px] font-semibold text-c-bad">Esgotado</span>
-            : canAdd && onAdd && <AddButton product={product} onAdd={onAdd} />}
+            : null}
         </div>
       </div>
     </div>
