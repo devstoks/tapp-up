@@ -3,7 +3,7 @@ import { Check, Copy, ImagePlus, Loader2, Minus, Plus, Trash2, UtensilsCrossed, 
 import { useRef, useState, type ReactNode } from 'react'
 import { api, apiUpload, errMsg } from '../../../lib/api'
 import { Swatch } from '../../../lib/brandUi'
-import { prepareImage } from '../../../lib/image'
+import { CROP, CropDialog } from '../../../panel/CropDialog'
 import { brl } from '../../../lib/format'
 import type { BrandPreset, NicheInfo } from '../../../lib/types'
 import { Button, ErrorBox, Field, Input, Select, cx, useToast } from '../../../panel/ui'
@@ -87,12 +87,17 @@ export function BrandStep({ c }: { c: Ctx }) {
   const logoInput = useRef<HTMLInputElement>(null)
   const bannerInput = useRef<HTMLInputElement>(null)
 
-  async function upload(kind: 'logo' | 'banner', files: FileList | null) {
+  const [crop, setCrop] = useState<{ kind: 'logo' | 'banner'; file: File } | null>(null)
+  function upload(kind: 'logo' | 'banner', files: FileList | null) {
     const file = files?.[0]
-    if (!file) return
+    if (file) setCrop({ kind, file })
+    if (logoInput.current) logoInput.current.value = ''
+    if (bannerInput.current) bannerInput.current.value = ''
+  }
+  async function send(kind: 'logo' | 'banner', blob: Blob) {
     setBusy(kind)
+    setCrop(null)
     try {
-      const blob = await prepareImage(file, kind === 'logo' ? { square: true, maxSide: 512, format: 'png' } : { maxSide: 1600 })
       await apiUpload(`/tenant/admin/brand/${kind}`, blob)
       await c.reloadBrand()
     } catch (e) {
@@ -132,6 +137,7 @@ export function BrandStep({ c }: { c: Ctx }) {
       </div>
       <input ref={logoInput} type="file" accept="image/*" hidden onChange={(e) => void upload('logo', e.target.files)} />
       <input ref={bannerInput} type="file" accept="image/*" hidden onChange={(e) => void upload('banner', e.target.files)} />
+      {crop && <CropDialog file={crop.file} spec={crop.kind === 'logo' ? CROP.logo : CROP.storePhoto} title={crop.kind === 'logo' ? 'Recortar o logo' : 'Recortar a foto da loja'} onCancel={() => setCrop(null)} onDone={(b) => send(crop.kind, b)} />}
     </>
   )
 }

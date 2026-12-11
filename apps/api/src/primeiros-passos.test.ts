@@ -225,7 +225,7 @@ describe('primeiros passos (Postgres real)', { skip }, () => {
       const r = await panelCall('POST', `/api/platform/companies/${c.body.company.id}/brand/logo`, { raw: png(), contentType: 'image/png' })
       assert.equal(r.status, 409)
       const d = await panelCall('GET', `/api/platform/companies/${c.body.company.id}`)
-      assert.deepEqual(d.body.brand, { editable: false, logo: null, banner: null })
+      assert.deepEqual(d.body.brand, { editable: false, logo: null, banner: null, favicon: null })
     })
 
     it('quem só consulta (Suporte) não envia nem remove', async () => {

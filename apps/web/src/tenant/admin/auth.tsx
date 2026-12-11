@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ApiError, PASSWORD_REQUIRED, SESSION_EXPIRED, api } from '../../lib/api'
 import { Button, Modal } from '../../panel/ui'
-import type { CompanyMe, StaffPosition } from '../types'
+import type { Area, CompanyMe, StaffPosition } from '../types'
+import { areasOf } from './access'
 
 /** O que a tela de entrada deve mostrar ao reaparecer: ir direto para e-mail e senha, ou um aviso ("bloqueado por falta de uso"). */
 export type LoginHint = { toPassword?: boolean; notice?: string }
@@ -17,6 +18,9 @@ type State = {
   position: StaffPosition | null
   /** Entrou com PIN (sessão "de balcão"): equipe, aparelhos, Mercado Pago, exportação e troca de senha pedem a senha. */
   viaPin: boolean
+  /** O que a pessoa abre no painel (Equipe e acessos). */
+  areas: Area[]
+  can: (a: Area) => boolean
   loginHint: LoginHint
   clearLoginHint: () => void
 }
@@ -97,7 +101,10 @@ export function CompanyAuthProvider({ children }: { children: ReactNode }) {
     setUser(null)
   })
 
-  const value = useMemo<State>(() => ({ user, loading, refresh, logout, isOwner: user?.role === 'OWNER', position: user?.position ?? null, viaPin, loginHint, clearLoginHint }), [user, loading, refresh, logout, viaPin, loginHint, clearLoginHint])
+  const value = useMemo<State>(() => {
+    const areas = areasOf(user)
+    return { user, loading, refresh, logout, isOwner: user?.role === 'OWNER', position: user?.position ?? null, viaPin, areas, can: (a: Area) => areas.includes(a), loginHint, clearLoginHint }
+  }, [user, loading, refresh, logout, viaPin, loginHint, clearLoginHint])
   return (
     <Ctx.Provider value={value}>
       {children}

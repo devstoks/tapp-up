@@ -16,7 +16,7 @@
  */
 import { Router } from 'express'
 import { z } from 'zod'
-import { requireOwner } from '../lib/companyAuth.js'
+import { requireManager } from '../lib/access.js'
 import { HttpError, parse, uuidParam } from '../lib/errors.js'
 import { lockCompany } from '../lib/storageUsage.js'
 import { requireFeature } from '../lib/tenant.js'
@@ -86,7 +86,7 @@ export function tenantStockRoutes({ db, events }: Ctx) {
     })
   })
 
-  r.post('/stock/items', requireOwner, async (req, res) => {
+  r.post('/stock/items', requireManager, async (req, res) => {
     const companyId = req.tenant!.id
     const user = req.companyUser!
     const body = parse(createItemSchema, req.body)
@@ -110,7 +110,7 @@ export function tenantStockRoutes({ db, events }: Ctx) {
   })
 
   // A unidade NÃO muda depois de criada: trocar g por ml deixaria o histórico e as fichas técnicas sem sentido.
-  r.patch('/stock/items/:id', requireOwner, async (req, res) => {
+  r.patch('/stock/items/:id', requireManager, async (req, res) => {
     const companyId = req.tenant!.id
     const id = uuidParam(req.params.id)
     const body = parse(patchItemSchema, req.body)
@@ -132,7 +132,7 @@ export function tenantStockRoutes({ db, events }: Ctx) {
   })
 
   // Só apaga o que nunca foi usado (cadastrado por engano). Com histórico ou em ficha técnica, a saída é desativar.
-  r.delete('/stock/items/:id', requireOwner, async (req, res) => {
+  r.delete('/stock/items/:id', requireManager, async (req, res) => {
     const companyId = req.tenant!.id
     const id = uuidParam(req.params.id)
     await db.$transaction(async (tx) => {
@@ -178,7 +178,7 @@ export function tenantStockRoutes({ db, events }: Ctx) {
    * Contagem de inventário (só o dono): ele informa quanto CONTOU de cada insumo e o sistema grava a diferença para o saldo ficar igual.
    * A contagem vale para o momento em que é salva. Itens que ele não listou ficam como estão.
    */
-  r.post('/stock/count', requireOwner, async (req, res) => {
+  r.post('/stock/count', requireManager, async (req, res) => {
     const companyId = req.tenant!.id
     const user = req.companyUser!
     const body = parse(countSchema, req.body)
@@ -233,7 +233,7 @@ export function tenantStockRoutes({ db, events }: Ctx) {
   // ───────────── Ficha técnica (só o dono) ─────────────
 
   // Todos os produtos com a ficha de cada um e quantos ativos ainda estão sem ficha (esses não baixam estoque).
-  r.get('/stock/recipes', requireOwner, async (req, res) => {
+  r.get('/stock/recipes', requireManager, async (req, res) => {
     const companyId = req.tenant!.id
     const [products, lines] = await Promise.all([
       db.product.findMany({ where: { companyId }, orderBy: [{ category: { name: 'asc' } }, { name: 'asc' }], select: { id: true, name: true, active: true, category: { select: { name: true } } } }),
@@ -250,7 +250,7 @@ export function tenantStockRoutes({ db, events }: Ctx) {
   })
 
   // A ficha de UM produto (é o que o cadastro do produto abre; não precisa carregar o cardápio inteiro).
-  r.get('/stock/recipes/:productId', requireOwner, async (req, res) => {
+  r.get('/stock/recipes/:productId', requireManager, async (req, res) => {
     const companyId = req.tenant!.id
     const productId = uuidParam(req.params.productId)
     if (!(await db.product.findFirst({ where: { id: productId, companyId }, select: { id: true } }))) throw new HttpError(404, 'Produto não encontrado.', 'NOT_FOUND')
@@ -260,7 +260,7 @@ export function tenantStockRoutes({ db, events }: Ctx) {
   })
 
   // Troca a ficha inteira do produto (o que não vier na lista sai). Só vale para os pedidos FUTUROS: o que já foi baixado não muda.
-  r.put('/stock/recipes/:productId', requireOwner, async (req, res) => {
+  r.put('/stock/recipes/:productId', requireManager, async (req, res) => {
     const companyId = req.tenant!.id
     const productId = uuidParam(req.params.productId)
     const body = parse(recipeSchema, req.body)

@@ -209,6 +209,7 @@ enum StaffPosition {
   KITCHEN // cozinha: só vê os pedidos chegando, sem menu lateral
   COUNTER // balcão: recebe o pedido e manda para a cozinha (quando a empresa escolhe passar pelo balcão); cardápio, mesas e comandas
   WAITER // garçom: salão, comandas, chamados, pedido de conta e pedido pronto para levar à mesa
+  MANAGER // gerente: quase tudo do dono (por padrão, menos Equipe e acessos). Só o dono dá este cargo.
 }
 
 enum MenuTheme {
@@ -255,6 +256,8 @@ enum StoredFileKind {
   PROMO_BANNER
   /// Foto da categoria (atalho com foto no Cardápio do cliente). Uma por categoria.
   CATEGORY_IMAGE
+  /// Ícone da aba do navegador (favicon) da loja. Sem ele, a aba usa o logo.
+  BRAND_FAVICON
 }
 
 /// Quem entra no admin do restaurante (empresa.dominio/admin). Separado das contas da UPVO.
@@ -267,6 +270,9 @@ model CompanyUser {
   role               CompanyRole
   /// Só vale para STAFF. Nulo = COUNTER (funcionário como era antes do cargo existir).
   position           StaffPosition?
+  /// Acessos próprios desta pessoa (áreas do painel). Só valem com `customPerms` ligado; desligado = segue o padrão do cargo.
+  customPerms        Boolean     @default(false)
+  perms              String[]    @default([])
   active             Boolean     @default(true)
   mustChangePassword Boolean     @default(false)
   lastLoginAt        DateTime?
@@ -470,6 +476,11 @@ model CompanySettings {
   menuTheme        MenuTheme @default(DARK)
   /// Ordem dos blocos do Cardápio do cliente: "s:<fileira>" e "c:<categoria>". Vazio = fileiras primeiro, depois as categorias.
   menuLayout       String[]  @default([])
+  /// O que cada cargo abre no painel: { "MANAGER": ["salao", ...], "COUNTER": [...], ... }. Nulo (ou cargo ausente) = o padrão do sistema.
+  rolePerms        Json?
+  /// Como a casa cobra no cartão: SEPARATE (maquininha separada, o de hoje), ON_TERMINAL (o sistema na própria maquininha) ou
+  /// FORWARD (uma maquininha manda a cobrança para outra). Os dois últimos só valem quando a UPVO libera o recurso.
+  cardMode         String    @default("SEPARATE")
   wifiName         String?
   wifiPassword     String?
   /// Link para o cliente avaliar a loja no Google (opcional).

@@ -15,7 +15,7 @@
  */
 import { Router } from 'express'
 import { z } from 'zod'
-import { requireOwner } from '../lib/companyAuth.js'
+import { whoIs } from '../lib/access.js'
 import { HttpError, parse } from '../lib/errors.js'
 import { lockCompany } from '../lib/storageUsage.js'
 import { brl } from '../lib/placeOrder.js'
@@ -50,7 +50,8 @@ export function tenantCashRoutes({ db }: Ctx) {
   // Turno em andamento. Staff NÃO recebe os valores esperados (contagem cega); o dono recebe.
   r.get('/cash/current', async (req, res) => {
     const companyId = req.tenant!.id
-    const isOwner = req.companyUser!.role === 'OWNER'
+    const who = whoIs(req.companyUser!)
+    const isOwner = who === 'OWNER' || who === 'MANAGER' // dono e gerente veem o esperado; o resto conta às cegas
     const last = await db.cashClosing.findFirst({ where: { companyId }, orderBy: { closedAt: 'desc' }, select: { id: true, closedAt: true } })
     const since = last?.closedAt
     // Prêmio da fidelidade (REWARD) é desconto, não dinheiro: nunca entra na conta do caixa.
@@ -139,7 +140,7 @@ export function tenantCashRoutes({ db }: Ctx) {
   })
 
   // Histórico: só o dono.
-  r.get('/cash/closings', requireOwner, async (req, res) => {
+  r.get('/cash/closings', async (req, res) => {
     const rows = await db.cashClosing.findMany({ where: { companyId: req.tenant!.id }, orderBy: { closedAt: 'desc' }, take: 60 })
     res.setHeader('Cache-Control', 'no-store')
     res.json({ closings: rows.map(closingDto) })

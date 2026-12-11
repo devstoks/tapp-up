@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect, useState } from 'react'
 import { api, errMsg } from './lib/api'
+import { setFavicon } from './lib/favicon'
 import { Button, ErrorBox, Spinner } from './panel/ui'
 import TenantApp, { type TenantInfo } from './tenant/TenantApp'
 
@@ -17,7 +18,14 @@ export default function App() {
   useEffect(() => {
     let alive = true
     setError(null)
-    api<Surface>('/public/surface').then((r) => alive && setS(r)).catch((e) => alive && setError(errMsg(e)))
+    api<Surface>('/public/surface')
+      .then((r) => {
+        if (!alive) return
+        // Ícone da aba: o da loja, senão o logo dela, senão o padrão do site.
+        setFavicon(r.tenant?.identity?.faviconUrl, r.tenant?.identity?.logoUrl)
+        setS(r)
+      })
+      .catch((e) => alive && setError(errMsg(e)))
     return () => { alive = false }
   }, [tick])
 

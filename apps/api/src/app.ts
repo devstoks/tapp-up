@@ -6,7 +6,7 @@ import type { Config } from './env.js'
 import { requireUser } from './lib/auth.js'
 import { HttpError, errorHandler } from './lib/errors.js'
 import { requireCompanyUser } from './lib/companyAuth.js'
-import { requirePositionAccess } from './lib/position.js'
+import { requireAreaAccess } from './lib/access.js'
 import { localControl, remoteControl, type Control } from './lib/control.js'
 import { EventHub } from './lib/events.js'
 import { publicIdentity } from './lib/identity.js'
@@ -24,6 +24,7 @@ import { teamRoutes } from './routes/team.js'
 import { tenantAdminRoutes } from './routes/tenantAdmin.js'
 import { tenantDeviceRoutes } from './routes/tenantDevices.js'
 import { tenantAuthRoutes } from './routes/tenantAuth.js'
+import { tenantAccessRoutes } from './routes/tenantAccess.js'
 import { tenantMenuRoutes } from './routes/tenantMenu.js'
 import { tenantOnboardingRoutes } from './routes/tenantOnboarding.js'
 import { tenantOrderRoutes } from './routes/tenantOrders.js'
@@ -133,8 +134,9 @@ export function createApp(db: Db, cfg: Config, deps: Deps = {}) {
   // Admin do restaurante: precisa de login da EMPRESA (cookie próprio, preso à empresa do endereço).
   const admin = Router()
   admin.use(requireCompanyUser(db, cfg))
-  // Cargo: Cozinha e Garçom só alcançam as rotas deles (Dono e Balcão passam direto). Ver lib/position.ts.
-  admin.use(requirePositionAccess)
+  // Equipe e acessos: cada rota pertence a uma área; quem não tem a área leva 403. Ver lib/access.ts.
+  admin.use(requireAreaAccess(db))
+  admin.use(tenantAccessRoutes(ctx))
   admin.use(tenantMenuRoutes(ctx))
   admin.use(tenantOptionsRoutes(ctx))
   admin.use(tenantVitrineRoutes(ctx))

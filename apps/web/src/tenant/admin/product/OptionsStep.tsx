@@ -2,7 +2,7 @@ import { Reorder, useDragControls } from 'framer-motion'
 import { Check, GripVertical, ImagePlus, Plus, Trash2, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { brl, parseBrl } from '../../../lib/format'
-import { prepareImage } from '../../../lib/image'
+import { CROP, CropDialog } from '../../../panel/CropDialog'
 import { revealInScroll } from '../../../lib/reveal'
 import { Button, Input, Switch, cx, useToast } from '../../../panel/ui'
 import { optionsProblem as selectionProblem } from '../../customer/cart'
@@ -71,11 +71,15 @@ function ChoiceRow({ choice, groupName, onChange, onRemove, onMove, canRemove, f
   const [busy, setBusy] = useState(false)
   const label = choice.name.trim() || 'nova opção'
 
-  async function pick(file: File | undefined) {
-    if (!file) return
+  const [cropFile, setCropFile] = useState<File | null>(null)
+  function pick(file: File | undefined) {
+    if (file) setCropFile(file)
+    if (picker.current) picker.current.value = ''
+  }
+  async function use(blob: Blob) {
+    setCropFile(null)
     setBusy(true)
     try {
-      const blob = await prepareImage(file, { maxSide: 800, square: true }) // quadrada e leve: o cartão da opção é pequeno
       if (choice.imageUrl?.startsWith('blob:')) URL.revokeObjectURL(choice.imageUrl)
       onChange({ imageUrl: URL.createObjectURL(blob), newPhoto: blob, photoRemoved: false })
     } catch (e) {
@@ -110,6 +114,7 @@ function ChoiceRow({ choice, groupName, onChange, onRemove, onMove, canRemove, f
           <button type="button" onClick={drop} aria-label={`Tirar a foto da opção ${label}`} className="absolute -right-2 -top-2 grid size-6 place-items-center rounded-full bg-ink text-white shadow"><X className="size-3.5" aria-hidden /></button>
         )}
         <input ref={picker} type="file" accept="image/*" hidden onChange={(e) => void pick(e.target.files?.[0])} />
+        {cropFile && <CropDialog file={cropFile} spec={CROP.option} title={`Recortar a foto de ${label}`} onCancel={() => setCropFile(null)} onDone={(b) => use(b)} />}
       </div>
       <div ref={nameBox} className="min-w-32 flex-1"><Input aria-label={`Nome da opção em ${groupName || 'grupo novo'}`} placeholder="Opção (ex.: Grande)" value={choice.name} onChange={(e) => onChange({ name: e.target.value })} maxLength={60} /></div>
       <div className="w-32"><Input aria-label="Acréscimo no preço em reais (deixe vazio ou 0 para sem custo)" placeholder="+ R$ 0,00" inputMode="decimal" value={choice.price} onChange={(e) => onChange({ price: e.target.value })} /></div>

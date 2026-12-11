@@ -2,7 +2,7 @@
  * Escolher o CARGO de quem entra no painel: Balcão, Garçom, Cozinha ou Dono. Usado ao criar a conta (Equipe e primeiros passos)
  * e ao trocar o cargo de alguém depois. O cargo decide o que a pessoa vê e quais avisos recebe (controle de fluxo por área).
  */
-import { ChefHat, ConciergeBell, ShieldCheck, Store, type LucideIcon } from 'lucide-react'
+import { BriefcaseBusiness, ChefHat, ConciergeBell, ShieldCheck, Store, type LucideIcon } from 'lucide-react'
 import { useId } from 'react'
 import { cx } from '../../panel/ui'
 import type { CompanyRole, StaffPosition } from '../types'
@@ -15,6 +15,7 @@ const OPTIONS: { key: Key; title: string; help: string; icon: LucideIcon }[] = [
   { key: 'COUNTER', title: POSITION_LABEL.COUNTER, help: POSITION_HELP.COUNTER, icon: Store },
   { key: 'WAITER', title: POSITION_LABEL.WAITER, help: POSITION_HELP.WAITER, icon: ConciergeBell },
   { key: 'KITCHEN', title: POSITION_LABEL.KITCHEN, help: POSITION_HELP.KITCHEN, icon: ChefHat },
+  { key: 'MANAGER', title: POSITION_LABEL.MANAGER, help: POSITION_HELP.MANAGER, icon: BriefcaseBusiness },
   { key: 'OWNER', title: 'Dono', help: 'Mexe em tudo, inclusive na equipe, nos ajustes e nos relatórios.', icon: ShieldCheck },
 ]
 

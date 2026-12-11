@@ -28,18 +28,19 @@ export type VitrineData = {
 }
 
 /** O que a prévia destaca. `shelf:<id>` é uma vitrine só; `shelves` são todas as vitrines da casa. */
-export type FocusKey = 'home' | 'top' | 'shelves' | 'mid' | 'theme' | `shelf:${string}`
+export type FocusKey = 'home' | 'top' | 'shelves' | 'mid' | 'theme' | 'tiles' | `shelf:${string}` | `cat:${string}`
 
 export type Tone = { main: string; soft: string; ink: string }
 /** Uma cor por seção (laranja, azul, verde, roxo, rosa): o olho acha a seção pela cor antes de ler o título. */
-export const TONES: Record<'home' | 'top' | 'shelves' | 'mid' | 'theme', Tone> = {
+export const TONES: Record<'home' | 'top' | 'shelves' | 'mid' | 'theme' | 'cats', Tone> = {
   home: { main: '#e8730c', soft: '#fff0e0', ink: '#9a4a05' },
   top: { main: '#2f6fe4', soft: '#e7f0ff', ink: '#1d4fb0' },
   shelves: { main: '#1f9d55', soft: '#e3f6ea', ink: '#14693a' },
-  mid: { main: '#7a45d6', soft: '#f0e9fd', ink: '#53299b' },
+  mid: { main: '#2f6fe4', soft: '#e7f0ff', ink: '#1d4fb0' },
   theme: { main: '#d6317f', soft: '#fde8f2', ink: '#9b1d57' },
+  cats: { main: '#7a45d6', soft: '#f0e9fd', ink: '#53299b' },
 }
-export const toneOf = (k: FocusKey): Tone => TONES[k.startsWith('shelf') ? 'shelves' : (k as keyof typeof TONES)]
+export const toneOf = (k: FocusKey): Tone => TONES[k.startsWith('shelf') ? 'shelves' : k.startsWith('cat') || k === 'tiles' ? 'cats' : (k as keyof typeof TONES)]
 
 export const PLACES: readonly (readonly [Placement, string])[] = [['HOME', 'Início'], ['MENU', 'Topo do Cardápio'], ['MENU_MID', 'Entre as vitrines']]
 export const PLACE_HELP: Record<Placement, { text: string; size: string; ratio: string }> = {

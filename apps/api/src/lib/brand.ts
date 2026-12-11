@@ -11,15 +11,16 @@ import { HttpError } from './errors.js'
 import { removeFiles, sniffImage, writeImage } from './files.js'
 import { assertQuota, lockCompany } from './storageUsage.js'
 
-export const BRAND_KINDS = { logo: 'BRAND_LOGO', banner: 'BRAND_BANNER' } as const
+/** Logo, foto da loja e ícone da aba do navegador (favicon; sem ele, a aba usa o logo). */
+export const BRAND_KINDS = { logo: 'BRAND_LOGO', banner: 'BRAND_BANNER', favicon: 'BRAND_FAVICON' } as const
 export type BrandKind = keyof typeof BRAND_KINDS
-export const isBrandKind = (v: unknown): v is BrandKind => v === 'logo' || v === 'banner'
+export const isBrandKind = (v: unknown): v is BrandKind => v === 'logo' || v === 'banner' || v === 'favicon'
 
-/** Os dois arquivos da marca (ou null onde ainda não há). */
+/** Os arquivos da marca (ou null onde ainda não há). */
 export async function loadBrand(q: Db | Tx, companyId: string) {
-  const rows = await q.storedFile.findMany({ where: { companyId, kind: { in: ['BRAND_LOGO', 'BRAND_BANNER'] } }, select: { kind: true, fileName: true, bytes: true } })
-  const pick = (k: 'BRAND_LOGO' | 'BRAND_BANNER') => rows.find((r) => r.kind === k) ?? null
-  return { logo: pick('BRAND_LOGO'), banner: pick('BRAND_BANNER') }
+  const rows = await q.storedFile.findMany({ where: { companyId, kind: { in: ['BRAND_LOGO', 'BRAND_BANNER', 'BRAND_FAVICON'] } }, select: { kind: true, fileName: true, bytes: true } })
+  const pick = (k: 'BRAND_LOGO' | 'BRAND_BANNER' | 'BRAND_FAVICON') => rows.find((r) => r.kind === k) ?? null
+  return { logo: pick('BRAND_LOGO'), banner: pick('BRAND_BANNER'), favicon: pick('BRAND_FAVICON') }
 }
 
 /** Grava (ou troca) o logo/banner. Devolve o nome do arquivo novo e o do antigo (para o chamador apagar do disco, se houve). */

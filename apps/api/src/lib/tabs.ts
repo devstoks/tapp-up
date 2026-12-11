@@ -52,8 +52,15 @@ export async function loadSettings(db: Q, companyId: string) {
     wifiName: s?.wifiName ?? null,
     wifiPassword: s?.wifiPassword ?? null,
     googleReviewUrl: s?.googleReviewUrl ?? null,
+    /** Como a casa cobra no cartão (Ajustes → Maquininhas). */
+    cardMode: (s?.cardMode ?? 'SEPARATE') as CardMode,
   }
 }
+
+export const CARD_MODES = ['SEPARATE', 'ON_TERMINAL', 'FORWARD'] as const
+export type CardMode = (typeof CARD_MODES)[number]
+/** Recurso (flag da UPVO) que libera cada modo. A maquininha separada é o jeito de hoje: sempre liberada. */
+export const CARD_MODE_FEATURE: Record<CardMode, string | null> = { SEPARATE: null, ON_TERMINAL: 'pos_on_terminal', FORWARD: 'pos_forward' }
 
 // ───────────── Visão da comanda ─────────────
 /** A comanda inteira como o cliente vê. `viewerDeviceId` marca os pedidos "meus" (do próprio celular). */

@@ -1,15 +1,20 @@
-/** "Equipe e PINs": as contas do restaurante, o PIN de cada pessoa e os tablets onde o PIN vale. Só o dono, e só entrando com a senha. */
-import { ArrowRightLeft, Copy, Grid3x3, KeyRound, LockKeyhole, Plus } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+/**
+ * Equipe e acessos: quem trabalha na casa, o cargo de cada um, o que cada cargo abre no painel (tabela que o dono liga e desliga),
+ * acessos próprios de uma pessoa, o PIN e os tablets onde o PIN vale. Pede a senha (sessão por PIN não entra) e o cadeado do PIN.
+ */
+import { Check, Copy, Grid3x3, KeyRound, LockKeyhole, Minus, Plus, ShieldCheck, UserMinus } from 'lucide-react'
+import { useMemo, useState, type FormEvent } from 'react'
 import { api, errMsg } from '../../lib/api'
 import { dateTime } from '../../lib/format'
 import { useLoad } from '../../lib/hooks'
-import { Badge, Button, CancelButton, Card, Empty, ErrorBox, Field, Input, Modal, PageHeader, Select, Spinner, Switch, useToast } from '../../panel/ui'
-import type { TeamMember } from '../types'
+import { Badge, Button, CancelButton, Card, Empty, ErrorBox, Field, Input, Modal, PageHeader, Spinner, Switch, cx, useToast } from '../../panel/ui'
+import type { Area, StaffPosition, TeamMember } from '../types'
+import { AREAS, DEFAULT_ROLE_PERMS, ROLE_LABEL, areaLabel } from './access'
+import { SectionCard, SectionIndex, UnsavedBar, type SectionDef } from './sections'
 import { Devices } from './Devices'
 import { useCompanyAuth } from './auth'
-import { Initial, StateChip, personRole } from './kit'
-import { PositionPicker, accessBody, accessKey, type Access } from './PositionPicker'
+import { Initial, StateChip } from './kit'
+import { PositionPicker, accessBody, type Access } from './PositionPicker'
 
 function TempPassword({ name, password, onClose }: { name: string; password: string; onClose: () => void }) {
   const toast = useToast()
@@ -25,7 +30,7 @@ function TempPassword({ name, password, onClose }: { name: string; password: str
   )
 }
 
-function NewMember({ onClose, onCreated }: { onClose: () => void; onCreated: (name: string, pw: string) => void }) {
+function NewMember({ onClose, onCreated, boss }: { onClose: () => void; onCreated: (name: string, pw: string) => void; boss: boolean }) {
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [access, setAccess] = useState<Access>({ role: 'STAFF', position: 'COUNTER' })
@@ -48,25 +53,10 @@ function NewMember({ onClose, onCreated }: { onClose: () => void; onCreated: (na
       <form onSubmit={submit} className="space-y-4">
         <Field label="Nome">{(id) => <Input id={id} value={name} onChange={(e) => setName(e.target.value)} required minLength={2} />}</Field>
         <Field label="E-mail">{(id) => <Input id={id} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoCapitalize="none" required />}</Field>
-        <PositionPicker value={access} onChange={setAccess} label="Qual é o cargo" />
+        <PositionPicker value={access} onChange={setAccess} label="Qual é o cargo" allowOwner={boss} disabledKeys={boss ? [] : ['MANAGER']} />
+        {!boss && <p className="text-sm text-muted">Gerente e dono só o dono da casa cria.</p>}
         {error && <ErrorBox message={error} />}
         <div className="flex justify-end gap-2"><Button type="button" onClick={onClose}>Voltar</Button><Button type="submit" variant="primary" loading={busy}>Criar conta</Button></div>
-      </form>
-    </Modal>
-  )
-}
-
-/** Trocar o cargo de alguém. Vale na hora: a pessoa só precisa tocar em qualquer coisa (ou recarregar) para ver o painel do novo cargo. */
-function ChangePosition({ person, isMe, onClose, onSave }: { person: TeamMember; isMe: boolean; onClose: () => void; onSave: (a: Access) => Promise<void> }) {
-  const [access, setAccess] = useState<Access>({ role: person.role, position: person.position })
-  const [busy, setBusy] = useState(false)
-  const same = accessKey(access) === accessKey({ role: person.role, position: person.position })
-  return (
-    <Modal title={`Cargo de ${person.name}`} onClose={onClose} dirty={!same}>
-      <form onSubmit={(e) => { e.preventDefault(); setBusy(true); void onSave(access).finally(() => setBusy(false)) }} className="space-y-4">
-        <PositionPicker value={access} onChange={setAccess} label="Novo cargo" disabledKeys={isMe ? ['COUNTER', 'WAITER', 'KITCHEN'] : []} />
-        {isMe && <p className="text-sm text-muted">Você não pode rebaixar a própria conta. Peça a outro dono.</p>}
-        <div className="flex justify-end gap-2"><CancelButton>Voltar</CancelButton><Button type="submit" variant="primary" loading={busy} disabled={same || isMe}>Salvar cargo</Button></div>
       </form>
     </Modal>
   )
@@ -144,7 +134,7 @@ function NeedsPassword() {
   const { logout } = useCompanyAuth()
   return (
     <>
-      <PageHeader title="Equipe e PINs" />
+      <PageHeader title="Equipe e acessos" />
       <Card className="max-w-xl">
         <div className="flex items-start gap-4">
           <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-accent-soft text-accent-ink" aria-hidden><LockKeyhole className="size-6" strokeWidth={1.9} /></span>
@@ -162,75 +152,250 @@ function NeedsPassword() {
 export default function Team() {
   const { user: me, viaPin } = useCompanyAuth()
   if (viaPin) return <NeedsPassword />
-  return <TeamPage meId={me?.id} />
+  return <TeamPage meId={me?.id} boss={me?.role === 'OWNER'} />
 }
 
-function TeamPage({ meId }: { meId?: string }) {
-  const toast = useToast()
-  const { data, error, loading, reload } = useLoad(() => api<{ users: TeamMember[] }>('/tenant/admin/team'), [])
-  const [creating, setCreating] = useState(false)
-  const [temp, setTemp] = useState<{ name: string; password: string } | null>(null)
-  const [pinFor, setPinFor] = useState<TeamMember | null>(null)
-  const [removeFor, setRemoveFor] = useState<TeamMember | null>(null)
-  const [positionFor, setPositionFor] = useState<TeamMember | null>(null)
+type RoleKey = Exclude<StaffPosition, never>
+const ROLE_COLS: RoleKey[] = ['MANAGER', 'COUNTER', 'KITCHEN', 'WAITER']
+type AccessInfo = { roles: Record<RoleKey, Area[]> }
+const SECTIONS: SectionDef[] = [
+  { id: 'eq-pessoas', n: 1, title: 'Pessoas', tone: 'green' },
+  { id: 'eq-cargos', n: 2, title: 'O que cada cargo acessa', tone: 'purple' },
+  { id: 'eq-aparelhos', n: 3, title: 'Tablets com PIN', tone: 'blue' },
+]
+const roleOf = (u: { role: string; position: StaffPosition | null }): 'OWNER' | RoleKey => (u.role === 'OWNER' ? 'OWNER' : u.position ?? 'COUNTER')
 
-  async function patch(u: TeamMember, body: Record<string, unknown>, ok: string) {
+/** "Tudo, sempre" · "Padrão do cargo" · "Personalizado: + Balcão, − Cardápio". */
+function accessSummary(u: TeamMember, roles: Record<RoleKey, Area[]>): string {
+  if (u.role === 'OWNER') return 'Tudo, sempre'
+  if (!u.customPerms) return 'Padrão do cargo'
+  const base = roles[u.position ?? 'COUNTER'] ?? []
+  const mine = u.areas ?? u.perms ?? []
+  const plus = mine.filter((a) => !base.includes(a)).map((a) => `+ ${areaLabel(a)}`)
+  const minus = base.filter((a) => !mine.includes(a)).map((a) => `− ${areaLabel(a)}`)
+  return `Personalizado${plus.length + minus.length ? `: ${[...plus, ...minus].join(', ')}` : ''}`
+}
+
+function Cell({ on, locked, label, onToggle }: { on: boolean; locked?: boolean; label: string; onToggle?: () => void }) {
+  return (
+    <button type="button" aria-pressed={on} aria-label={`${label}: ${on ? 'Pode' : 'Não pode'}`} disabled={locked} onClick={onToggle}
+      className={cx('mx-auto grid size-10 place-items-center rounded-xl border-2 transition', on ? 'border-[#1F9D55] bg-[#1F9D55] text-white' : 'border-line bg-card text-muted', locked ? 'cursor-not-allowed opacity-70' : 'hover:scale-105')}>
+      {on ? <Check className="size-5" aria-hidden strokeWidth={3} /> : <Minus className="size-4" aria-hidden />}
+    </button>
+  )
+}
+
+function RolesMatrix({ info, boss, onSaved }: { info: AccessInfo; boss: boolean; onSaved: () => void }) {
+  const toast = useToast()
+  const [draft, setDraft] = useState(info.roles)
+  const [busy, setBusy] = useState(false)
+  const changes = useMemo(() => {
+    const out: string[] = []
+    for (const r of ROLE_COLS) for (const a of AREAS) {
+      const was = info.roles[r].includes(a.key)
+      const now = draft[r].includes(a.key)
+      if (was !== now) out.push(`${now ? 'deu' : 'tirou'} “${a.label}” ${now ? 'para' : 'de'} ${r === 'COUNTER' ? 'o' : 'a'} ${ROLE_LABEL[r]}`)
+    }
+    return out
+  }, [draft, info.roles])
+  const toggle = (r: RoleKey, a: Area) => setDraft((d) => ({ ...d, [r]: d[r].includes(a) ? d[r].filter((x) => x !== a) : [...d[r], a] }))
+  async function save() {
+    setBusy(true)
     try {
-      const r = await api<{ tempPassword: string | null }>(`/tenant/admin/team/${u.id}`, { method: 'PATCH', body })
-      if (r.tempPassword) setTemp({ name: u.name, password: r.tempPassword })
-      else toast(ok)
-      await reload()
+      await api('/tenant/admin/access/roles', { method: 'PUT', body: { roles: boss ? draft : { COUNTER: draft.COUNTER, KITCHEN: draft.KITCHEN, WAITER: draft.WAITER } } })
+      toast('Acessos dos cargos salvos.')
+      onSaved()
     } catch (e) {
       toast(errMsg(e), 'bad')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <SectionCard def={SECTIONS[1]!} subtitle="Clique num quadrado para ligar ou desligar. O dono acessa tudo e não muda.">
+      <div className="overflow-x-auto rounded-2xl border border-line bg-card">
+        <table className="w-full min-w-[620px] border-collapse text-[15px]" data-testid="roles-matrix">
+          <thead>
+            <tr className="border-b border-line bg-soft/60 text-left">
+              <th scope="col" className="px-4 py-3 font-semibold">Área do painel</th>
+              <th scope="col" className="w-20 px-2 py-3 text-center font-semibold">Dono</th>
+              {ROLE_COLS.map((r) => <th key={r} scope="col" className="w-24 px-2 py-3 text-center font-semibold">{ROLE_LABEL[r]}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {AREAS.map((a) => (
+              <tr key={a.key} className="border-b border-line last:border-0">
+                <th scope="row" className="px-4 py-2.5 text-left font-medium"><span className="block">{a.label}</span><span className="block text-xs font-normal text-muted">{a.hint}</span></th>
+                <td className="px-2 py-2.5"><Cell on locked label={`Dono · ${a.label}`} /></td>
+                {ROLE_COLS.map((r) => {
+                  const lockedCell = (a.key === 'equipe' && r !== 'MANAGER') || (r === 'MANAGER' && !boss)
+                  return <td key={r} className="px-2 py-2.5"><Cell on={draft[r].includes(a.key)} locked={lockedCell} label={`${ROLE_LABEL[r]} · ${a.label}`} onToggle={() => toggle(r, a.key)} /></td>
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="flex items-center gap-2 text-sm text-muted"><LockKeyhole className="size-4 shrink-0" aria-hidden /> Ajustes e Equipe pedem o PIN de novo toda vez, mesmo para quem tem acesso.{!boss && ' A coluna do Gerente só o dono muda.'}</p>
+      <div className="flex flex-wrap gap-2">
+        <Button small onClick={() => setDraft(boss ? DEFAULT_ROLE_PERMS : { ...DEFAULT_ROLE_PERMS, MANAGER: info.roles.MANAGER })}>Voltar ao padrão</Button>
+      </div>
+      {changes.length > 0 && <UnsavedBar text={`Você ${changes.slice(0, 2).join(' e ')}${changes.length > 2 ? ` (+${changes.length - 2})` : ''}. Falta salvar.`} onUndo={() => setDraft(info.roles)} onSave={() => void save()} busy={busy} />}
+    </SectionCard>
+  )
+}
+
+/** Editar uma pessoa: cargo, acessos próprios, PIN, senha e tirar da equipe. Abre de lado, com Salvar e o aviso ao sair sem salvar. */
+function PersonDrawer({ person, roles, boss, isMe, onClose, onSaved, onPin, onRemovePin, onTemp }: {
+  person: TeamMember; roles: Record<RoleKey, Area[]>; boss: boolean; isMe: boolean
+  onClose: () => void; onSaved: (msg: string) => void; onPin: () => void; onRemovePin: () => void; onTemp: (pw: string) => void
+}) {
+  const [access, setAccess] = useState<Access>({ role: person.role, position: person.position })
+  const [custom, setCustom] = useState(!!person.customPerms)
+  const startPerms = person.customPerms ? (person.perms ?? []) : roles[person.position ?? 'COUNTER'] ?? []
+  const [perms, setPerms] = useState<Area[]>(startPerms)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const owner = person.role === 'OWNER'
+  const pos = (access.role === 'OWNER' ? null : access.position ?? 'COUNTER') as RoleKey | null
+  const base = pos ? roles[pos] : []
+  const shown = custom ? perms : base
+  const dirty = access.role !== person.role || access.position !== person.position || custom !== !!person.customPerms || (custom && perms.slice().sort().join() !== (person.perms ?? []).slice().sort().join())
+  const canEdit = boss || (!owner && person.position !== 'MANAGER')
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    if (!dirty) return onClose()
+    setBusy(true)
+    setError(null)
+    try {
+      await api(`/tenant/admin/team/${person.id}`, { method: 'PATCH', body: { ...accessBody(access), customPerms: custom, ...(custom ? { perms } : {}) } })
+      onSaved(`${person.name}: acessos salvos.`)
+    } catch (err) {
+      setError(errMsg(err))
+      setBusy(false)
+    }
+  }
+  async function patchNow(body: Record<string, unknown>, msg: string) {
+    try {
+      const r = await api<{ tempPassword: string | null }>(`/tenant/admin/team/${person.id}`, { method: 'PATCH', body })
+      if (r.tempPassword) onTemp(r.tempPassword)
+      else onSaved(msg)
+    } catch (err) {
+      setError(errMsg(err))
     }
   }
 
   return (
-    <>
-      <PageHeader title="Equipe e PINs" subtitle="Quem pode entrar no painel e como: e-mail e senha em qualquer aparelho, ou PIN de 4 números nos tablets do balcão." actions={<Button variant="primary" onClick={() => setCreating(true)}><Plus className="size-4" aria-hidden /> Nova conta</Button>} />
-
-      <Devices />
-
-      <section aria-labelledby="people-h">
-        <h2 id="people-h" className="mb-3 text-xl font-bold">Pessoas</h2>
-        {loading && !data ? <Spinner /> : error ? <ErrorBox message={error} onRetry={() => void reload()} /> : data!.users.length === 0 ? <Empty>Nenhuma conta ainda.</Empty> : (
-          <ul className="space-y-3">
-            {data!.users.map((u) => (
-              <li key={u.id}>
-                <Card className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-                  <div className="flex min-w-0 flex-1 basis-64 items-center gap-3.5">
-                    <Initial name={u.name} className="size-12 text-lg" />
-                    <div className="min-w-0 leading-tight">
-                      <p className="flex flex-wrap items-center gap-2 font-semibold">{u.name} <Badge tone={u.role === 'OWNER' ? 'brand' : 'neutral'}>{personRole(u)}</Badge>{!u.active && <Badge tone="warn">Desativada</Badge>}{u.mustChangePassword && <Badge tone="warn">Ainda não entrou</Badge>}</p>
-                      <p className="truncate text-sm text-muted">{u.email}</p>
-                      <p className="text-xs text-muted">{u.lastLoginAt ? `Último acesso em ${dateTime(u.lastLoginAt)}` : 'Nunca entrou'}</p>
-                      <p className="mt-1.5">
-                        {u.pinLocked ? <StateChip state="alert">PIN bloqueado por erros</StateChip>
-                          : u.hasPin ? <StateChip state="open">PIN definido</StateChip>
-                          : <StateChip state="free">Sem PIN</StateChip>}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button onClick={() => setPinFor(u)} disabled={u.mustChangePassword || !u.active} title={u.mustChangePassword ? 'A pessoa precisa entrar uma vez com a senha e criar a própria antes de ter PIN.' : undefined}>
-                      <Grid3x3 className="size-4" aria-hidden /> {u.hasPin ? (u.pinLocked ? 'Trocar PIN e liberar' : 'Trocar PIN') : 'Definir PIN'}
-                    </Button>
-                    {u.hasPin && <Button variant="ghost" onClick={() => setRemoveFor(u)} aria-label={`Remover o PIN de ${u.name}`}>Remover PIN</Button>}
-                    <Button onClick={() => setPositionFor(u)} aria-label={`Mudar o cargo de ${u.name}`}><ArrowRightLeft className="size-4" aria-hidden /> Mudar cargo</Button>
-                    <Button onClick={() => void patch(u, { resetPassword: true }, '')}><KeyRound className="size-4" aria-hidden /> Nova senha</Button>
-                    {u.id !== meId && <Switch checked={u.active} label={u.active ? `Desativar ${u.name}` : `Ativar ${u.name}`} onChange={(v) => void patch(u, { active: v }, v ? 'Conta ativada.' : 'Conta desativada.')} />}
-                  </div>
-                </Card>
-              </li>
-            ))}
-          </ul>
+    <Modal side title={person.name} onClose={onClose} dirty={dirty} badge={dirty ? <Badge tone="warn">Não salvo</Badge> : undefined}
+      footer={<div className="flex justify-end gap-2"><CancelButton /><Button type="submit" form="person-form" variant="primary" loading={busy} disabled={!canEdit}>Salvar</Button></div>}>
+      <form id="person-form" onSubmit={submit} className="space-y-5">
+        <div className="flex items-center gap-3">
+          <Initial name={person.name} className="size-12 text-lg" />
+          <div className="min-w-0"><p className="truncate text-sm text-muted">{person.email}</p><p className="text-xs text-muted">{person.lastLoginAt ? `Último acesso em ${dateTime(person.lastLoginAt)}` : 'Nunca entrou'}</p></div>
+        </div>
+        {owner ? (
+          <p className="flex items-center gap-2 rounded-2xl bg-soft px-4 py-3 text-[15px]"><ShieldCheck className="size-5 text-accent-ink" aria-hidden /> Dono: acessa tudo, sempre.</p>
+        ) : (
+          <>
+            <PositionPicker value={access} onChange={(a) => { setAccess(a); if (!custom) setPerms(a.role === 'OWNER' ? [] : roles[(a.position ?? 'COUNTER') as RoleKey]) }} label="Cargo" allowOwner={boss && !isMe} disabledKeys={boss ? [] : ['MANAGER']} />
+            <p className="-mt-2 text-xs text-muted">O cargo liga os acessos padrão. Gerente só o dono pode dar.</p>
+            {access.role !== 'OWNER' && (
+              <div className="rounded-2xl border border-line">
+                <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
+                  <div><p className="text-[15px] font-semibold">Igual ao cargo</p><p className="text-sm text-muted">Desligado: você escolhe os acessos desta pessoa.</p></div>
+                  <Switch checked={!custom} onChange={(v) => { setCustom(!v); if (!v) setPerms(base) }} label="Igual ao cargo" />
+                </div>
+                <ul className="divide-y divide-line">
+                  {AREAS.filter((a) => a.key !== 'equipe' || pos === 'MANAGER').map((a) => {
+                    const on = shown.includes(a.key)
+                    const extra = custom && on && !base.includes(a.key)
+                    return (
+                      <li key={a.key} className={cx('flex items-center justify-between gap-3 px-4 py-2.5', !custom && 'opacity-70')}>
+                        <span className="min-w-0"><span className="flex items-center gap-2 text-[15px] font-medium">{a.label}{extra && <Badge tone="brand">a mais que o cargo</Badge>}</span></span>
+                        <Switch checked={on} disabled={!custom} onChange={(v) => setPerms((p) => (v ? [...p, a.key] : p.filter((x) => x !== a.key)))} label={a.label} />
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
+            )}
+          </>
         )}
-      </section>
+        <div className="space-y-2 rounded-2xl border border-line p-4">
+          <p className="text-[15px] font-semibold">PIN</p>
+          <p className="text-sm text-muted">4 números. A pessoa usa para entrar no tablet e para abrir Ajustes e Equipe.</p>
+          <p>{person.pinLocked ? <StateChip state="alert">PIN bloqueado por erros</StateChip> : person.hasPin ? <StateChip state="open">PIN ok</StateChip> : <StateChip state="free">Sem PIN</StateChip>}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button small type="button" onClick={onPin} disabled={!canEdit || person.mustChangePassword || !person.active}><Grid3x3 className="size-4" aria-hidden /> {person.hasPin ? 'Trocar PIN' : 'Definir PIN'}</Button>
+            {person.hasPin && <Button small type="button" variant="ghost" onClick={onRemovePin} disabled={!canEdit}>Remover PIN</Button>}
+            <Button small type="button" onClick={() => void patchNow({ resetPassword: true }, '')} disabled={!canEdit}><KeyRound className="size-4" aria-hidden /> Nova senha</Button>
+          </div>
+          {person.mustChangePassword && <p className="text-xs text-muted">A pessoa precisa entrar uma vez com e-mail e senha antes de ter PIN.</p>}
+        </div>
+        {!isMe && canEdit && (
+          <Button type="button" variant="ghost" className="text-bad" onClick={() => void patchNow({ active: !person.active }, person.active ? `${person.name} saiu da equipe.` : `${person.name} voltou para a equipe.`)}>
+            <UserMinus className="size-4" aria-hidden /> {person.active ? 'Tirar da equipe' : 'Trazer de volta'}
+          </Button>
+        )}
+        {error && <ErrorBox message={error} />}
+      </form>
+    </Modal>
+  )
+}
 
-      {creating && <NewMember onClose={() => setCreating(false)} onCreated={(name, password) => { setCreating(false); setTemp({ name, password }); void reload() }} />}
+function TeamPage({ meId, boss }: { meId?: string; boss: boolean }) {
+  const toast = useToast()
+  const { data, error, loading, reload } = useLoad(() => api<{ users: TeamMember[] }>('/tenant/admin/team'), [])
+  const access = useLoad(() => api<AccessInfo>('/tenant/admin/access'), [])
+  const [creating, setCreating] = useState(false)
+  const [temp, setTemp] = useState<{ name: string; password: string } | null>(null)
+  const [pinFor, setPinFor] = useState<TeamMember | null>(null)
+  const [removeFor, setRemoveFor] = useState<TeamMember | null>(null)
+  const [edit, setEdit] = useState<TeamMember | null>(null)
+  const roles = access.data?.roles ?? DEFAULT_ROLE_PERMS
+
+  return (
+    <>
+      <PageHeader title="Equipe e acessos" subtitle="Quem trabalha na casa e o que cada um pode abrir no painel. Cargos: dono, gerente, balcão, cozinha e garçom." actions={<Button variant="primary" onClick={() => setCreating(true)}><Plus className="size-4" aria-hidden /> Adicionar pessoa</Button>} />
+      <div className="grid items-start gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
+        <SectionIndex items={SECTIONS} />
+        <div className="min-w-0 space-y-6">
+          <SectionCard def={SECTIONS[0]!} subtitle="Cada pessoa entra com o próprio PIN e vê só o que o cargo dela libera.">
+            {loading && !data ? <Spinner /> : error ? <ErrorBox message={error} onRetry={() => void reload()} /> : data!.users.length === 0 ? <Empty>Nenhuma conta ainda.</Empty> : (
+              <ul className="space-y-2" data-testid="people">
+                {data!.users.map((u) => {
+                  const r = roleOf(u)
+                  return (
+                    <li key={u.id} className={cx('flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-card px-4 py-3', !u.active && 'opacity-60')}>
+                      <Initial name={u.name} className="size-11" />
+                      <span className="min-w-0 flex-1 basis-52">
+                        <span className="flex flex-wrap items-center gap-2 text-[15px] font-semibold">{u.name} <Badge tone={r === 'OWNER' ? 'brand' : 'neutral'}>{ROLE_LABEL[r]}</Badge>{!u.active && <Badge tone="warn">Fora da equipe</Badge>}{u.mustChangePassword && <Badge tone="warn">Ainda não entrou</Badge>}</span>
+                        <span className="block text-sm text-muted">Acessos: {accessSummary(u, roles)}</span>
+                      </span>
+                      {u.pinLocked ? <StateChip state="alert">PIN bloqueado</StateChip> : u.hasPin ? <StateChip state="open">PIN ok</StateChip> : <StateChip state="free">Sem PIN</StateChip>}
+                      <Button small variant="ghost" onClick={() => setEdit(u)} aria-label={`${r === 'OWNER' && !boss ? 'Ver' : 'Editar'} ${u.name}`}>{r === 'OWNER' ? 'Ver' : 'Editar'}</Button>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+            <Button onClick={() => setCreating(true)}><Plus className="size-4" aria-hidden /> Adicionar pessoa</Button>
+          </SectionCard>
+
+          {access.data ? <RolesMatrix key={JSON.stringify(access.data.roles)} info={access.data} boss={boss} onSaved={() => { void access.reload(); void reload() }} /> : access.error ? <ErrorBox message={access.error} onRetry={() => void access.reload()} /> : <Spinner />}
+
+          <section id="eq-aparelhos" className="scroll-mt-6"><Devices /></section>
+        </div>
+      </div>
+
+      {creating && <NewMember boss={boss} onClose={() => setCreating(false)} onCreated={(name, password) => { setCreating(false); setTemp({ name, password }); void reload() }} />}
+      {edit && <PersonDrawer key={edit.id} person={edit} roles={roles} boss={boss} isMe={edit.id === meId} onClose={() => setEdit(null)}
+        onSaved={(msg) => { setEdit(null); if (msg) toast(msg); void reload() }}
+        onPin={() => { setPinFor(edit); setEdit(null) }} onRemovePin={() => { setRemoveFor(edit); setEdit(null) }}
+        onTemp={(pw) => { setTemp({ name: edit.name, password: pw }); setEdit(null); void reload() }} />}
       {temp && <TempPassword name={temp.name} password={temp.password} onClose={() => setTemp(null)} />}
       {pinFor && <PinDialog person={pinFor} onClose={() => setPinFor(null)} onDone={() => { const p = pinFor; setPinFor(null); toast(`PIN de ${p.name} salvo.`); void reload() }} />}
-      {positionFor && <ChangePosition person={positionFor} isMe={positionFor.id === meId} onClose={() => setPositionFor(null)} onSave={async (a) => { const p = positionFor; setPositionFor(null); await patch(p, accessBody(a), `${p.name} agora é ${personRole(a)}.`) }} />}
       {removeFor && <RemovePin person={removeFor} onClose={() => setRemoveFor(null)} onDone={() => { const p = removeFor; setRemoveFor(null); toast(`PIN de ${p.name} removido.`); void reload() }} />}
     </>
   )

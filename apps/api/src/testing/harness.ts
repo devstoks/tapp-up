@@ -91,7 +91,7 @@ export async function createHarness(adminUrl: string, deps: Deps = {}, cfgOver: 
   }
 
   /** Cria um funcionário (STAFF) da empresa (cargo opcional; sem cargo vale Balcão), já com a senha trocada e logado. */
-  const mkStaff = async (owner: Co, name = 'Caio Caixa', position?: 'KITCHEN' | 'COUNTER' | 'WAITER'): Promise<Co> => {
+  const mkStaff = async (owner: Co, name = 'Caio Caixa', position?: 'KITCHEN' | 'COUNTER' | 'WAITER' | 'MANAGER'): Promise<Co> => {
     const email = `${name.toLowerCase().replace(/\W+/g, '.')}@${owner.slug}.com`
     const made = await adm(owner, 'POST', '/team', { body: { name, email, ...(position ? { position } : {}) } })
     assert.equal(made.status, 201, JSON.stringify(made.body))

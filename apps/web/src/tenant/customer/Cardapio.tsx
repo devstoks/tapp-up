@@ -218,7 +218,7 @@ export function Cardapio(p: Props) {
         {p.topBanners.length > 0 && <BannerCarousel className="mt-4" size="hero" banners={p.topBanners} paused={p.paused} onAction={p.onBannerAction} label="Promoções" slot="menu-top" />}
 
         {blocks.length > 0 && (
-          <section ref={tiles} aria-label="Categorias" className="pt-6" data-testid="category-tiles">
+          <section ref={tiles} aria-label="Categorias" className="pt-6" data-testid="category-tiles" data-slot="menu-tiles">
             <h2 className="px-5 pb-3 text-[20px] font-bold tracking-tight">Categorias</h2>
             <div className={cn('flex gap-3 overflow-x-auto px-5 pb-1', NIGHT.noBar)}>
               {blocks.map((b) => (
@@ -242,7 +242,7 @@ export function Cardapio(p: Props) {
               {b.kind === 'showcase'
                 ? <Shelf id={b.key.slice(2)} title={b.title} products={b.products} ranked={b.ranked} canAdd={p.canAdd} onOpen={p.onOpenProduct} onAdd={p.onAdd} />
                 : (
-                  <section aria-label={b.title} className="px-5" data-testid="category-section">
+                  <section aria-label={b.title} className="px-5" data-testid="category-section" data-cat={b.cat.id}>
                     <div className="flex items-baseline justify-between pb-3">
                       <h2 className="text-[21px] font-bold tracking-tight">{b.title}</h2>
                       <span className={cn('text-[13px]', NIGHT.muted)}>{b.products.length} {b.products.length === 1 ? 'item' : 'itens'}</span>

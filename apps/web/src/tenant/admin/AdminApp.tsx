@@ -4,7 +4,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import ChangePassword from '../../panel/ChangePassword'
 import { api } from '../../lib/api'
 import { Card, Spinner, ToastProvider } from '../../panel/ui'
-import type { TenantInfo } from '../types'
+import type { Area, TenantInfo } from '../types'
 import { Activate, Login } from './Access'
 import { AuthShell } from './AuthShell'
 import Account from './Account'
@@ -16,6 +16,8 @@ import Vitrine from './Vitrine'
 import { CompanyBrandProvider } from './brandTheme'
 import { FirstRunProvider } from './setup/FirstRun'
 import { CompanyAuthProvider, useCompanyAuth } from './auth'
+import { AccessLock } from './AccessLock'
+import Terminals from './staff/Terminals'
 import { MobileBar, MorePage, Sidebar, type NavGroup, type NavItem } from './Sidebar'
 import Cash from './staff/Cash'
 import Counter from './staff/Counter'
@@ -42,11 +44,11 @@ import type { StaffOrder, StockList, WaiterCall } from './staff/types'
  * a Cozinha não tem chamados nem estoque, o Garçom não tem estoque.
  */
 function useBadges(tenant: TenantInfo) {
-  const { isOwner, position } = useCompanyAuth()
-  const bell = tenant.features.includes('waiter_bell') && position !== 'KITCHEN'
+  const { can } = useCompanyAuth()
+  const bell = tenant.features.includes('waiter_bell') && (can('salao') || can('balcao'))
   const orders = useLiveLoad(() => api<{ orders: StaffOrder[] }>('/tenant/admin/orders'), [], (e) => e.type.startsWith('order.') || e.type === 'tab.canceled')
   const calls = useLiveLoad(() => (bell ? api<{ calls: WaiterCall[] }>('/tenant/admin/calls') : Promise.resolve({ calls: [] as WaiterCall[] })), [bell], (e) => e.type.startsWith('call.'))
-  const hasStock = tenant.features.includes('stock') && (isOwner || position === 'COUNTER')
+  const hasStock = tenant.features.includes('stock') && can('estoque')
   const stock = useLiveLoad(() => (hasStock ? api<StockList>('/tenant/admin/stock/items') : Promise.resolve(null)), [hasStock], (e) => e.type === 'stock.updated')
   const list = orders.data?.orders ?? []
   // Pedido parado no balcão (ainda não enviado) não conta para a cozinha: só aparece no "Balcão".
@@ -58,18 +60,22 @@ function useBadges(tenant: TenantInfo) {
 }
 
 function ShellInner({ tenant }: { tenant: TenantInfo }) {
-  const { isOwner, position } = useCompanyAuth()
+  const { position, can, refresh } = useCompanyAuth()
   const { viaCounter, ready: flowReady } = useFlow()
   const badges = useBadges(tenant)
-  const { settings: houseSettings } = useLive()
+  const { settings: houseSettings, subscribe } = useLive()
   const hasSalon = tenant.features.includes('staff_panel')
   const hasReviews = tenant.features.includes('reviews')
   const hasStock = tenant.features.includes('stock')
   const hasLoyalty = tenant.features.includes('loyalty')
-  const isKitchen = position === 'KITCHEN'
+  // Cozinha "pura" (só a área Cozinha): tela cheia, sem menu. Se o dono der mais áreas para ela, ganha o menu como todo mundo.
+  const isKitchen = position === 'KITCHEN' && !['salao', 'balcao', 'cardapio', 'vitrine', 'estoque', 'relatorios', 'ajustes', 'equipe', 'pagamento', 'anotar'].some((a) => can(a as Area))
   const isWaiter = position === 'WAITER'
   // Cargo Balcão: a tela "Balcão" já traz o que está em preparo e o que saiu da cozinha, então ele não tem uma "Cozinha" separada.
   const isCounter = position === 'COUNTER'
+
+  // O dono mudou os acessos em "Equipe e acessos": o menu desta pessoa muda na hora.
+  useEffect(() => subscribe((e) => { if (e.type === 'settings.updated') void refresh() }), [subscribe, refresh])
 
   // Aviso de pedido pronto para levar: o garçom sempre recebe; dono e balcão quando a casa deixou (Ajustes, "Balcão recebe os avisos do salão").
   const showDeliveryAlert = !isKitchen && (isWaiter || houseSettings?.counterGetsAlerts !== false)
@@ -82,11 +88,25 @@ function ShellInner({ tenant }: { tenant: TenantInfo }) {
     document.title = `${titleCount > 0 ? `(${titleCount}) ` : ''}${tenant.name} · ${isKitchen ? 'Cozinha' : 'Painel'}`
   }, [titleCount, tenant.name, isKitchen])
 
-  // Onde cada um cai ao entrar (e para onde voltam os endereços que o cargo não alcança).
-  const landing = isOwner ? '/admin/hoje' : isKitchen ? '/admin/cozinha' : isWaiter ? (hasSalon ? '/admin/salao' : '/admin/comandas') : isCounter || viaCounter ? '/admin/balcao' : '/admin/cozinha'
-
-  // Enquanto o jeito da casa trabalhar (pedido direto ou pelo balcão) não chega, ninguém é mandado para a tela errada.
-  const go = flowReady ? <Navigate to={landing} replace /> : null
+  // O que cada pessoa abre vem de "Equipe e acessos" (áreas). A trava de verdade é no servidor; aqui o menu e as rotas só seguem.
+  const show = {
+    today: can('relatorios'),
+    counter: can('balcao') && (isCounter || viaCounter),
+    salon: hasSalon && (can('salao') || can('balcao')),
+    kitchen: can('cozinha') && !isCounter && !isWaiter,
+    deliver: isWaiter,
+    tabs: (can('salao') || can('balcao') || can('pagamento')) && !(isWaiter && hasSalon),
+    cash: can('balcao'),
+    menu: can('cardapio'),
+    vitrine: can('vitrine'),
+    tables: can('balcao') || can('ajustes'),
+    stock: hasStock && can('estoque'),
+    loyalty: hasLoyalty && (can('relatorios') || can('balcao')),
+    reports: can('relatorios'),
+    reviews: hasReviews && can('relatorios'),
+    team: can('equipe'),
+    settings: can('ajustes'),
+  }
 
   const today: NavItem = { to: '/admin/hoje', label: 'Visão do dia', short: 'Hoje', icon: LayoutDashboard, tone: 'day' }
   const kitchen: NavItem = { to: '/admin/cozinha', label: 'Cozinha', icon: ChefHat, tone: 'day', badge: badges.kitchen, badgeTone: 'accent' }
@@ -105,23 +125,24 @@ function ShellInner({ tenant }: { tenant: TenantInfo }) {
   const loyalty: NavItem = { to: '/admin/clientes', label: 'Clientes', icon: HeartHandshake, tone: 'house' }
   const reports: NavItem = { to: '/admin/relatorios', label: 'Relatórios', icon: ChartColumn, tone: 'mgmt' }
   const reviews: NavItem = { to: '/admin/avaliacoes', label: 'Avaliações', icon: Star, tone: 'mgmt' }
-  const team: NavItem = { to: '/admin/equipe', label: 'Equipe e PINs', short: 'Equipe', icon: UsersRound, tone: 'mgmt' }
+  const team: NavItem = { to: '/admin/equipe', label: 'Equipe e acessos', short: 'Equipe', icon: UsersRound, tone: 'mgmt' }
   const settings: NavItem = { to: '/admin/ajustes', label: 'Ajustes', icon: Settings, tone: 'mgmt' }
 
+  const pick = (pairs: [boolean, NavItem][]) => pairs.filter(([on]) => on).map(([, i]) => i)
   // Mesma lista para o menu lateral (tablet e computador), a barra de baixo e a página "Mais" (celular: quatro atalhos + "Mais").
-  // A "Conta" (trocar a senha) saiu da lista: fica no rodapé do menu, junto de quem está usando.
-  const groups: NavGroup[] = isWaiter
-    ? [{ title: 'No salão', items: [...(hasSalon ? [salon] : [tabs]), deliver] }]
-    : [
-      { title: 'No dia a dia', items: [...(isOwner ? [today] : []), ...(isCounter || viaCounter ? [counter] : []), ...(hasSalon ? [salon] : []), ...(isCounter ? [] : [kitchen]), tabs, cash] },
-      { title: 'Minha casa', items: [menu, vitrine, tables, ...(hasStock ? [stock] : []), ...(hasLoyalty ? [loyalty] : [])] },
-      ...(isOwner ? [{ title: 'Gestão', items: [reports, ...(hasReviews ? [reviews] : []), team, settings] }] : []),
-    ]
-  const mobilePrimary = isWaiter
-    ? [...(hasSalon ? [salon] : [tabs]), deliver]
-    : [...(isOwner ? [today] : []), ...(isCounter || viaCounter ? [counter] : []), ...(isCounter ? [] : [kitchen]), tabs, ...(hasSalon ? [salon] : []), menu, ...(hasSalon ? [] : [tables])].slice(0, 4)
+  const groups: NavGroup[] = [
+    { title: isWaiter ? 'No salão' : 'No dia a dia', items: pick([[show.today, today], [show.counter, counter], [show.salon, salon], [show.kitchen, kitchen], [show.deliver, deliver], [show.tabs, tabs], [show.cash, cash]]) },
+    { title: 'Minha casa', items: pick([[show.menu, menu], [show.vitrine, vitrine], [show.tables, tables], [show.stock, stock], [show.loyalty, loyalty]]) },
+    { title: 'Gestão', items: pick([[show.reports, reports], [show.reviews, reviews], [show.team, team], [show.settings, settings]]) },
+  ].filter((g) => g.items.length > 0)
+  const mobilePrimary = pick([[show.today, today], [show.counter, counter], [show.salon, salon], [show.kitchen, kitchen], [show.deliver, deliver], [show.tabs && !show.salon, tabs], [show.menu, menu]]).slice(0, 4)
   const more = groups.flatMap((g) => g.items).filter((i) => !mobilePrimary.includes(i))
 
+  // Onde cada um cai ao entrar (e para onde voltam os endereços que a pessoa não alcança): a primeira tela do menu dela.
+  const landing = groups[0]?.items[0]?.to ?? '/admin/conta'
+
+  // Enquanto o jeito da casa trabalhar (pedido direto ou pelo balcão) não chega, ninguém é mandado para a tela errada.
+  const go = flowReady ? <Navigate to={landing} replace /> : null
   // Cozinha: tela cheia, sem menu. A pessoa está ali só para ver os pedidos chegando.
   if (isKitchen) {
     return (
@@ -148,23 +169,24 @@ function ShellInner({ tenant }: { tenant: TenantInfo }) {
           {isWaiter && <div className="mb-4 flex items-center justify-end gap-3"><SoundButton /></div>}
           {showDeliveryAlert && <DeliveryAlert ready={badges.ready} loaded={badges.ordersLoaded} hasListPage={isWaiter} />}
           <Routes>
-            <Route path="hoje" element={isOwner ? <Today tenant={tenant} /> : go} />
-            <Route path="cozinha" element={isWaiter || isCounter ? go : <Kitchen />} />
-            <Route path="balcao" element={isWaiter ? go : <Counter />} />
+            <Route path="hoje" element={show.today ? <Today tenant={tenant} /> : go} />
+            <Route path="cozinha" element={can('cozinha') && !isCounter && !isWaiter ? <Kitchen /> : go} />
+            <Route path="balcao" element={can('balcao') ? <Counter /> : go} />
             <Route path="levar" element={isWaiter ? <Deliveries /> : go} />
-            <Route path="comandas" element={isWaiter && hasSalon ? go : <Tabs tenant={tenant} />} />
-            <Route path="salao" element={hasSalon ? <Salon /> : <Navigate to="/admin/comandas" replace />} />
-            <Route path="cardapio" element={isWaiter ? go : <MenuAdmin tenant={tenant} />} />
-            <Route path="vitrine" element={isWaiter ? go : <Vitrine tenant={tenant} />} />
-            <Route path="mesas" element={isWaiter ? go : <Tables tenant={tenant} />} />
-            <Route path="mesas/imprimir" element={isWaiter ? go : <PrintTables tenant={tenant} />} />
-            <Route path="caixa" element={isWaiter ? go : <Cash />} />
-            <Route path="estoque" element={hasStock && !isWaiter ? <Stock /> : go} />
-            <Route path="clientes" element={hasLoyalty && !isWaiter ? <Loyalty /> : go} />
-            <Route path="relatorios" element={isOwner ? <Reports /> : go} />
-            <Route path="avaliacoes" element={isOwner && hasReviews ? <Reviews /> : go} />
-            <Route path="ajustes" element={isOwner ? <SettingsPage /> : go} />
-            <Route path="equipe" element={isOwner ? <Team /> : go} />
+            <Route path="comandas" element={show.tabs ? <Tabs tenant={tenant} /> : go} />
+            <Route path="salao" element={hasSalon ? (show.salon ? <Salon /> : go) : <Navigate to="/admin/comandas" replace />} />
+            <Route path="cardapio" element={show.menu ? <MenuAdmin tenant={tenant} /> : go} />
+            <Route path="vitrine" element={show.vitrine ? <Vitrine tenant={tenant} /> : go} />
+            <Route path="mesas" element={show.tables ? <Tables tenant={tenant} /> : go} />
+            <Route path="mesas/imprimir" element={show.tables ? <PrintTables tenant={tenant} /> : go} />
+            <Route path="caixa" element={show.cash ? <Cash /> : go} />
+            <Route path="estoque" element={show.stock ? <Stock /> : go} />
+            <Route path="clientes" element={show.loyalty ? <Loyalty /> : go} />
+            <Route path="relatorios" element={show.reports ? <Reports /> : go} />
+            <Route path="avaliacoes" element={show.reviews ? <Reviews /> : go} />
+            <Route path="ajustes" element={show.settings ? <AccessLock area="ajustes"><SettingsPage /></AccessLock> : go} />
+            <Route path="ajustes/maquininhas" element={show.settings ? <AccessLock area="ajustes"><Terminals /></AccessLock> : go} />
+            <Route path="equipe" element={show.team ? <AccessLock area="equipe"><Team /></AccessLock> : go} />
             <Route path="conta" element={<Account />} />
             <Route path="mais" element={<MorePage groups={groups} hidden={mobilePrimary} />} />
             <Route path="*" element={go} />

@@ -2,7 +2,8 @@
 import { randomBytes } from 'node:crypto'
 import { Router } from 'express'
 import { z } from 'zod'
-import { requireOwner, requirePasswordLogin } from '../lib/companyAuth.js'
+import { requirePasswordLogin } from '../lib/companyAuth.js'
+import { AREAS, areasFor, loadRolePerms, whoIs } from '../lib/access.js'
 import { writeAudit } from '../lib/audit.js'
 import { HttpError, parse, uuidParam } from '../lib/errors.js'
 import { MAX_IMAGE_BYTES, MAX_PHOTOS_PER_PRODUCT } from '../lib/files.js'
@@ -101,41 +102,58 @@ export function tenantAdminRoutes({ db, cfg, events }: Ctx) {
     res.json({ ok: true })
   })
 
-  // ───────────── Equipe (só o dono) ─────────────
-  // Equipe e PINs: alto risco, então além de ser dono precisa ter entrado com a SENHA (sessão por PIN não passa).
+  // ───────────── Equipe (área "Equipe e acessos": dono e, se o dono liberar, o gerente) ─────────────
+  // Equipe e PINs: alto risco, então além da área precisa ter entrado com a SENHA (sessão por PIN não passa).
+  // Quem não é dono não mexe em dono nem em gerente, e não dá esses cargos ("Gerente só o dono pode dar").
   const team = Router()
-  team.use(requireOwner, requirePasswordLogin)
+  team.use(requirePasswordLogin)
 
-  const userDto = (u: { id: string; name: string; email: string; role: string; position: string | null; active: boolean; lastLoginAt: Date | null; mustChangePassword: boolean; pinHash: string | null; pinSetAt: Date | null; pinLockedUntil: Date | null }) => ({
+  type URow = { id: string; name: string; email: string; role: string; position: string | null; active: boolean; lastLoginAt: Date | null; mustChangePassword: boolean; pinHash: string | null; pinSetAt: Date | null; pinLockedUntil: Date | null; customPerms: boolean; perms: string[] }
+  const userDto = (u: URow, roles: Awaited<ReturnType<typeof loadRolePerms>>) => ({
     id: u.id, name: u.name, email: u.email, role: u.role, position: effectivePosition(u), active: u.active, lastLoginAt: u.lastLoginAt, mustChangePassword: u.mustChangePassword,
     // O PIN em si nunca sai daqui (nem existe em texto): só se a pessoa tem PIN, desde quando e se está bloqueada.
     hasPin: !!u.pinHash, pinSetAt: u.pinSetAt, pinLocked: !!u.pinLockedUntil && u.pinLockedUntil > new Date(),
+    customPerms: u.customPerms, perms: u.perms, areas: areasFor(u, roles),
   })
+  const isBoss = (req: import('express').Request) => whoIs(req.companyUser!) === 'OWNER'
+  /** Quem não é dono só mexe em funcionário que não é gerente. */
+  const assertCanTouch = (req: import('express').Request, target: { role: string; position: string | null }) => {
+    if (isBoss(req)) return
+    const w = whoIs(target)
+    if (w === 'OWNER' || w === 'MANAGER') throw new HttpError(403, 'Só o dono mexe na conta do dono e do gerente.', 'FORBIDDEN')
+  }
 
   team.get('/', async (req, res) => {
-    const users = await db.companyUser.findMany({ where: { companyId: req.tenant!.id }, orderBy: [{ role: 'asc' }, { name: 'asc' }] })
-    res.json({ users: users.map(userDto) })
+    const [users, roles] = await Promise.all([db.companyUser.findMany({ where: { companyId: req.tenant!.id }, orderBy: [{ role: 'asc' }, { name: 'asc' }] }), loadRolePerms(db, req.tenant!.id)])
+    res.json({ users: users.map((u) => userDto(u, roles)) })
   })
 
   /** Cria uma conta. A senha temporária aparece UMA vez, agora; a pessoa troca no primeiro acesso. */
   team.post('/', async (req, res) => {
     const companyId = req.tenant!.id
     const body = parse(z.object({ name: z.string().trim().min(2, 'Informe o nome.').max(80), email: emailSchema, role: z.enum(['OWNER', 'STAFF']).default('STAFF'), position: z.enum(STAFF_POSITIONS).optional() }), req.body)
+    if (!isBoss(req) && (body.role === 'OWNER' || body.position === 'MANAGER')) throw new HttpError(403, 'Só o dono cria outro dono ou um gerente.', 'FORBIDDEN')
     if (await db.companyUser.findFirst({ where: { companyId, email: body.email }, select: { id: true } })) throw new HttpError(409, 'Já existe uma conta com esse e-mail.', 'CONFLICT')
     const tempPassword = generatePassword()
     const u = await db.companyUser.create({ data: { companyId, name: body.name, email: body.email, role: body.role, position: body.role === 'STAFF' ? (body.position ?? 'COUNTER') : null, passwordHash: await hashPassword(tempPassword), mustChangePassword: true } })
-    res.status(201).json({ user: userDto(u), tempPassword })
+    res.status(201).json({ user: userDto(u, await loadRolePerms(db, companyId)), tempPassword })
   })
 
   team.patch('/:id', async (req, res) => {
     const companyId = req.tenant!.id
     const id = uuidParam(req.params.id)
-    const body = parse(z.object({ name: z.string().trim().min(2).max(80).optional(), role: z.enum(['OWNER', 'STAFF']).optional(), position: z.enum(STAFF_POSITIONS).optional(), active: z.boolean().optional(), resetPassword: z.boolean().optional() }), req.body)
+    const body = parse(z.object({
+      name: z.string().trim().min(2).max(80).optional(), role: z.enum(['OWNER', 'STAFF']).optional(), position: z.enum(STAFF_POSITIONS).optional(), active: z.boolean().optional(), resetPassword: z.boolean().optional(),
+      /** Acessos próprios: ligado = vale `perms`; desligado = volta ao padrão do cargo. */
+      customPerms: z.boolean().optional(), perms: z.array(z.enum(AREAS)).max(AREAS.length).optional(),
+    }), req.body)
+    if (!isBoss(req) && (body.role === 'OWNER' || body.position === 'MANAGER')) throw new HttpError(403, 'Só o dono dá o cargo de dono ou de gerente.', 'FORBIDDEN')
     const tempPassword = body.resetPassword ? generatePassword() : null
     const passwordHash = tempPassword ? await hashPassword(tempPassword) : null
     const updated = await db.$transaction(async (tx) => {
       const u = await tx.companyUser.findFirst({ where: { id, companyId } })
       if (!u) throw new HttpError(404, 'Conta não encontrada.', 'NOT_FOUND')
+      assertCanTouch(req, u)
       const nextRole = body.role ?? u.role
       const nextActive = body.active ?? u.active
       if (id === req.companyUser!.id && (!nextActive || nextRole !== 'OWNER')) throw new HttpError(409, 'Você não pode desativar nem rebaixar a própria conta. Peça a outro dono.', 'CONFLICT')
@@ -148,10 +166,15 @@ export function tenantAdminRoutes({ db, cfg, events }: Ctx) {
       const nextPosition = nextRole === 'OWNER' ? null : (body.position ?? effectivePosition(u) ?? 'COUNTER')
       return tx.companyUser.update({
         where: { id },
-        data: { name: body.name, role: body.role, position: nextPosition, active: body.active, ...(passwordHash ? { passwordHash, mustChangePassword: true } : {}) },
+        data: {
+          name: body.name, role: body.role, position: nextPosition, active: body.active, ...(passwordHash ? { passwordHash, mustChangePassword: true } : {}),
+          ...(body.customPerms !== undefined ? { customPerms: body.customPerms } : {}),
+          // "Equipe e acessos" por pessoa só para gerente (funcionário comum não mexe na equipe).
+          ...(body.perms ? { perms: AREAS.filter((a) => body.perms!.includes(a) && (a !== 'equipe' || nextPosition === 'MANAGER')) } : {}),
+        },
       })
     })
-    res.json({ user: userDto(updated), tempPassword })
+    res.json({ user: userDto(updated, await loadRolePerms(db, companyId)), tempPassword })
   })
 
   /**
@@ -170,6 +193,7 @@ export function tenantAdminRoutes({ db, cfg, events }: Ctx) {
     await db.$transaction(async (tx) => {
       const u = await tx.companyUser.findFirst({ where: { id, companyId: tenant.id } })
       if (!u) throw new HttpError(404, 'Conta não encontrada.', 'NOT_FOUND')
+      assertCanTouch(req, u)
       if (!u.active) throw new HttpError(409, 'Esta conta está desativada.', 'CONFLICT')
       if (u.mustChangePassword) throw new HttpError(409, `${u.name} ainda não criou a própria senha. Peça para entrar uma vez com e-mail e senha; depois cadastre o PIN.`, 'PASSWORD_NOT_SET')
       await tx.companyUser.update({ where: { id }, data: { pinHash, pinSetAt: new Date(), pinFailCount: 0, pinLockedUntil: null } })
@@ -184,6 +208,7 @@ export function tenantAdminRoutes({ db, cfg, events }: Ctx) {
     await db.$transaction(async (tx) => {
       const u = await tx.companyUser.findFirst({ where: { id, companyId: tenant.id } })
       if (!u) throw new HttpError(404, 'Conta não encontrada.', 'NOT_FOUND')
+      assertCanTouch(req, u)
       await tx.companyUser.update({ where: { id }, data: { pinHash: null, pinSetAt: null, pinFailCount: 0, pinLockedUntil: null } })
       if (u.pinHash) await writeAudit(tx, { action: 'company.pin_removed', actor: null, company: { id: tenant.id, slug: tenant.slug }, ip: req.ip, summary: `${req.companyUser!.name} removeu o PIN de ${u.name} na empresa ${tenant.name}`, details: { userId: id, byUserId: req.companyUser!.id } })
     })

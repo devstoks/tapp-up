@@ -4,7 +4,7 @@
  */
 import { Router } from 'express'
 import { z } from 'zod'
-import { requireOwner, requirePasswordLogin } from '../lib/companyAuth.js'
+import { requirePasswordLogin } from '../lib/companyAuth.js'
 import { HttpError, parse } from '../lib/errors.js'
 import { MAX_REPORT_DAYS, buildSummary, isRealDate, listDays, todayLocal } from '../lib/reports.js'
 import { CSV_KINDS, buildCsv, csvFileName } from '../lib/reportsCsv.js'
@@ -27,14 +27,14 @@ export function tenantReportRoutes({ db }: Ctx) {
     return { from, to }
   }
 
-  r.get('/reports/summary', requireOwner, async (req, res) => {
+  r.get('/reports/summary', async (req, res) => {
     const { from, to } = period(parse(querySchema, req.query))
     res.setHeader('Cache-Control', 'no-store')
     res.json(await buildSummary(db, req.tenant!.id, from, to))
   })
 
   // Planilha (CSV) do período, para abrir no Excel ou no Google Planilhas. Só o dono, como a tela.
-  r.get('/reports/export', requireOwner, requirePasswordLogin, async (req, res) => {
+  r.get('/reports/export', requirePasswordLogin, async (req, res) => {
     const q = parse(exportQuerySchema, req.query)
     const { from, to } = period(q)
     const body = await buildCsv(db, req.tenant!.id, q.kind, from, to)

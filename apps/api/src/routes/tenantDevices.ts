@@ -6,7 +6,7 @@
 import { Router } from 'express'
 import { z } from 'zod'
 import { writeAudit } from '../lib/audit.js'
-import { requireOwner, requirePasswordLogin } from '../lib/companyAuth.js'
+import { requirePasswordLogin } from '../lib/companyAuth.js'
 import { HttpError, parse, uuidParam } from '../lib/errors.js'
 import { BADGE_COOKIE, deviceCookieOptions, signDeviceToken, verifyDeviceToken } from '../lib/pin.js'
 import type { Ctx } from '../app.js'
@@ -15,7 +15,7 @@ export const MAX_DEVICES = 20
 
 export function tenantDeviceRoutes({ db, cfg }: Ctx) {
   const r = Router()
-  r.use('/devices', requireOwner, requirePasswordLogin)
+  r.use('/devices', requirePasswordLogin)
 
   const dto = (d: { id: string; name: string; createdAt: Date; lastUsedAt: Date | null }, currentId: string | null) => ({
     id: d.id, name: d.name, createdAt: d.createdAt, lastUsedAt: d.lastUsedAt, current: d.id === currentId,

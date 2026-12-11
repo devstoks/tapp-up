@@ -8,12 +8,11 @@
 import express, { Router } from 'express'
 import { z } from 'zod'
 import { BRAND_KINDS, deleteBrandImage, isBrandKind, loadBrand, saveBrandImage } from '../lib/brand.js'
-import { requireOwner } from '../lib/companyAuth.js'
 import { HttpError, parse } from '../lib/errors.js'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, removeFiles } from '../lib/files.js'
 import { refreshLocalUsage } from '../lib/storageUsage.js'
 import { loadIdentity } from '../lib/identity.js'
-import { loadSettings } from '../lib/tabs.js'
+import { CARD_MODES, CARD_MODE_FEATURE, loadSettings } from '../lib/tabs.js'
 import { isPresetId } from '../shared/identity.js'
 import type { Ctx } from '../app.js'
 import { mediaUrl } from './tenantMenu.js'
@@ -43,6 +42,8 @@ const putSchema = z.object({
     .transform((v) => (v ? v : null))
     .refine((v) => v === null || /^https:\/\/[^\s]+$/i.test(v), 'O link do Google precisa começar com https://')
     .optional(),
+  /** Como a casa cobra no cartão. Os modos novos só valem quando a UPVO libera o recurso para a loja. */
+  cardMode: z.enum(CARD_MODES, { message: 'Escolha um jeito de cobrar no cartão.' }).optional(),
   /** Cor da marca no painel da empresa. `null` = voltar para a cor que a UPVO definiu. */
   brandPreset: z.union([z.string().trim().refine(isPresetId, 'Escolha uma cor da lista.'), z.null()]).optional(),
 })
@@ -61,11 +62,13 @@ export function tenantSettingsRoutes({ db, cfg, events }: Ctx) {
   r.get('/settings', async (req, res) => {
     res.json({
       settings: await loadSettings(db, req.tenant!.id), wifiAvailable: req.tenant!.features.includes('wifi'), reviewsAvailable: req.tenant!.features.includes('reviews'),
+      /** Modos de cobrar no cartão que a UPVO já liberou para esta loja. */
+      cardModes: CARD_MODES.filter((m) => { const f = CARD_MODE_FEATURE[m]; return !f || req.tenant!.features.includes(f) }),
       identity: await loadIdentity(db, req.tenant!),
     })
   })
 
-  r.put('/settings', requireOwner, async (req, res) => {
+  r.put('/settings', async (req, res) => {
     const companyId = req.tenant!.id
     const body = parse(putSchema, req.body)
     if ((body.wifiName !== undefined || body.wifiPassword !== undefined) && !req.tenant!.features.includes('wifi')) {
@@ -77,7 +80,12 @@ export function tenantSettingsRoutes({ db, cfg, events }: Ctx) {
     const pass = body.wifiPassword !== undefined ? body.wifiPassword : now.wifiPassword
     if (pass && !name) throw new HttpError(400, 'Informe o nome da rede Wi-Fi junto com a senha.', 'VALIDATION')
 
+    if (body.cardMode) {
+      const flag = CARD_MODE_FEATURE[body.cardMode]
+      if (flag && !req.tenant!.features.includes(flag)) throw new HttpError(403, 'Este jeito de cobrar ainda não foi liberado para a sua loja. Fale com a UPVO.', 'FEATURE_OFF')
+    }
     const data = {
+      ...(body.cardMode !== undefined ? { cardMode: body.cardMode } : {}),
       ...(body.serviceFeeBps !== undefined ? { serviceFeeBps: body.serviceFeeBps } : {}),
       ...(body.staffOpensTables !== undefined ? { staffOpensTables: body.staffOpensTables } : {}),
       ...(body.ordersViaCounter !== undefined ? { ordersViaCounter: body.ordersViaCounter } : {}),
@@ -104,10 +112,11 @@ export function tenantSettingsRoutes({ db, cfg, events }: Ctx) {
   // ───────────── Logo e banner da loja ─────────────
   const brandDto = async (companyId: string) => {
     const b = await loadBrand(db, companyId)
-    return { logo: b.logo ? { url: mediaUrl(b.logo.fileName), bytes: b.logo.bytes } : null, banner: b.banner ? { url: mediaUrl(b.banner.fileName), bytes: b.banner.bytes } : null }
+    const f = (x: { fileName: string; bytes: number } | null) => (x ? { url: mediaUrl(x.fileName), bytes: x.bytes } : null)
+    return { logo: f(b.logo), banner: f(b.banner), favicon: f(b.favicon) }
   }
   const brandKind = (v: unknown) => {
-    if (!isBrandKind(v)) throw new HttpError(404, 'Use "logo" ou "banner".', 'NOT_FOUND')
+    if (!isBrandKind(v)) throw new HttpError(404, 'Use "logo", "banner" ou "favicon".', 'NOT_FOUND')
     return v
   }
 
@@ -116,7 +125,7 @@ export function tenantSettingsRoutes({ db, cfg, events }: Ctx) {
   })
 
   /** O corpo é a IMAGEM CRUA (como nas fotos de produto). A tela reduz e recomprime antes de enviar. */
-  r.post('/brand/:kind', requireOwner, express.raw({ type: IMAGE_TYPES, limit: MAX_IMAGE_BYTES }), async (req, res) => {
+  r.post('/brand/:kind', express.raw({ type: IMAGE_TYPES, limit: MAX_IMAGE_BYTES }), async (req, res) => {
     const kind = brandKind(req.params.kind)
     const data = req.body
     if (!Buffer.isBuffer(data) || data.length === 0) throw new HttpError(415, 'Envie a imagem como JPEG, PNG ou WebP.', 'UNSUPPORTED_MEDIA')
@@ -126,7 +135,7 @@ export function tenantSettingsRoutes({ db, cfg, events }: Ctx) {
     res.status(201).json({ brand: await brandDto(req.tenant!.id) })
   })
 
-  r.delete('/brand/:kind', requireOwner, async (req, res) => {
+  r.delete('/brand/:kind', async (req, res) => {
     const kind = brandKind(req.params.kind)
     const name = await deleteBrandImage(db, req.tenant!.id, kind)
     if (name) await removeFiles(cfg, req.tenant!.id, [name])

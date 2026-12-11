@@ -3,14 +3,13 @@
  * O alerta de nota baixa chega pelo tempo real (evento `review.created` com `low: true`); aqui fica a lista e o resumo.
  */
 import { Router } from 'express'
-import { requireOwner } from '../lib/companyAuth.js'
 import { requireFeature } from '../lib/tenant.js'
 import type { Ctx } from '../app.js'
 
 export function tenantReviewRoutes({ db }: Ctx) {
   const r = Router()
 
-  r.get('/reviews', requireFeature('reviews'), requireOwner, async (req, res) => {
+  r.get('/reviews', requireFeature('reviews'), async (req, res) => {
     const companyId = req.tenant!.id
     const [rows, agg, groups] = await Promise.all([
       db.review.findMany({ where: { companyId }, orderBy: { createdAt: 'desc' }, take: 100 }),

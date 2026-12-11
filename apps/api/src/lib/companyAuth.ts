@@ -10,13 +10,18 @@ import jwt from 'jsonwebtoken'
 import type { Db } from '../db.js'
 import type { Config } from '../env.js'
 import { HttpError } from './errors.js'
+import type { Area } from './access.js'
 import { effectivePosition, type StaffPosition } from './position.js'
 
 export const COMPANY_COOKIE = 'company_token'
 export type CompanyRole = 'OWNER' | 'STAFF'
 
 /** `viaPin`: a sessão foi aberta pelo PIN no tablet do balcão (não pela senha). Ela vale menos: ver `requirePasswordLogin`. */
-export type CompanySession = { id: string; email: string; name: string; role: CompanyRole; position: StaffPosition | null; mustChangePassword: boolean; viaPin: boolean; tutorialSeenAt: Date | null }
+export type CompanySession = {
+  id: string; email: string; name: string; role: CompanyRole; position: StaffPosition | null; mustChangePassword: boolean; viaPin: boolean; tutorialSeenAt: Date | null
+  /** Acessos próprios (Equipe e acessos). */ customPerms: boolean; perms: string[]
+  /** Áreas que valem para a pessoa: preenchidas pelo filtro de áreas (lib/access.ts). */ areas?: Area[]
+}
 
 declare global {
   namespace Express {
@@ -64,7 +69,7 @@ export function requireCompanyUser(db: Db, cfg: Config, opts: { allowPasswordCha
       const device = payload.did ? await db.companyDevice.findFirst({ where: { id: payload.did, companyId: tenant.id, revokedAt: null }, select: { id: true } }) : null
       if (!device) throw new HttpError(401, 'Este aparelho não está mais autorizado. Entre de novo.', 'UNAUTHENTICATED')
     }
-    req.companyUser = { id: u.id, email: u.email, name: u.name, role: u.role, position: effectivePosition(u), mustChangePassword: u.mustChangePassword, viaPin, tutorialSeenAt: u.tutorialSeenAt }
+    req.companyUser = { id: u.id, email: u.email, name: u.name, role: u.role, position: effectivePosition(u), mustChangePassword: u.mustChangePassword, viaPin, tutorialSeenAt: u.tutorialSeenAt, customPerms: u.customPerms, perms: u.perms }
     if (u.mustChangePassword && !opts.allowPasswordChange) throw new HttpError(403, 'Defina uma senha nova para continuar.', 'PASSWORD_CHANGE_REQUIRED')
     next()
   }
@@ -79,7 +84,7 @@ export function requirePasswordLogin(req: Request, _res: Response, next: NextFun
   next()
 }
 
-/** Só o dono da empresa passa (equipe, por exemplo). */
+/** Só o dono da empresa passa. */
 export function requireOwner(req: Request, _res: Response, next: NextFunction) {
   if (req.companyUser?.role !== 'OWNER') throw new HttpError(403, 'Só o dono da empresa pode fazer isso.', 'FORBIDDEN')
   next()

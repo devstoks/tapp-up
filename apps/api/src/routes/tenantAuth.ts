@@ -6,6 +6,7 @@ import { at, writeAudit } from '../lib/audit.js'
 import { HttpError, parse } from '../lib/errors.js'
 import { FailLimiter, LoginGuard } from '../lib/limiter.js'
 import { DUMMY_HASH, hashPassword, passwordProblem, verifyPassword } from '../lib/passwords.js'
+import { areasFor, loadRolePerms } from '../lib/access.js'
 import { effectivePosition } from '../lib/position.js'
 import { BADGE_COOKIE, DEVICE_MAX_FAILS, DUMMY_PIN_HASH, PIN_LOCK_MINUTES, PIN_MAX_FAILS, verifyDeviceToken, verifyPin } from '../lib/pin.js'
 import { SETUP_CODE_RE } from '../lib/setup.js'
@@ -46,8 +47,10 @@ export function tenantAuthRoutes({ db, cfg, control }: Ctx) {
     res.json({ ok: true })
   })
 
-  r.get('/me', requireCompanyUser(db, cfg, { allowPasswordChange: true }), (req, res) => {
-    res.json({ user: req.companyUser, company: { slug: req.tenant!.slug, name: req.tenant!.name } })
+  r.get('/me', requireCompanyUser(db, cfg, { allowPasswordChange: true }), async (req, res) => {
+    // As áreas que a pessoa abre (Equipe e acessos): o painel monta o menu e as telas com isso. A trava de verdade é no servidor.
+    const u = req.companyUser!
+    res.json({ user: { ...u, areas: areasFor(u, await loadRolePerms(db, req.tenant!.id)) }, company: { slug: req.tenant!.slug, name: req.tenant!.name } })
   })
 
   // ───────────── PIN da equipe (só no tablet pareado) ─────────────

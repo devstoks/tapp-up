@@ -29,3 +29,15 @@ export function useLoad<T>(loader: () => Promise<T>, deps: unknown[] = []) {
   useEffect(() => { void reload() }, [reload])
   return { data, error, loading, reload, setData }
 }
+
+/** Endereço temporário (blob:) de um arquivo, criado e liberado junto com o componente (seguro no modo estrito do React). */
+export function useObjectUrl(blob: Blob | null | undefined): string | null {
+  const [url, setUrl] = useState<string | null>(null)
+  useEffect(() => {
+    if (!blob) { setUrl(null); return }
+    const u = URL.createObjectURL(blob)
+    setUrl(u)
+    return () => URL.revokeObjectURL(u)
+  }, [blob])
+  return url
+}

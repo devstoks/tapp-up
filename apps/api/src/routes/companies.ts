@@ -73,10 +73,10 @@ export function companyRoutes({ db, cfg, tenants }: Ctx) {
   }
 
   const brandOf = async (companyId: string, onThisServer: boolean) => {
-    if (!onThisServer) return { editable: false, logo: null, banner: null }
+    if (!onThisServer) return { editable: false, logo: null, banner: null, favicon: null }
     const b = await loadBrand(db, companyId)
     const dto = (f: { fileName: string; bytes: number } | null) => (f ? { path: `/api/tenant/media/${f.fileName}`, bytes: f.bytes } : null)
-    return { editable: true, logo: dto(b.logo), banner: dto(b.banner) }
+    return { editable: true, logo: dto(b.logo), banner: dto(b.banner), favicon: dto(b.favicon) }
   }
 
   r.get('/', requirePermission('companies.read'), async (req, res) => {
@@ -314,7 +314,7 @@ export function companyRoutes({ db, cfg, tenants }: Ctx) {
     return c
   }
   const kindParam = (v: unknown) => {
-    if (!isBrandKind(v)) throw new HttpError(404, 'Use "logo" ou "banner".', 'NOT_FOUND')
+    if (!isBrandKind(v)) throw new HttpError(404, 'Use "logo", "banner" ou "favicon".', 'NOT_FOUND')
     return v
   }
 

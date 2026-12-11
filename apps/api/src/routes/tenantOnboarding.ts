@@ -12,7 +12,6 @@
 import { Router } from 'express'
 import { z } from 'zod'
 import { writeAudit } from '../lib/audit.js'
-import { requireOwner } from '../lib/companyAuth.js'
 import { HttpError, parse } from '../lib/errors.js'
 import { loadIdentity } from '../lib/identity.js'
 import { lockCompany, refreshLocalUsage } from '../lib/storageUsage.js'
@@ -45,7 +44,7 @@ export function tenantOnboardingRoutes({ db }: Ctx) {
     })
   })
 
-  r.post('/onboarding/complete', requireOwner, async (req, res) => {
+  r.post('/onboarding/complete', async (req, res) => {
     const companyId = req.tenant!.id
     const now = new Date()
     // Idempotente: terminar de novo não muda a data original.
@@ -64,7 +63,7 @@ export function tenantOnboardingRoutes({ db }: Ctx) {
    * Cardápio de exemplo. `{ niche }` é opcional (vale o nicho da empresa); a tela deixa trocar antes de criar.
    * Se já existir qualquer categoria ou produto, recusa: criar exemplo em cima de cardápio de verdade só bagunçaria.
    */
-  r.post('/onboarding/sample-menu', requireOwner, async (req, res) => {
+  r.post('/onboarding/sample-menu', async (req, res) => {
     const t = req.tenant!
     const body = parse(z.object({ niche: z.string().refine(isNicheKey, 'Escolha um tipo de negócio da lista.').optional() }), req.body ?? {})
     const niche = nicheByKey(body.niche ?? t.niche)

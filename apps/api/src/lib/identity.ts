@@ -28,5 +28,5 @@ export async function publicIdentity(db: Db, tenant: Pick<TenantContext, 'id' | 
     loadBrand(db, tenant.id),
   ])
   const p = presetById(effectivePresetId(s?.brandPreset, tenant.brandPreset))
-  return { presetId: p.id, main: p.main, deep: p.deep, soft: p.soft, night: p.night, night2: p.night2, logoUrl: brand.logo ? `/api/tenant/media/${brand.logo.fileName}` : null }
+  return { presetId: p.id, main: p.main, deep: p.deep, soft: p.soft, night: p.night, night2: p.night2, logoUrl: brand.logo ? `/api/tenant/media/${brand.logo.fileName}` : null, faviconUrl: brand.favicon ? `/api/tenant/media/${brand.favicon.fileName}` : null }
 }

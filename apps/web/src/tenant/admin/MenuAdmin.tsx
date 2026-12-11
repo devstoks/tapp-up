@@ -6,40 +6,8 @@ import { useLoad } from '../../lib/hooks'
 import { StorageBar } from '../../panel/StorageBar'
 import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Modal, PageHeader, Select, Spinner, Switch, useToast, CancelButton, cx } from '../../panel/ui'
 import type { Category, Product, Storage, TenantInfo } from '../types'
+import { CategoryArt, CategoryForm } from './CategoryForm'
 import ProductForm from './ProductForm'
-
-function CategoryForm({ initial, onClose, onSaved }: { initial?: Category; onClose: () => void; onSaved: () => void }) {
-  const [name, setName] = useState(initial?.name ?? '')
-  const [featured, setFeatured] = useState(initial?.featured ?? false)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  async function submit(e: FormEvent) {
-    e.preventDefault()
-    setBusy(true)
-    setError(null)
-    try {
-      if (initial) await api(`/tenant/admin/categories/${initial.id}`, { method: 'PATCH', body: { name, featured } })
-      else await api('/tenant/admin/categories', { method: 'POST', body: { name, featured } })
-      onSaved()
-    } catch (err) {
-      setError(errMsg(err))
-      setBusy(false)
-    }
-  }
-  return (
-    <Modal title={initial ? 'Renomear categoria' : 'Nova categoria'} onClose={onClose}>
-      <form onSubmit={submit} className="space-y-4">
-        <Field label="Nome" hint="Ex.: Cafés, Doces, Lanches.">{(id) => <Input id={id} value={name} onChange={(e) => setName(e.target.value)} maxLength={40} required />}</Field>
-        <div className="flex items-center justify-between gap-3 rounded-xl bg-soft px-3 py-2.5">
-          <div><p className="text-sm font-medium">Categoria de destaque</p><p className="text-xs text-muted">O cardápio em Feed começa por ela. Só uma categoria pode ser o destaque: marcar esta desmarca a outra.</p></div>
-          <Switch checked={featured} onChange={setFeatured} label="Categoria de destaque" />
-        </div>
-        {error && <ErrorBox message={error} />}
-        <div className="flex justify-end gap-2"><CancelButton /><Button type="submit" variant="primary" loading={busy}>Salvar</Button></div>
-      </form>
-    </Modal>
-  )
-}
 
 /** Apagar categoria. Se ela tem produtos, a pessoa escolhe para qual categoria eles vão: nada some sem querer. */
 function DeleteCategory({ cat, others, onClose, onDone }: { cat: Category; others: Category[]; onClose: () => void; onDone: () => void }) {
@@ -150,9 +118,9 @@ export default function MenuAdmin({ tenant }: { tenant: TenantInfo }) {
             return (
               <section key={c.id} aria-label={c.name}>
                 <div className="mb-2 flex items-center justify-between gap-2">
-                  <h2 className="flex flex-wrap items-center gap-x-2 gap-y-1 font-display text-xl font-semibold">{c.name} <span className="text-sm font-normal text-muted">({list.length})</span>{c.featured && <Badge tone="brand">Destaque no Feed</Badge>}</h2>
+                  <h2 className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-display text-xl font-semibold"><CategoryArt imageUrl={c.imageUrl} iconKey={c.iconKey} iconTone={c.iconTone} size={36} className="rounded-xl" />{c.name} <span className="text-sm font-normal text-muted">({list.length})</span>{c.featured && <Badge tone="brand">Destaque no Feed</Badge>}</h2>
                   <div className="flex gap-1">
-                    <button onClick={() => setCatForm(c)} aria-label={`Renomear ${c.name}`} className="rounded-lg p-2 text-muted hover:bg-soft"><Pencil className="size-4" aria-hidden /></button>
+                    <button onClick={() => setCatForm(c)} aria-label={`Editar a categoria ${c.name}`} className="rounded-lg p-2 text-muted hover:bg-soft"><Pencil className="size-4" aria-hidden /></button>
                     <button onClick={() => setDelCat(c)} aria-label={`Apagar ${c.name}`} className="rounded-lg p-2 text-muted hover:bg-bad-soft hover:text-bad"><Trash2 className="size-4" aria-hidden /></button>
                   </div>
                 </div>

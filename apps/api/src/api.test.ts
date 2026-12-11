@@ -225,7 +225,7 @@ describe('API da plataforma (Postgres real)', { skip }, () => {
       assert.equal(ov.body.billing.overdueCompanies[0].slug, 'cafe-teste')
       const det = await call('GET', `/api/platform/companies/${companyId}`, { cookie })
       assert.equal(det.body.billing.charges.find((c: any) => c.description === 'Ajuste antigo').overdue, true)
-      assert.equal(det.body.features.length, 9) // o catálogo inteiro aparece, ligado ou não
+      assert.equal(det.body.features.length, 11) // o catálogo inteiro aparece, ligado ou não (v23: + 2 jeitos de cobrar na maquininha)
     })
 
     it('anotação manual entra no log como NOTE com o @', async () => {

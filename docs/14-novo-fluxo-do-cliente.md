@@ -91,3 +91,5 @@ Ver `04-como-rodar.md` → "Testar no celular".
 **Atualização (v21):** a escolha de **tema** do cliente (Perfil) vale só até a casa mudar o padrão no painel; depois disso o padrão novo vale para todos. O tema claro ganhou um toque da cor da loja. A Vitrine do painel ganhou uma prévia do celular com estas mesmas telas. Detalhes em `docs/18` §5j.
 
 **Atualização (v22):** o **Início** tem banner de ponta a ponta (foto da loja + banners do Início, sem texto) com a saudação e a mesa embaixo. O **Cardápio** perdeu a busca e o "Pedindo para", ganhou **sino de notificações**, categorias em quadradinhos (foto ou ícone) que **rolam até a seção**, Mais vendidos numerado, um produto por linha e barra fixa de categorias ao rolar. Detalhes em `docs/18` §5k.
+
+**Atualização (v23):** a categoria pode ter **foto recortada ou ícone pronto** (com cor), e a aba do navegador mostra o **ícone da loja** (ou o logo). A ordem dos blocos do Cardápio é a que a casa arrasta na Vitrine. Detalhes em `docs/18` §5l.

@@ -66,12 +66,13 @@ export function Initial({ name, className }: { name: string; className?: string 
 export const ROLE_LABEL = { OWNER: 'Dono', STAFF: 'Equipe' } as const
 
 /** O cargo de cada um, em palavras do dia a dia. */
-export const POSITION_LABEL = { KITCHEN: 'Cozinha', COUNTER: 'Balcão', WAITER: 'Garçom' } as const
+export const POSITION_LABEL = { KITCHEN: 'Cozinha', COUNTER: 'Balcão', WAITER: 'Garçom', MANAGER: 'Gerente' } as const
 /** Uma linha para o dono entender o que cada cargo vê e recebe (aparece ao criar ou editar a conta). */
 export const POSITION_HELP = {
   KITCHEN: 'Vê só os pedidos chegando, em tela cheia e sem menu. Marca o preparo e o pronto.',
   COUNTER: 'Tela Balcão: recebe os pedidos novos, envia para a cozinha e imprime, e acompanha o que está em preparo e o que já saiu da cozinha (não vê a fila de pedidos novos da cozinha). Mesas, comandas e caixa.',
   WAITER: 'Salão, mesas e comandas. É avisado quando a mesa chama, é ocupada ou pede a conta, e quando um pedido fica pronto para levar.',
+  MANAGER: 'Quase tudo do dono: salão, balcão, cardápio, vitrine, estoque, relatórios e ajustes. Equipe e acessos só se o dono liberar.',
 } as const
 /** "Dono", "Cozinha", "Balcão" ou "Garçom": o que mostrar ao lado do nome de alguém. */
 export const personRole = (p: { role: 'OWNER' | 'STAFF'; position: keyof typeof POSITION_LABEL | null }) =>

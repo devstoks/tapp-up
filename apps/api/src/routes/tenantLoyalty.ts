@@ -11,7 +11,7 @@
  */
 import { Router } from 'express'
 import { z } from 'zod'
-import { requireOwner } from '../lib/companyAuth.js'
+import { requireManager } from '../lib/access.js'
 import { HttpError, parse, uuidParam } from '../lib/errors.js'
 import { CLAIM_WINDOW_MS, CONSENT_VERSION, MAX_ADJUST_QTY, anonymizeCustomer, formatPhone, loadProgram, phoneSchema, programDto, stampBalance, stampBalances, tabCardIds } from '../lib/loyalty.js'
 import { loadMembers } from '../lib/members.js'
@@ -52,7 +52,7 @@ export function tenantLoyaltyRoutes({ db, events }: Ctx) {
     res.json({ program: p ? programDto(p) : null })
   })
 
-  r.put('/loyalty/program', requireOwner, async (req, res) => {
+  r.put('/loyalty/program', async (req, res) => {
     const companyId = req.tenant!.id
     const body = parse(programSchema, req.body)
     const p = await db.loyaltyProgram.upsert({ where: { companyId }, create: { companyId, ...body }, update: body })
@@ -127,7 +127,7 @@ export function tenantLoyaltyRoutes({ db, events }: Ctx) {
   })
 
   /** Correção do dono (contou errado, presente da casa). Exige motivo e nunca deixa o saldo ficar negativo. */
-  r.post('/loyalty/customers/:id/adjust', requireOwner, async (req, res) => {
+  r.post('/loyalty/customers/:id/adjust', requireManager, async (req, res) => {
     const companyId = req.tenant!.id
     const id = uuidParam(req.params.id)
     const body = parse(adjustSchema, req.body)
@@ -159,7 +159,7 @@ export function tenantLoyaltyRoutes({ db, events }: Ctx) {
   })
 
   /** LGPD: apaga nome e telefone do cliente. Os carimbos continuam no livro, sem ligação com ninguém. Não tem volta. */
-  r.delete('/loyalty/customers/:id', requireOwner, async (req, res) => {
+  r.delete('/loyalty/customers/:id', requireManager, async (req, res) => {
     const companyId = req.tenant!.id
     const id = uuidParam(req.params.id)
     const done = await db.$transaction(async (tx) => {

@@ -117,7 +117,13 @@ const ModalCtx = createContext<{ requestClose: () => void }>({ requestClose: () 
 /** Para o botão "Cancelar" de dentro da janela: fecha pelo mesmo caminho do X, com a pergunta quando há algo não salvo. */
 export const useRequestClose = () => useContext(ModalCtx).requestClose
 
-export function Modal({ title, onClose, children, wide, xl, bare, dirty }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; /** Janela larga de tela cheia no computador. */ xl?: boolean; /** Só o fundo escuro e a proteção de saída: quem usa desenha as próprias peças (cadastro do produto: celular + janela). */ bare?: boolean; dirty?: boolean }) {
+export function Modal({ title, onClose, children, wide, xl, bare, dirty, side, badge, footer }: {
+  title: string; onClose: () => void; children: ReactNode; wide?: boolean; /** Janela larga de tela cheia no computador. */ xl?: boolean
+  /** Só o fundo escuro e a proteção de saída: quem usa desenha as próprias peças (cadastro do produto: celular + janela). */ bare?: boolean; dirty?: boolean
+  /** Editor que abre de lado (gaveta), ocupando a altura da tela no computador. */ side?: boolean
+  /** Etiqueta ao lado do título (ex.: "Não salvo"). */ badge?: ReactNode
+  /** Rodapé fixo da gaveta (botões Salvar/Cancelar). */ footer?: ReactNode
+}) {
   const ref = useRef<HTMLDivElement>(null)
   const [touched, setTouched] = useState(false)
   const [asking, setAsking] = useState(false)
@@ -171,6 +177,17 @@ export function Modal({ title, onClose, children, wide, xl, bare, dirty }: { tit
             <div ref={ref} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className="w-full max-w-[1240px] outline-none">{children}</div>
           </div>
         </div>
+      ) : side ? (
+        <div className="fixed inset-0 z-50 flex items-end justify-end bg-ink/40 md:items-stretch" onMouseDown={(e) => e.target === e.currentTarget && requestClose()}>
+          <div ref={ref} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} data-testid="drawer" className="flex max-h-[92dvh] w-full flex-col rounded-t-3xl bg-card shadow-2xl outline-none md:max-h-none md:max-w-xl md:rounded-none md:rounded-l-3xl">
+            <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-4">
+              <h2 className="flex min-w-0 items-center gap-2 font-display text-xl font-semibold"><span className="truncate">{title}</span>{badge}</h2>
+              <button onClick={requestClose} aria-label="Fechar" className="rounded-lg p-1.5 text-muted hover:bg-soft"><X className="size-5" /></button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto p-5">{children}</div>
+            {footer && <div className="border-t border-line bg-card px-5 py-3.5">{footer}</div>}
+          </div>
+        </div>
       ) : (
       <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 p-0 md:items-center md:p-4" onMouseDown={(e) => e.target === e.currentTarget && requestClose()}>
         <div ref={ref} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className={cx('max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl bg-card p-5 shadow-xl outline-none md:rounded-3xl',xl ? 'md:max-h-[calc(100dvh-1.5rem)] md:max-w-6xl' : wide ? 'md:max-w-2xl' : 'md:max-w-md')}>
@@ -182,7 +199,7 @@ export function Modal({ title, onClose, children, wide, xl, bare, dirty }: { tit
         </div>
       </div>
       )}
-      {asking && <LeaveAsk onStay={() => setAsking(false)} onLeave={() => { setAsking(false); live.current.onClose() }} />}
+      {asking && <LeaveAsk onStay={() => setAsking(false)} onLeave={() => { setAsking(false); live.current.onClose() }} onSave={ref.current?.querySelector('form') ? () => { setAsking(false); ref.current?.querySelector('form')?.requestSubmit() } : undefined} />}
     </ModalCtx.Provider>,
     document.body,
   )
@@ -201,15 +218,16 @@ export function CancelButton({ children = 'Cancelar', ...rest }: Omit<BtnProps, 
 }
 
 /** "Sair sem salvar?": fica por cima da janela. Sair é a ação destacada em vermelho; o foco começa em "Continuar editando" (o caminho seguro). */
-export function LeaveAsk({ onStay, onLeave }: { onStay: () => void; onLeave: () => void }) {
+export function LeaveAsk({ onStay, onLeave, onSave }: { onStay: () => void; onLeave: () => void; /** "Salvar e sair": envia o formulário da janela. */ onSave?: () => void }) {
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-ink/50 p-4" onMouseDown={(e) => e.target === e.currentTarget && onStay()}>
       <div role="alertdialog" aria-modal="true" aria-labelledby="leave-ask-title" aria-describedby="leave-ask-text" className="w-full max-w-sm rounded-3xl bg-card p-5 shadow-xl">
         <h2 id="leave-ask-title" className="font-display text-lg font-semibold">Sair sem salvar?</h2>
-        <p id="leave-ask-text" className="mt-1.5 text-sm text-muted">O que você preencheu aqui ainda não foi salvo e vai ser perdido.</p>
-        <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <p id="leave-ask-text" className="mt-1.5 text-sm text-muted">Você mudou coisas aqui. Se sair agora, essas mudanças se perdem.</p>
+        <div className="mt-5 flex flex-col gap-2">
+          {onSave && <Button variant="primary" onClick={onSave}>Salvar e sair</Button>}
           <Button variant="secondary" onClick={onLeave}>Sair sem salvar</Button>
-          <Button variant="primary" autoFocus onClick={onStay}>Continuar editando</Button>
+          <Button variant={onSave ? 'ghost' : 'primary'} autoFocus onClick={onStay}>Continuar editando</Button>
         </div>
       </div>
     </div>

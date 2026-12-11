@@ -5,7 +5,7 @@
  */
 import { Router } from 'express'
 import { z } from 'zod'
-import { requireOwner, requirePasswordLogin } from '../lib/companyAuth.js'
+import { requirePasswordLogin } from '../lib/companyAuth.js'
 import { HttpError, parse } from '../lib/errors.js'
 import { HISTORY_PAGE, MONTH_RE, currentMonth, historyCsv, loadHistory } from '../lib/tabHistory.js'
 import type { Ctx } from '../app.js'
@@ -29,7 +29,7 @@ export function tenantHistoryRoutes({ db }: Ctx) {
     res.json({ month: q.month, page: q.page, pageSize: HISTORY_PAGE, pages: Math.max(1, Math.ceil(rows.length / HISTORY_PAGE)), summary, truncated, tabs: rows.slice(start, start + HISTORY_PAGE) })
   })
 
-  r.get('/history/export', requireOwner, requirePasswordLogin, async (req, res) => {
+  r.get('/history/export', requirePasswordLogin, async (req, res) => {
     const q = parse(filterSchema, req.query)
     const { rows, truncated } = await loadHistory(db, req.tenant!.id, { month: q.month, status: q.status, q: q.q, loyalty: q.loyalty === '1' })
     if (truncated) throw new HttpError(400, 'Muitas comandas para uma planilha só. Escolha um mês ou use a busca para reduzir.', 'RANGE_TOO_LONG')

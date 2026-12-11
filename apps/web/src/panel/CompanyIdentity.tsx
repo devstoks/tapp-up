@@ -10,7 +10,7 @@ import { Link, useParams } from 'react-router-dom'
 import { api, apiUpload, errMsg } from '../lib/api'
 import { BannerBlock, LogoMark, MenuPreview, Swatch, presetOf } from '../lib/brandUi'
 import { bytesLabel, tenantHost, tenantUrl } from '../lib/format'
-import { prepareImage } from '../lib/image'
+import { CROP, CropDialog } from './CropDialog'
 import { useLoad } from '../lib/hooks'
 import type { CompanyDetail } from '../lib/types'
 import { useAuth } from './auth'
@@ -35,11 +35,15 @@ function ImageSlot({ kind, companyId, file, canEdit, onChange }: { kind: 'logo' 
   const [busy, setBusy] = useState(false)
   const label = kind === 'logo' ? 'logo' : 'banner'
 
-  async function pick(f: File | undefined) {
-    if (!f) return
+  const [cropFile, setCropFile] = useState<File | null>(null)
+  function pick(f: File | undefined) {
+    if (f) setCropFile(f)
+    if (input.current) input.current.value = ''
+  }
+  async function send(blob: Blob) {
+    setCropFile(null)
     setBusy(true)
     try {
-      const blob = await prepareImage(f, kind === 'logo' ? { square: true, maxSide: 512, format: 'png' } : { maxSide: 1600 })
       const r = await apiUpload<{ brand: Brand }>(`/platform/companies/${companyId}/brand/${kind}`, blob)
       onChange(r.brand)
       toast(`${kind === 'logo' ? 'Logo enviado' : 'Banner enviado'}.`)
@@ -64,6 +68,7 @@ function ImageSlot({ kind, companyId, file, canEdit, onChange }: { kind: 'logo' 
   return (
     <div className="flex flex-wrap items-center gap-2">
       <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" aria-label={`Escolher ${label}`} tabIndex={-1} onChange={(e) => void pick(e.target.files?.[0])} />
+      {cropFile && <CropDialog file={cropFile} spec={kind === 'logo' ? CROP.logo : CROP.storePhoto} title={kind === 'logo' ? 'Recortar o logo' : 'Recortar a foto da loja'} onCancel={() => setCropFile(null)} onDone={(b) => send(b)} />}
       <Button type="button" loading={busy} disabled={!canEdit} onClick={() => input.current?.click()}><ImagePlus className="size-4" aria-hidden /> {file ? `Trocar ${label}` : `Enviar ${label}`}</Button>
       {file && <Button type="button" variant="ghost" disabled={busy || !canEdit} onClick={() => void remove()} aria-label={`Remover ${label}`}><Trash2 className="size-4" aria-hidden /> Remover</Button>}
       {file && <span className="text-sm text-muted">{bytesLabel(file.bytes)}</span>}

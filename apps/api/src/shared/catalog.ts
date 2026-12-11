@@ -77,6 +77,8 @@ export const FEATURE_CATALOG: FeatureDef[] = [
   { key: 'delivery', label: 'Delivery próprio', description: 'Pedidos para entrega com taxa por distância, cozinha e acompanhamento.', priceCents: 16990, ready: false },
   { key: 'ai', label: 'Pacote IA', description: '650 créditos por mês: respostas a avaliações, chat do cardápio, prato em 3D e vídeo.', priceCents: 10000, ready: false },
   { key: 'stock', label: 'Estoque', description: 'Ficha técnica por produto e baixa automática de estoque quando a cozinha começa a preparar. (Preço ainda não definido.)', priceCents: null, ready: true },
+  { key: 'pos_on_terminal', label: 'Cobrar na própria maquininha', description: 'O sistema roda dentro de uma maquininha Android e cobra nela mesma (Ajustes → Maquininhas). Em breve.', priceCents: 0, ready: false },
+  { key: 'pos_forward', label: 'Mandar a cobrança para outra maquininha', description: 'Quem está numa maquininha com o sistema manda a cobrança para outra maquininha da casa (Ajustes → Maquininhas). Em breve.', priceCents: 0, ready: false },
   { key: 'branches', label: 'Filiais', description: 'Visão do dono sobre todas as unidades da rede. (Preço ainda não definido.)', priceCents: null, ready: false },
 ]
 

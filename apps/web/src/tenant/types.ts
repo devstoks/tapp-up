@@ -1,5 +1,5 @@
 /** A cor que vale para a empresa (preset: viva, escura, suave) e o endereço do logo. Vem junto com a abertura do endereço, para pintar sem piscar. */
-export type TenantIdentity = { presetId: string; main: string; deep: string; soft: string; night?: string; night2?: string; logoUrl: string | null }
+export type TenantIdentity = { presetId: string; main: string; deep: string; soft: string; night?: string; night2?: string; logoUrl: string | null; /** Ícone da aba escolhido pela loja (nulo = usa o logo). */ faviconUrl?: string | null }
 export type TenantInfo = { slug: string; name: string; status: 'ONBOARDING' | 'ACTIVE' | 'SUSPENDED' | 'CANCELED'; features: string[]; identity?: TenantIdentity | null }
 
 /** `imageUrl`: a foto da opção (o cartão da opção aparece com foto quando existe). */
@@ -58,10 +58,12 @@ export type Storage = { usedBytes: number; files: number; quotaBytes: number; ma
 
 export type CompanyRole = 'OWNER' | 'STAFF'
 /** Cargo de quem é "Equipe": Cozinha (só pedidos), Balcão (o funcionário de sempre) ou Garçom (salão e comandas). Dono não tem cargo (nulo). */
-export type StaffPosition = 'KITCHEN' | 'COUNTER' | 'WAITER'
-export type CompanyMe = { id: string; email: string; name: string; role: CompanyRole; position: StaffPosition | null; mustChangePassword: boolean; /** Entrou com o PIN do tablet do balcão (não com a senha): algumas ações pedem a senha. */ viaPin: boolean }
+export type StaffPosition = 'KITCHEN' | 'COUNTER' | 'WAITER' | 'MANAGER'
+/** Áreas do painel da loja (Equipe e acessos). */
+export type Area = 'salao' | 'anotar' | 'cozinha' | 'balcao' | 'pagamento' | 'cardapio' | 'vitrine' | 'estoque' | 'relatorios' | 'equipe' | 'ajustes'
+export type CompanyMe = { id: string; email: string; name: string; role: CompanyRole; position: StaffPosition | null; mustChangePassword: boolean; /** Entrou com o PIN do tablet do balcão (não com a senha): algumas ações pedem a senha. */ viaPin: boolean; /** O que a pessoa abre no painel (servidor antigo não manda: tudo para o dono, o padrão do cargo para o resto). */ areas?: Area[] }
 /** `hasPin`/`pinSetAt`/`pinLocked`: o PIN em si nunca vem da API, só se existe, desde quando e se está bloqueado por erros. */
-export type TeamMember = { id: string; name: string; email: string; role: CompanyRole; position: StaffPosition | null; active: boolean; lastLoginAt: string | null; mustChangePassword: boolean; hasPin: boolean; pinSetAt: string | null; pinLocked: boolean }
+export type TeamMember = { id: string; name: string; email: string; role: CompanyRole; position: StaffPosition | null; active: boolean; lastLoginAt: string | null; mustChangePassword: boolean; hasPin: boolean; pinSetAt: string | null; pinLocked: boolean; customPerms?: boolean; perms?: Area[]; areas?: Area[] }
 /** Quem aparece no "Quem está usando?" de um tablet pareado. */
 export type PinPerson = { id: string; name: string; role: CompanyRole; position: StaffPosition | null; locked: boolean }
 export type PinPeople = { paired: boolean; deviceName?: string; people: PinPerson[] }

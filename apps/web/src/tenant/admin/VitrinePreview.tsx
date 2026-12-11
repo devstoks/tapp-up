@@ -40,10 +40,12 @@ function Seg<T extends string>({ value, onChange, options, label }: { value: T; 
 }
 
 const FOCUS_LABEL: Record<string, { n: number; name: string; screen: PreviewScreen | null }> = {
-  home: { n: 1, name: 'Banners do Início', screen: 'home' },
-  top: { n: 2, name: 'Banners do topo do Cardápio', screen: 'menu' },
-  shelves: { n: 3, name: 'Vitrines de produtos', screen: 'menu' },
-  mid: { n: 4, name: 'Banners entre as vitrines', screen: 'menu' },
+  home: { n: 1, name: 'Banner do Início', screen: 'home' },
+  top: { n: 2, name: 'Banner do topo do Cardápio', screen: 'menu' },
+  tiles: { n: 3, name: 'Categorias com foto', screen: 'menu' },
+  shelves: { n: 4, name: 'Fileira de produtos', screen: 'menu' },
+  cats: { n: 4, name: 'Categoria', screen: 'menu' },
+  mid: { n: 4, name: 'Banner no meio do Cardápio', screen: 'menu' },
   theme: { n: 5, name: 'Aparência', screen: null },
 }
 
@@ -103,7 +105,7 @@ export default function VitrinePreview({ data, tenant, focus, screen, setScreen,
     const root = rootRef.current
     if (!root) return
     const touched: HTMLElement[] = []
-    const mark = (el: HTMLElement, key: 'home' | 'top' | 'shelves' | 'mid', strong: boolean) => {
+    const mark = (el: HTMLElement, key: 'home' | 'top' | 'shelves' | 'mid' | 'cats', strong: boolean) => {
       const c = TONES[key].main
       el.style.outline = strong ? `3px solid ${c}` : `2px dashed ${c}b3`
       el.style.outlineOffset = '-4px'
@@ -120,6 +122,8 @@ export default function VitrinePreview({ data, tenant, focus, screen, setScreen,
         const id = el.dataset.shelf ?? ''
         if (showcaseIds.includes(id)) mark(el, 'shelves', focus === 'shelves' || focus === `shelf:${id}`)
       })
+      root.querySelectorAll<HTMLElement>('[data-slot=menu-tiles]').forEach((el) => mark(el, 'cats', focus === 'tiles'))
+      if (focus?.startsWith('cat:')) root.querySelectorAll<HTMLElement>(`[data-cat="${focus.slice(4)}"]`).forEach((el) => mark(el, 'cats', true))
     }
     return () => { for (const el of touched) { el.style.outline = ''; el.style.outlineOffset = ''; el.style.borderRadius = ''; el.style.backgroundColor = '' } }
   })
@@ -129,7 +133,8 @@ export default function VitrinePreview({ data, tenant, focus, screen, setScreen,
     const root = rootRef.current
     if (!root || !focus || focus === 'theme') return
     const first = showcases[0]?.id
-    const sel = focus === 'home' ? '[data-slot=home]' : focus === 'top' ? '[data-slot=menu-top]' : focus === 'mid' ? '[data-slot=menu-mid]'
+    const sel = focus === 'home' ? '[data-slot=home]' : focus === 'top' ? '[data-slot=menu-top]' : focus === 'mid' ? '[data-slot=menu-mid]' : focus === 'tiles' ? '[data-slot=menu-tiles]'
+      : focus.startsWith('cat:') ? `[data-cat="${focus.slice(4)}"]`
       : focus === 'shelves' ? (first ? `[data-shelf="${first}"]` : '[data-shelf]') : `[data-shelf="${focus.slice(6)}"]`
     const el = root.querySelector<HTMLElement>(sel)
     const sc = el?.closest<HTMLElement>('[data-testid=home], [data-scroller]')
@@ -139,7 +144,7 @@ export default function VitrinePreview({ data, tenant, focus, screen, setScreen,
   }, [focus, screen]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Legenda: o que está em foco e o que tem nele ──
-  const key = focus && focus !== 'theme' ? (focus.startsWith('shelf:') ? 'shelves' : focus) : focus
+  const key = focus && focus !== 'theme' ? (focus.startsWith('shelf:') ? 'shelves' : focus.startsWith('cat:') ? 'cats' : focus) : focus
   const info = key ? FOCUS_LABEL[key] : null
   const tone = focus ? toneOf(focus) : null
   const place: Placement | null = focus === 'home' ? 'HOME' : focus === 'top' ? 'MENU' : focus === 'mid' ? 'MENU_MID' : null
