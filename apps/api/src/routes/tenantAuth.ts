@@ -14,7 +14,7 @@ import type { Ctx } from '../app.js'
 
 export const emailSchema = z.string().trim().toLowerCase().email('E-mail inválido.').max(120)
 
-export function tenantAuthRoutes({ db, cfg, control }: Ctx) {
+export function tenantAuthRoutes({ db, cfg, control, loadTests }: Ctx) {
   const r = Router()
   const guard = new LoginGuard()
   // Tentativas de ativar com código errado, por IP (o código é impossível de adivinhar, mas não custa limitar).
@@ -40,6 +40,18 @@ export function tenantAuthRoutes({ db, cfg, control }: Ctx) {
     await db.companyUser.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } })
     res.cookie(COMPANY_COOKIE, signCompanyToken(user.id, tenant.id, cfg), companyCookieOptions(cfg))
     res.json({ ok: true, mustChangePassword: user.mustChangePassword })
+  })
+
+  // "Ver como a casa" (painel da UPVO → Testes): o código vale uma vez, por 2 minutos, e só numa cópia de teste.
+  r.get('/load-test-enter', async (req, res) => {
+    const tenant = req.tenant!
+    const code = typeof req.query.code === 'string' ? req.query.code : ''
+    const userId = /^[A-Za-z0-9_-]{20,64}$/.test(code) ? loadTests.useEntryCode(code, tenant.id) : null
+    if (!userId) throw new HttpError(401, 'Este link já foi usado ou expirou. Volte ao painel da UPVO e clique em "Ver como a casa" de novo.', 'BAD_CODE')
+    const c = await db.company.findUnique({ where: { id: tenant.id }, select: { isLoadTest: true } })
+    if (!c?.isLoadTest) throw new HttpError(404, 'Estabelecimento não encontrado.', 'TENANT_NOT_FOUND')
+    res.cookie(COMPANY_COOKIE, signCompanyToken(userId, tenant.id, cfg), companyCookieOptions(cfg))
+    res.redirect(302, '/admin')
   })
 
   r.post('/logout', (_req, res) => {

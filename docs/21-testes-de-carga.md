@@ -75,3 +75,46 @@ só para os tablets da equipe (`routes/tenantStaff.ts`). O teste `testes-de-carg
 - O robô chama a API direto, sem passar pelo Nginx: mede a API e o banco, não a internet nem o Nginx.
 - O processador medido é o da máquina inteira, então inclui o próprio robô (em testes grandes, o robô também pesa).
 - Para testar de fora, pela internet, use uma ferramenta externa (k6, por exemplo) apontando para uma cópia de teste.
+
+## v25 — várias empresas, "ver como a casa" e relatório para IA
+
+### Onde o teste roda (de onde vêm os números)
+O robô roda **dentro da API que atende o painel aberto**. Painel aberto em `painel.up-vo.com` → mede a **VPS**.
+Painel aberto em `localhost`/`painel.localhost` → mede o **computador**. A tela mostra a máquina no topo
+(nome, núcleos, memória, disco, tamanho do banco, versão) e avisa em amarelo quando é ambiente de desenvolvimento.
+Cada teste guarda a máquina em `load_test_runs.server`. Endpoint: `GET /api/platform/load-tests/machine`.
+Os números (processador, memória, carga, conexões do banco) são lidos do sistema do servidor (`/proc`), nunca do navegador.
+O robô chama a API pelo endereço local: a internet e o HTTPS (nginx/Cloudflare) **não** entram na conta.
+
+### Várias empresas ao mesmo tempo
+- Até **8** empresas por teste, cada uma com o seu número de clientes no pico (sugestão = mesas × tamanho médio do grupo).
+- Um robô (worker) por empresa, todos juntos; o runner fecha um ponto a cada 5 s somando as empresas e também
+  empresa por empresa (`series[].porEmpresa`). Os tempos de cada robô vêm em faixas (histograma) para os percentis
+  somarem certo.
+- Cada empresa tem uma **cor fixa** (ordem em que foi marcada) em todos os gráficos, na lista e nos cartões.
+- `POST /api/platform/load-tests` aceita `{ targets: [{ companyId, clientesPico? }], config, recreate }`
+  (o antigo `{ companyId }` continua valendo). Coluna nova `load_test_runs.targets`.
+- Resultado por empresa em `summary.porEmpresa` (pedidos, pagas, erros, p50/p95/p99, sem mesa, cozinha viu, sobras).
+
+### A cópia tem a cara da casa
+A cópia agora leva logo, capa, ícone da aba, fotos dos produtos/opções/categorias, banners, vitrines e a ordem do
+cardápio (ids remapeados). As fotos são **link** no disco (mesmo arquivo, nome novo): não gastam espaço.
+Cópias antigas (v24, sem fotos) são refeitas sozinhas no próximo teste.
+
+### Ver como a casa
+No cartão de cada casa: **Ver como a casa** abre o painel da cópia (`teste-xxxx.up-vo.com/admin`) já logado como
+"Observador (painel UPVO)" — dá para ver o Salão, a Cozinha, as mesas e os pedidos chegando sozinhos (bom para
+apresentar um dia cheio a um cliente). Como funciona: `POST /load-tests/sandboxes/:id/enter` gera um código de uso
+único (2 min, só para cópias de teste) → a aba abre `GET /api/tenant/auth/load-test-enter?code=…` na cópia, que grava
+o cookie e manda para `/admin`. Empresa real nunca abre por aqui. **Cardápio** abre o cardápio da cópia como o cliente vê.
+
+### Acontecendo agora
+Lista ao vivo do que os robôs fazem (chegou um grupo, pediu X, cozinha começou, pronto, entregue, chamou o garçom,
+pediu a conta, pagou, avaliou, casa lotada), no máximo 3 por segundo por empresa. Os últimos 100 ficam guardados.
+
+### Relatório para IA
+Botões **Relatório para IA** (baixa `.md`) e **Copiar relatório** (cola direto no chat). Endpoint
+`GET /load-tests/:id/report.md`. Leva: contexto do sistema, máquina, configuração, resultado geral e por empresa,
+linha do tempo resumida (até 48 linhas), cada ação, falhas agrupadas com exemplos, momentos marcantes e um pedido
+de análise pronto (gargalo, capacidade estimada, falhas reais × efeito da simulação, o que otimizar, infraestrutura,
+próximos testes). Sem token, senha ou dado de cliente real.

@@ -1,18 +1,20 @@
 /**
  * Painel da UPVO → Testes → um teste: acompanha ao vivo e guarda o resultado.
- * Mostra o veredito, os números, os gráficos do movimento e do servidor, onde e por que falhou, cada ação, a linha do
- * tempo e como o teste foi configurado.
+ * Mostra o veredito, cada casa (com "ver como a casa" para abrir o painel da cópia e ver os pedidos chegando), o que está
+ * acontecendo agora, os números, os gráficos do movimento e do servidor, onde e por que falhou, cada ação, a linha do
+ * tempo e como o teste foi configurado. O relatório em Markdown é para mandar a um agente de IA analisar.
  */
-import { AlertTriangle, ArrowLeft, CheckCircle2, Download, Info, Square, Trash2, XCircle } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Bell, Check, CheckCircle2, ChefHat, ClipboardCopy, CreditCard, Download, ExternalLink, FileText, Info, LayoutDashboard, Receipt, Square, Star, Store, Trash2, UserPlus, Users, Utensils, XCircle } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, errMsg } from '../../lib/api'
-import { brl, dateTime } from '../../lib/format'
+import { brl, dateTime, tenantUrl } from '../../lib/format'
 import { useLoad } from '../../lib/hooks'
 import { Badge, Button, Card, Empty, ErrorBox, Modal, Spinner, cx, useToast } from '../ui'
 import Chart, { SERIE, relogio } from './Chart'
-import { CHANCES, PERFIS, REDES, STATUS, TEMPOS, minutosTxt } from './LoadTests'
-import type { Failure, Marco, RunDetail } from './types'
+import { CHANCES, Maquina, PERFIS, REDES, STATUS, TEMPOS, minutosTxt } from './LoadTests'
+import { cor } from './cores'
+import type { AtividadeItem, AtividadeTipo, EmpresaResumo, Failure, Marco, RunDetail, Target } from './types'
 
 const ms = (v: number | null | undefined) => (v == null ? '—' : `${Math.round(v).toLocaleString('pt-BR')} ms`)
 const num = (v: number | null | undefined) => (v == null ? '—' : v.toLocaleString('pt-BR'))
@@ -55,7 +57,7 @@ function Secao({ titulo, sub, children, acoes }: { titulo: string; sub?: string;
   )
 }
 
-function Falhas({ falhas }: { falhas: Failure[] }) {
+function Falhas({ falhas, varias }: { falhas: Failure[]; varias: boolean }) {
   const [filtro, setFiltro] = useState<string>('')
   const tipos = useMemo(() => [...new Set(falhas.map((f) => f.titulo))], [falhas])
   const lista = filtro ? falhas.filter((f) => f.titulo === filtro) : falhas
@@ -69,12 +71,13 @@ function Falhas({ falhas }: { falhas: Failure[] }) {
       <div className="max-h-[420px] overflow-auto">
         <table className="w-full text-[13px]">
           <thead className="sticky top-0 bg-white text-left text-muted">
-            <tr><th className="px-3 py-2 font-medium">Quando</th><th className="px-3 py-2 font-medium">Ação</th><th className="px-3 py-2 font-medium">Resposta</th><th className="px-3 py-2 font-medium">O que o sistema disse</th></tr>
+            <tr><th className="px-3 py-2 font-medium">Quando</th>{varias && <th className="px-3 py-2 font-medium">Empresa</th>}<th className="px-3 py-2 font-medium">Ação</th><th className="px-3 py-2 font-medium">Resposta</th><th className="px-3 py-2 font-medium">O que o sistema disse</th></tr>
           </thead>
           <tbody>
             {lista.map((f, i) => (
               <tr key={i} className="border-t border-line align-top">
                 <td className="px-3 py-2 tabular-nums">{relogio(f.s)}</td>
+                {varias && <td className="px-3 py-2">{f.empresa ?? '—'}</td>}
                 <td className="px-3 py-2"><p className="font-medium">{f.acao}</p><p className="font-mono text-[11px] text-muted">{f.metodo} {f.rota}</p></td>
                 <td className="px-3 py-2"><Badge tone={f.grave ? 'bad' : 'warn'}>{f.status === 0 ? 'sem resposta' : f.status}</Badge>{f.code && <p className="mt-1 font-mono text-[11px] text-muted">{f.code}</p>}</td>
                 <td className="px-3 py-2 text-muted">{f.msg ?? f.titulo}</td>
@@ -90,12 +93,13 @@ function Falhas({ falhas }: { falhas: Failure[] }) {
 function Configuracao({ run }: { run: RunDetail }) {
   const c = run.config
   const linhas: [string, ReactNode][] = [
-    ['Empresa testada', run.company?.name ?? '—'],
-    ['Onde o robô rodou', run.sandbox ? <>{run.sandbox.name} <span className="font-mono text-[12px]">({run.target.host})</span></> : '—'],
+    [run.targets.length > 1 ? 'Empresas testadas' : 'Empresa testada', run.targets.length ? run.targets.map((t) => `${t.sourceName} (${t.clientesPico} clientes no pico)`).join(', ') : run.company?.name ?? '—'],
+    ['Cópias de teste', run.targets.length ? <span className="font-mono text-[12px]">{run.targets.map((t) => t.sandboxSlug).join(', ')}</span> : '—'],
+    ['Máquina', run.server ? `${run.server.hostname} (${run.server.ambiente}) · ${run.server.processador.nucleos} núcleos · ${Math.round(run.server.memoriaTotalMb / 102.4) / 10} GB · versão ${run.server.versao}` : 'não registrada (teste antigo)'],
     ['Quem ligou', run.by ? `@${run.by.handle}` : '—'],
     ['Início / fim', `${dateTime(run.startedAt)}${run.endedAt ? ` → ${dateTime(run.endedAt)}` : ''}`],
     ['Duração', `${minutosTxt(c.duracaoMin)} de teste = ${minutosTxt(c.duracaoMin * c.velocidade)} de restaurante (relógio ${c.velocidade}x)`],
-    ['Movimento', `${PERFIS[c.perfil]?.label ?? c.perfil}, até ${c.clientesPico} clientes ao mesmo tempo, grupos de ${c.grupo[0]} a ${c.grupo[1]}`],
+    ['Movimento', `${PERFIS[c.perfil]?.label ?? c.perfil}, grupos de ${c.grupo[0]} a ${c.grupo[1]}`],
     ['Internet dos clientes', REDES[c.rede]],
     ['Pedidos por pessoa', `até ${c.maxPedidosPorPessoa}`],
     ...TEMPOS.map((t) => [`${t.quem}: ${t.label.toLowerCase()}`, `${minutosTxt(c.tempos[t.k][0])} a ${minutosTxt(c.tempos[t.k][1])}`] as [string, ReactNode]),
@@ -108,6 +112,82 @@ function Configuracao({ run }: { run: RunDetail }) {
         {linhas.map(([k, v]) => <div key={k} className="grid gap-1 px-4 py-2.5 md:grid-cols-[280px_1fr]"><dt className="text-muted">{k}</dt><dd>{v}</dd></div>)}
       </dl>
     </Card>
+  )
+}
+
+const ATIV: Record<AtividadeTipo, typeof Bell> = {
+  chegada: UserPlus, pedido: Utensils, cozinha: ChefHat, pronto: Check, entregue: Utensils, chamado: Bell,
+  conta: Receipt, pago: CreditCard, avaliacao: Star, fidelidade: Star, lotado: Users,
+}
+
+/** "Acontecendo agora": o que os robôs acabaram de fazer, das casas todas (bom para apresentar). */
+function Acontecendo({ itens, live, varias }: { itens: AtividadeItem[]; live: boolean; varias: boolean }) {
+  const lista = [...itens].reverse().slice(0, 40)
+  if (!lista.length) return <Empty>{live ? 'Os primeiros clientes estão chegando…' : 'Nada registrado.'}</Empty>
+  return (
+    <Card className="!p-0">
+      <ol className="max-h-[420px] overflow-auto" aria-live={live ? 'polite' : undefined} aria-relevant="additions">
+        {lista.map((a, i) => {
+          const Icon = ATIV[a.tipo] ?? Info
+          return (
+            <li key={`${a.s}-${i}-${a.texto}`} className="grid grid-cols-[44px_22px_1fr] items-start gap-2 border-t border-line px-4 py-2 text-[14px] first:border-t-0">
+              <span className="pt-0.5 text-[12px] tabular-nums text-muted">{relogio(a.s)}</span>
+              <Icon className={cx('mt-0.5 size-4', a.tipo === 'lotado' ? 'text-warn' : 'text-muted')} aria-hidden />
+              <span className="min-w-0">
+                {varias && <span className="mr-1.5 inline-flex items-center gap-1.5 text-[13px] font-semibold"><span className="size-2.5 rounded-full" style={{ background: cor(a.cor) }} aria-hidden />{a.empresa}</span>}
+                {a.texto}
+              </span>
+            </li>
+          )
+        })}
+      </ol>
+    </Card>
+  )
+}
+
+/** Uma casa do teste: os números dela e os atalhos para ver o painel e o cardápio da cópia. */
+function Casa({ t, e, live, varias }: { t: Target; e: EmpresaResumo | undefined; live: boolean; varias: boolean }) {
+  const toast = useToast()
+  const [abrindo, setAbrindo] = useState(false)
+  async function verComoACasa() {
+    // A aba abre já (senão o navegador bloqueia) e vai para o painel da cópia quando o código chega.
+    const aba = window.open('about:blank', '_blank')
+    setAbrindo(true)
+    try {
+      const r = await api<{ code: string; slug: string }>(`/platform/load-tests/sandboxes/${t.sandboxId}/enter`, { method: 'POST' })
+      const url = `${tenantUrl(r.slug)}/api/tenant/auth/load-test-enter?code=${encodeURIComponent(r.code)}`
+      if (aba) aba.location.href = url
+      else window.location.href = url
+    } catch (err) {
+      aba?.close()
+      toast(errMsg(err))
+    } finally { setAbrindo(false) }
+  }
+  return (
+    <div className="ui-card flex flex-col rounded-2xl border border-line bg-card p-4">
+      <div className="flex items-start gap-2.5">
+        {varias && <span className="mt-1.5 size-3 shrink-0 rounded-full" style={{ background: cor(t.cor) }} aria-hidden />}
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[16px] font-semibold">{t.sourceName}</p>
+          <p className="truncate font-mono text-[12px] text-muted">{t.sandboxSlug}</p>
+        </div>
+        {live && e && <Badge tone={e.terminou ? 'neutral' : 'info'}>{e.terminou ? 'Terminou' : `${e.clientesAgora} na casa`}</Badge>}
+      </div>
+      <dl className="mt-3 grid grid-cols-3 gap-2 text-[13px]">
+        <div><dt className="text-muted">Pedidos</dt><dd className="text-lg font-semibold tabular-nums">{num(e?.pedidos)}</dd></div>
+        <div><dt className="text-muted">Pagas</dt><dd className="text-lg font-semibold tabular-nums">{num(e?.comandasPagas)}</dd></div>
+        <div><dt className="text-muted">p95</dt><dd className="text-lg font-semibold tabular-nums">{e?.req ? ms(e.p95) : '—'}</dd></div>
+        <div><dt className="text-muted">Passaram</dt><dd className="tabular-nums">{num(e?.pessoas)} <span className="text-muted">pessoas</span></dd></div>
+        <div><dt className="text-muted">Erros</dt><dd className={cx('tabular-nums', (e?.errosGraves ?? 0) > 0 && 'font-semibold text-bad')}>{num(e?.erros)}{e && e.errosGraves > 0 ? ` (${e.errosGraves} graves)` : ''}</dd></div>
+        <div><dt className="text-muted">Sem mesa</dt><dd className="tabular-nums">{num(e?.semMesa)}</dd></div>
+      </dl>
+      {t.sandboxAlive ? (
+        <div className="mt-auto flex flex-wrap gap-2 pt-4">
+          <Button small variant={live ? 'primary' : 'secondary'} onClick={() => void verComoACasa()} loading={abrindo}><LayoutDashboard className="size-4" aria-hidden /> Ver como a casa</Button>
+          <a href={tenantUrl(t.sandboxSlug)} target="_blank" rel="noreferrer" className="inline-flex min-h-9 items-center gap-1.5 rounded-xl px-3 text-[14px] font-medium text-muted hover:bg-soft hover:text-ink"><Store className="size-4" aria-hidden /> Cardápio <ExternalLink className="size-3.5" aria-hidden /></a>
+        </div>
+      ) : <p className="mt-auto pt-4 text-[13px] text-muted">A cópia de teste foi descartada.</p>}
+    </div>
   )
 }
 
@@ -140,6 +220,10 @@ export default function LoadTestDetail() {
   const terminando = run.live && decorrido > previsto
   const acoes = run.actions
   const errosPorS = s.map((p) => Math.round((p.erros / 5) * 10) / 10)
+  const varias = run.targets.length > 1
+  const clientesTotal = run.targets.length ? run.targets.reduce((n, t) => n + t.clientesPico, 0) : c.clientesPico
+  const porCasa = (f: (v: NonNullable<(typeof s)[number]['porEmpresa']>[string]) => number | null) =>
+    run.targets.map((t) => ({ nome: t.sourceName, cor: cor(t.cor), valores: s.map((p) => { const v = p.porEmpresa?.[t.sourceSlug]; return v ? f(v) : null }) }))
 
   async function parar() {
     setParando(true)
@@ -148,11 +232,33 @@ export default function LoadTestDetail() {
   async function remover() {
     try { await api(`/platform/load-tests/${id}`, { method: 'DELETE' }); toast('Teste apagado.'); navigate('/testes') } catch (e) { toast(errMsg(e)) }
   }
+  async function relatorio(): Promise<string> {
+    const r = await fetch(`/api/platform/load-tests/${id}/report.md`, { credentials: 'include' })
+    if (!r.ok) throw new Error('Não deu para gerar o relatório. Tente de novo.')
+    return r.text()
+  }
+  async function baixarRelatorio() {
+    try {
+      const md = await relatorio()
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(new Blob([md], { type: 'text/markdown;charset=utf-8' }))
+      a.download = `relatorio-teste-de-carga-${run!.startedAt.slice(0, 16).replace(/[:T]/g, '-')}.md`
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000)
+    } catch (e) { toast(errMsg(e)) }
+  }
+  async function copiarRelatorio() {
+    try {
+      const md = await relatorio()
+      await navigator.clipboard.writeText(md)
+      toast('Relatório copiado. Cole no chat do agente de IA.')
+    } catch (e) { toast(errMsg(e)) }
+  }
   function baixar() {
     const blob = new Blob([JSON.stringify(run, null, 2)], { type: 'application/json' })
     const a = document.createElement('a')
     a.href = URL.createObjectURL(blob)
-    a.download = `teste-de-carga-${(run!.company?.slug ?? 'empresa')}-${run!.startedAt.slice(0, 16).replace(/[:T]/g, '-')}.json`
+    a.download = `teste-de-carga-${(run!.targets.length > 1 ? `${run!.targets.length}-empresas` : run!.company?.slug ?? 'empresa')}-${run!.startedAt.slice(0, 16).replace(/[:T]/g, '-')}.json`
     a.click()
     setTimeout(() => URL.revokeObjectURL(a.href), 2000)
   }
@@ -164,16 +270,18 @@ export default function LoadTestDetail() {
         <header className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-3xl font-semibold leading-tight">{run.company?.name ?? 'Teste de carga'}</h1>
+              <h1 className="text-3xl font-semibold leading-tight">{varias ? `${run.targets.length} empresas ao mesmo tempo` : run.targets[0]?.sourceName ?? run.company?.name ?? 'Teste de carga'}</h1>
               <Badge tone={STATUS[run.status].tone}>{run.live && terminando ? 'Terminando as visitas' : STATUS[run.status].label}</Badge>
             </div>
             <p className="mt-1 text-[15px] text-muted">
-              {PERFIS[c.perfil]?.label} · até {c.clientesPico} clientes · {minutosTxt(c.duracaoMin)} de teste ({minutosTxt(c.duracaoMin * c.velocidade)} de restaurante) · {dateTime(run.startedAt)}
+              {varias && <>{run.targets.map((t) => t.sourceName).join(', ')} · </>}{PERFIS[c.perfil]?.label} · até {clientesTotal} clientes{varias ? ' somando as casas' : ''} · {minutosTxt(c.duracaoMin)} de teste ({minutosTxt(c.duracaoMin * c.velocidade)} de restaurante) · {dateTime(run.startedAt)}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
             {run.live && <Button variant="danger" onClick={() => void parar()} loading={parando}><Square className="size-4" aria-hidden /> Parar agora</Button>}
-            {!run.live && <Button onClick={baixar}><Download className="size-4" aria-hidden /> Baixar dados</Button>}
+            <Button onClick={() => void baixarRelatorio()}><FileText className="size-4" aria-hidden /> Relatório para IA</Button>
+            <Button variant="ghost" onClick={() => void copiarRelatorio()}><ClipboardCopy className="size-4" aria-hidden /> Copiar relatório</Button>
+            {!run.live && <Button variant="ghost" onClick={baixar}><Download className="size-4" aria-hidden /> Dados (JSON)</Button>}
             {!run.live && <Button variant="ghost" onClick={() => setApagar(true)}><Trash2 className="size-4" aria-hidden /> Apagar</Button>}
           </div>
         </header>
@@ -188,7 +296,20 @@ export default function LoadTestDetail() {
           </div>
         )}
         {run.endReason && !run.live && <p className="mt-3 rounded-xl bg-soft px-3 py-2 text-[14px] text-muted">{run.endReason}</p>}
+        {run.server && <div className="mt-4"><Maquina m={run.server} compacto /></div>}
       </div>
+
+      {run.targets.length > 0 && (
+        <Secao titulo={varias ? 'As casas' : 'A casa'} sub={run.live ? 'Abra o painel da cópia para ver as mesas, os pedidos e a cozinha andando sozinhos, como a casa veria. O cardápio abre como o cliente vê.' : 'O painel e o cardápio das cópias continuam no ar até você descartar a cópia.'}>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {run.targets.map((t) => <Casa key={t.sandboxId} t={t} e={run.porEmpresa.find((x) => x.sandboxId === t.sandboxId)} live={run.live} varias={varias} />)}
+          </div>
+        </Secao>
+      )}
+
+      <Secao titulo={run.live ? 'Acontecendo agora' : 'Últimos acontecimentos'} sub={run.live ? 'Clientes chegando, pedindo, a cozinha e o garçom trabalhando: atualiza sozinho.' : undefined}>
+        <Acontecendo itens={run.atividade} live={run.live} varias={varias} />
+      </Secao>
 
       {run.summary && (
         <Secao titulo={run.live ? 'Resultado até agora' : 'Resultado'} sub={run.live ? 'Atualizado a cada 30 s enquanto o teste roda; o final sai quando ele termina.' : undefined}>
@@ -215,8 +336,42 @@ export default function LoadTestDetail() {
         )}
       </Secao>
 
+      {varias && run.porEmpresa.length > 0 && (
+        <Secao titulo="Cada empresa" sub="Os mesmos números, separados por casa">
+          <Card className="!p-0 overflow-x-auto">
+            <table className="w-full min-w-[760px] text-[13px] tabular-nums">
+              <thead className="text-left text-muted">
+                <tr><th className="px-4 py-2 font-medium">Empresa</th><th className="px-3 py-2 text-right font-medium">Mesas</th><th className="px-3 py-2 text-right font-medium">Pessoas</th><th className="px-3 py-2 text-right font-medium">Pedidos</th><th className="px-3 py-2 text-right font-medium">Pagas</th><th className="px-3 py-2 text-right font-medium">Requisições</th><th className="px-3 py-2 text-right font-medium">Erros</th><th className="px-3 py-2 text-right font-medium">p50</th><th className="px-3 py-2 text-right font-medium">p95</th><th className="px-3 py-2 text-right font-medium">Cozinha viu (p95)</th></tr>
+              </thead>
+              <tbody>
+                {run.porEmpresa.map((e) => (
+                  <tr key={e.sandboxId} className="border-t border-line">
+                    <td className="px-4 py-2"><span className="flex items-center gap-2 font-medium"><span className="size-2.5 shrink-0 rounded-full" style={{ background: cor(e.cor) }} aria-hidden />{e.nome}</span></td>
+                    <td className="px-3 py-2 text-right">{e.mesas}</td>
+                    <td className="px-3 py-2 text-right">{num(e.pessoas)}{e.semMesa > 0 && <span className="text-warn"> ({e.semMesa} sem mesa)</span>}</td>
+                    <td className="px-3 py-2 text-right">{num(e.pedidos)}</td>
+                    <td className="px-3 py-2 text-right">{num(e.comandasPagas)}</td>
+                    <td className="px-3 py-2 text-right">{num(e.req)}</td>
+                    <td className={cx('px-3 py-2 text-right', e.errosGraves > 0 && 'font-semibold text-bad')}>{num(e.erros)} <span className="text-muted">({e.pctErro.toLocaleString('pt-BR')}%)</span></td>
+                    <td className="px-3 py-2 text-right">{e.req ? ms(e.p50) : '—'}</td>
+                    <td className="px-3 py-2 text-right">{e.req ? ms(e.p95) : '—'}</td>
+                    <td className="px-3 py-2 text-right">{ms(e.cozinhaViuP95)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </Card>
+        </Secao>
+      )}
+
       <Secao titulo="Gráficos" sub="Um ponto a cada 5 segundos de teste. Passe o mouse (ou use as setas) para ver cada momento.">
         <div className="grid gap-4 lg:grid-cols-2">
+          {varias && (
+            <>
+              <Chart titulo="Pessoas em cada casa" descricao="Quantas pessoas estavam dentro de cada empresa" tempos={tempos} unidade="pessoas" series={porCasa((v) => v.clientes)} />
+              <Chart titulo="Tempo de resposta em cada casa (p95)" descricao="95% das respostas de cada empresa saíram em até este tempo" tempos={tempos} unidade="ms" series={porCasa((v) => (v.req ? v.p95 : null))} />
+            </>
+          )}
           <Chart titulo="Movimento na casa" descricao="Pessoas dentro da casa e a lotação que a curva pedia" tempos={tempos} unidade="pessoas"
             series={[{ nome: 'Na casa', cor: SERIE.azul, valores: s.map((p) => p.clientes) }, { nome: 'Planejado pela curva', cor: SERIE.laranja, valores: s.map((p) => p.alvo), tracejada: true }]} />
           <Chart titulo="Chegadas" descricao="Pessoas que chegaram em cada janela de 5 s (sorteado: vem em ondas)" tempos={tempos} unidade="pessoas"
@@ -226,13 +381,17 @@ export default function LoadTestDetail() {
           <Chart titulo="Tempo de resposta" descricao="Metade das respostas (p50) e 95% delas (p95)" tempos={tempos} unidade="ms"
             referencia={{ valor: c.protecao.respostaMaxMs, nome: 'Limite da proteção' }}
             series={[{ nome: 'p50', cor: SERIE.azul, valores: s.map((p) => (p.req ? p.p50 : null)) }, { nome: 'p95', cor: SERIE.laranja, valores: s.map((p) => (p.req ? p.p95 : null)) }]} />
-          <Chart titulo="Processador e memória da máquina" descricao="O servidor inteiro (todas as empresas + o robô)" tempos={tempos} unidade="%" teto={100}
-            series={[{ nome: 'Processador', cor: SERIE.azul, valores: s.map((p) => p.cpu) }, { nome: 'Memória', cor: SERIE.laranja, valores: s.map((p) => p.memoria) }]} />
+          <Chart titulo="Processador e memória da máquina" descricao="O servidor inteiro (todas as empresas + o robô). Carga = média do último minuto ÷ núcleos" tempos={tempos} unidade="%" teto={100}
+            series={[{ nome: 'Processador', cor: SERIE.azul, valores: s.map((p) => p.cpu) }, { nome: 'Memória', cor: SERIE.laranja, valores: s.map((p) => p.memoria) }, ...(s.some((p) => p.carga != null) ? [{ nome: 'Carga', cor: cor(2), valores: s.map((p) => p.carga ?? null), tracejada: true }] : [])]} />
           <Chart titulo="Engasgo da API e tempo do banco" descricao="Atraso para a API atender (todas as empresas sentem) e uma consulta simples no banco" tempos={tempos} unidade="ms"
             referencia={{ valor: c.protecao.atrasoMaxMs, nome: 'Limite da proteção' }}
             series={[{ nome: 'Atraso da API (p99)', cor: SERIE.azul, valores: s.map((p) => p.atrasoP99) }, { nome: 'Banco', cor: SERIE.laranja, valores: s.map((p) => p.bancoMs) }]} />
           <Chart titulo="Telas ao vivo abertas" descricao="Celulares e tablets conectados em tempo real" tempos={tempos} unidade="telas"
             series={[{ nome: 'No servidor (todas as empresas)', cor: SERIE.azul, valores: s.map((p) => p.conexoesAoVivo) }, { nome: 'Só do teste', cor: SERIE.laranja, valores: s.map((p) => p.aoVivo) }]} />
+ {s.some((p) => p.bancoConexoes != null) && (
+            <Chart titulo="Conexões abertas no banco" descricao={`A API, o robô e outras ferramentas${run.server?.banco.maxConexoes ? ` (o banco aceita até ${run.server.banco.maxConexoes})` : ''}`} tempos={tempos} unidade="conexões"
+              series={[{ nome: 'Conexões', cor: SERIE.azul, valores: s.map((p) => p.bancoConexoes ?? null) }]} />
+          )}
           <Chart titulo="Pedidos e contas pagas" descricao="Em cada janela de 5 s" tempos={tempos} unidade=""
             series={[{ nome: 'Pedidos', cor: SERIE.azul, valores: s.map((p) => p.pedidos), tipo: 'colunas' }, { nome: 'Contas pagas', cor: SERIE.laranja, valores: s.map((p) => p.pagos), tipo: 'colunas' }]} />
         </div>
@@ -250,7 +409,7 @@ export default function LoadTestDetail() {
             ))}
           </ul>
         ) : run.summary ? <Linha tipo="ok">Nenhuma falha neste teste.</Linha> : null}
-        <Falhas falhas={run.failures} />
+        <Falhas falhas={run.failures} varias={varias} />
       </Secao>
 
       <Secao titulo="Cada ação" sub="Quantas vezes, quantos erros e quanto tempo levou (p50 = metade das vezes, p95 = 95% das vezes)">
@@ -284,7 +443,7 @@ export default function LoadTestDetail() {
             {run.timeline.map((m: Marco, i) => (
               <li key={i} className="grid grid-cols-[52px_1fr] gap-3 text-[14px]">
                 <span className="tabular-nums text-muted">{relogio(m.s)}</span>
-                <span className={cx(m.tipo === 'ruim' && 'font-medium text-bad', m.tipo === 'atencao' && 'text-warn')}>{m.texto}</span>
+                <span className={cx(m.tipo === 'ruim' && 'font-medium text-bad', m.tipo === 'atencao' && 'text-warn')}>{m.empresa && <b className="font-semibold text-ink">{m.empresa}: </b>}{m.texto}</span>
               </li>
             ))}
           </ol>
@@ -294,9 +453,10 @@ export default function LoadTestDetail() {
       <Secao titulo="Como foi executado">
         <Configuracao run={run} />
         <p className="text-[13px] text-muted">
-          O robô roda dentro do próprio servidor, numa linha separada, e conversa com a API pelo mesmo caminho dos celulares: cardápio, QR da mesa, comanda, pedidos, chamado, fidelidade, conta e avaliação.
+          Cada empresa tem o seu robô, todos ao mesmo tempo, dentro do próprio servidor (numa linha separada), e conversa com a API pelo mesmo caminho dos celulares: cardápio, QR da mesa, comanda, pedidos, chamado, fidelidade, conta e avaliação.
           A equipe (cozinha, garçom e caixa) fica com a tela ao vivo aberta e, de tempos em tempos, a conexão cai e volta, como um tablet de verdade no Wi-Fi.
           Os números do servidor (processador, memória, atraso da API e banco) são do servidor inteiro, então mostram também o efeito nas outras empresas.
+          Como o robô chama a API por dentro do servidor, a internet e o HTTPS não entram na conta: no celular de verdade some uns 50 a 200 ms de rede.
         </p>
       </Secao>
 

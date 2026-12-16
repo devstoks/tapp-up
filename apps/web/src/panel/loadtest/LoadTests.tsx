@@ -1,8 +1,9 @@
 /**
- * Painel da UPVO → Testes: liga o robô de carga numa empresa e mostra o histórico.
- * O robô nunca mexe na empresa de verdade: ele trabalha numa cópia de teste (mesmo cardápio, mesas e ajustes).
+ * Painel da UPVO → Testes: liga o robô de carga numa ou em várias empresas ao mesmo tempo e mostra o histórico.
+ * O robô nunca mexe na empresa de verdade: ele trabalha numa cópia de teste de cada uma (mesmo cardápio, fotos, mesas e ajustes).
+ * Os números são do servidor onde este painel está aberto: no painel de produção, é a VPS.
  */
-import { Activity, ChevronDown, FlaskConical, Play, ShieldCheck, Trash2 } from 'lucide-react'
+import { Activity, AlertTriangle, ChevronDown, FlaskConical, Play, Server, ShieldCheck, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, errMsg } from '../../lib/api'
@@ -10,7 +11,8 @@ import { dateTime } from '../../lib/format'
 import { useLoad } from '../../lib/hooks'
 import { Badge, Button, Card, Empty, ErrorBox, Field, Input, PageHeader, Select, Spinner, cx, useToast } from '../ui'
 import { MiniCurva } from './Chart'
-import type { Faixa, LoadConfig, LoadMeta, Profile, RunRow, RunStatus, TestableCompany } from './types'
+import { cor } from './cores'
+import type { Faixa, LoadConfig, LoadMeta, Machine, Profile, RunRow, RunStatus, TestableCompany } from './types'
 
 export const STATUS: Record<RunStatus, { label: string; tone: 'info' | 'ok' | 'warn' | 'bad' | 'neutral' }> = {
   RUNNING: { label: 'Rodando', tone: 'info' },
@@ -86,40 +88,81 @@ function Dobra({ titulo, sub, children }: { titulo: string; sub: string; childre
   )
 }
 
+const gb = (mb: number) => `${(mb / 1024).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} GB`
+
+/** Onde o teste vai rodar. O teste mede a máquina da API que atende ESTE painel. */
+export function Maquina({ m, compacto }: { m: Machine; compacto?: boolean }) {
+  const local = m.ambiente !== 'produção'
+  return (
+    <div className={cx('rounded-2xl border p-4', local ? 'border-warn/40 bg-warn-soft/60' : 'border-line bg-white/70')}>
+      <div className="flex flex-wrap items-start gap-3">
+        <div className={cx('grid size-10 shrink-0 place-items-center rounded-2xl', local ? 'bg-warn/15 text-warn' : 'bg-ok-soft text-ok')}><Server className="size-5" aria-hidden /></div>
+        <div className="min-w-0 flex-1">
+          <p className="text-[15px] font-semibold">{compacto ? 'Rodou em' : 'O teste roda em'} <span className="font-mono">{m.hostname}</span> · {local ? 'computador de desenvolvimento' : `servidor de produção (${m.dominio})`}</p>
+          <p className="mt-0.5 text-[13px] text-muted">
+            {m.processador.nucleos} núcleos ({m.processador.modelo}) · {gb(m.memoriaTotalMb)} de memória
+            {m.disco && <> · disco {m.disco.usadoGb} de {m.disco.totalGb} GB</>}
+            {' '}· banco {m.banco.tamanhoMb != null ? `${m.banco.tamanhoMb.toLocaleString('pt-BR')} MB` : '—'} · versão {m.versao}{m.container ? ' · em container' : ''}
+          </p>
+          {!compacto && (local ? (
+            <p className="mt-2 flex gap-2 text-[14px] text-warn"><AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+              Este painel está ligado à API do seu computador: os números vão ser do seu computador, não da VPS. Para medir a VPS, abra o painel de produção (painel.up-vo.com) e ligue o teste por lá.</p>
+          ) : (
+            <p className="mt-2 text-[13px] text-muted">Tudo é medido no próprio servidor (processador, memória, banco, telas ao vivo de todas as empresas), não no seu computador. Pode fechar esta aba: o teste continua rodando.</p>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** Quantos clientes cabem: as mesas × o tamanho médio dos grupos (e no mínimo 5). */
+const sugestao = (c: TestableCompany, grupo: Faixa) => Math.max(5, Math.min(400, Math.round((c.tables || 10) * ((grupo[0] + grupo[1]) / 2))))
+
 function NovoTeste({ meta, companies, running, onStarted, reloadCompanies }: { meta: LoadMeta; companies: TestableCompany[]; running: boolean; onStarted: (id: string) => void; reloadCompanies: () => void }) {
   const toast = useToast()
-  const [companyId, setCompanyId] = useState('')
+  /** As escolhidas, na ordem em que foram marcadas (a ordem decide a cor de cada uma). */
+  const [escolhidas, setEscolhidas] = useState<{ id: string; clientes: number }[]>([])
   const [preset, setPreset] = useState('dia-cheio')
   const [cfg, setCfg] = useState<LoadConfig>(() => aplicar(meta.defaults, meta.presets.find((p) => p.id === 'dia-cheio')?.config ?? {}))
   const [recreate, setRecreate] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const company = companies.find((c) => c.id === companyId) ?? null
   const set = <K extends keyof LoadConfig>(k: K, v: LoadConfig[K]) => { setCfg((c) => ({ ...c, [k]: v })); setPreset('') }
+  const sel = escolhidas.map((e) => ({ ...e, c: companies.find((c) => c.id === e.id)! })).filter((e) => e.c)
+  const total = sel.reduce((n, e) => n + e.clientes, 0)
+  const semProduto = sel.filter((e) => e.c.products === 0)
+
+  function marcar(c: TestableCompany, on: boolean) {
+    setEscolhidas((l) => on ? (l.length >= meta.maxEmpresas ? l : [...l, { id: c.id, clientes: sugestao(c, cfg.grupo) }]) : l.filter((x) => x.id !== c.id))
+  }
 
   const restaurante = cfg.duracaoMin * cfg.velocidade
   const media = ([a, b]: Faixa) => (a + b) / 2
   const pedidos = Math.min(cfg.maxPedidosPorPessoa, 1 / Math.max(0.05, 1 - cfg.chances.maisUmPedido))
   const visita = media(cfg.tempos.olharCardapio) + (pedidos - 1) * media(cfg.tempos.entrePedidos) + media(cfg.tempos.ateAConta) + media(cfg.tempos.caixa) + 1.5
-  const mesas = company?.tables ?? 0
   const pessoasPorMesa = media(cfg.grupo)
+  const lotam = sel.filter((e) => e.c.tables > 0 && e.clientes > e.c.tables * pessoasPorMesa)
 
   async function submit(e: FormEvent) {
     e.preventDefault()
-    if (!company) { setError('Escolha a empresa.'); return }
+    if (!sel.length) { setError('Escolha pelo menos uma empresa.'); return }
     setBusy(true); setError(null)
     try {
-      const r = await api<{ id: string }>('/platform/load-tests', { method: 'POST', body: { companyId, config: cfg, recreate } })
+      const r = await api<{ id: string }>('/platform/load-tests', {
+        method: 'POST',
+        body: { targets: sel.map((x) => ({ companyId: x.id, clientesPico: x.clientes })), config: { ...cfg, clientesPico: Math.max(...sel.map((x) => x.clientes)) }, recreate },
+      })
       toast('Robô ligado.')
       onStarted(r.id)
     } catch (err) {
       setError(errMsg(err)); setBusy(false)
     }
   }
-  async function descartar() {
-    if (!company?.sandbox) return
+  async function descartar(c: TestableCompany) {
+    if (!c.sandbox) return
     try {
-      await api(`/platform/load-tests/sandboxes/${company.sandbox.id}/discard`, { method: 'POST' })
+      await api(`/platform/load-tests/sandboxes/${c.sandbox.id}/discard`, { method: 'POST' })
       toast('Cópia de teste descartada.')
       reloadCompanies()
     } catch (err) { toast(errMsg(err)) }
@@ -132,44 +175,63 @@ function NovoTeste({ meta, companies, running, onStarted, reloadCompanies }: { m
           <div className="grid size-10 shrink-0 place-items-center rounded-2xl bg-brand-soft text-brand"><FlaskConical className="size-5" aria-hidden /></div>
           <div>
             <h2 className="text-lg font-semibold">Novo teste</h2>
-            <p className="text-[14px] text-muted">O robô simula clientes e equipe usando o sistema ao mesmo tempo, como num dia de casa cheia.</p>
+            <p className="text-[14px] text-muted">O robô simula clientes e equipe usando o sistema ao mesmo tempo, como num dia de casa cheia. Escolha uma empresa ou várias: todas lotam juntas.</p>
           </div>
         </div>
 
         <section className="space-y-3">
-          <Field label="Empresa">
-            {(id) => (
-              <Select id={id} value={companyId} onChange={(e) => setCompanyId(e.target.value)} required>
-                <option value="">Escolha a empresa…</option>
-                {companies.map((c) => <option key={c.id} value={c.id}>{c.name} · {c.tables} mesas · {c.products} produtos</option>)}
-              </Select>
-            )}
-          </Field>
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <p className="text-[14px] font-medium">Empresas <span className="font-normal text-muted">(até {meta.maxEmpresas}, ao mesmo tempo)</span></p>
+            {sel.length > 0 && <p className="text-[13px] text-muted">{sel.length} {sel.length === 1 ? 'empresa' : 'empresas'} · até <b className="text-ink tabular-nums">{total}</b> clientes no servidor ao mesmo tempo</p>}
+          </div>
+          {!companies.length ? (
+            <Empty>Nenhuma empresa no ar no servidor principal para testar.</Empty>
+          ) : (
+            <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-white/70">
+              {companies.map((c) => {
+                const k = escolhidas.findIndex((x) => x.id === c.id)
+                const on = k >= 0
+                const cheia = !on && escolhidas.length >= meta.maxEmpresas
+                return (
+                  <li key={c.id} className={cx('grid gap-2 px-3 py-2.5 sm:grid-cols-[1fr_auto] sm:items-center', on && 'bg-brand-soft/30')}>
+                    <label className={cx('flex min-w-0 items-center gap-3', cheia ? 'cursor-not-allowed opacity-60' : 'cursor-pointer')}>
+                      <input type="checkbox" checked={on} disabled={cheia} onChange={(e) => marcar(c, e.target.checked)} className="size-4 shrink-0 accent-[var(--color-brand)]" />
+                      <span className="size-3 shrink-0 rounded-full" style={{ background: on ? cor(k) : 'transparent', boxShadow: on ? 'none' : 'inset 0 0 0 1.5px var(--color-edge, #d4d4d4)' }} aria-hidden />
+                      <span className="min-w-0">
+                        <span className="block truncate text-[15px] font-semibold">{c.name}</span>
+                        <span className="block text-[12px] text-muted">
+                          {c.tables} mesas · {c.products} produtos · {c.sandbox ? <>cópia <span className="font-mono">{c.sandbox.slug}</span> de {dateTime(c.sandbox.createdAt)}</> : 'a cópia é criada na hora'}
+                          {c.products === 0 && <span className="text-bad"> · sem produtos: o robô não teria o que pedir</span>}
+                        </span>
+                      </span>
+                    </label>
+                    <div className="flex items-center gap-2 pl-7 sm:pl-0">
+                      {on && (
+                        <label className="flex items-center gap-1.5 text-[13px] text-muted">
+                          <input
+                            type="number" min={1} max={400} value={escolhidas[k]!.clientes} aria-label={`Clientes no pico em ${c.name}`}
+                            onChange={(e) => { const v = Math.max(1, Math.min(400, Math.round(Number(e.target.value) || 1))); setEscolhidas((l) => l.map((x) => (x.id === c.id ? { ...x, clientes: v } : x))) }}
+                            className="min-h-10 w-[78px] rounded-lg border border-edge bg-white px-2 text-right tabular-nums text-ink"
+                          />
+                          clientes no pico
+                        </label>
+                      )}
+                      {c.sandbox && <Button type="button" variant="ghost" small onClick={() => void descartar(c)} disabled={running} aria-label={`Descartar a cópia de teste de ${c.name}`}><Trash2 className="size-4" aria-hidden /></Button>}
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+          <label className="flex items-center gap-2 text-[14px]"><input type="checkbox" checked={recreate} onChange={(e) => setRecreate(e.target.checked)} className="size-4 accent-[var(--color-brand)]" /> Recriar as cópias com o cardápio e as fotos de agora</label>
           <div className="flex gap-3 rounded-2xl bg-ok-soft/70 p-3 text-[14px] text-ok">
             <ShieldCheck className="mt-0.5 size-5 shrink-0" aria-hidden />
             <p>
-              A empresa de verdade não é tocada. O robô trabalha numa <b>cópia de teste</b> dela, com o mesmo cardápio, as mesmas mesas e os mesmos ajustes.
-              Os pedidos do teste não aparecem nos tablets, no caixa nem nos relatórios da casa. As outras empresas continuam funcionando normalmente: se o servidor
-              começar a sofrer, a proteção para o teste sozinha.
+              As empresas de verdade não são tocadas. O robô trabalha numa <b>cópia de teste</b> de cada uma, com o mesmo cardápio, as fotos, os banners, as mesas e os ajustes.
+              Durante o teste você pode abrir o painel ou o cardápio de cada cópia e ver tudo chegando, como se fosse a casa. Os pedidos do teste não aparecem nos tablets, no caixa
+              nem nos relatórios da casa de verdade, e a proteção para o teste sozinha se o servidor começar a sofrer.
             </p>
           </div>
-          {company && (
-            <div className="rounded-2xl border border-line bg-white/70 p-3 text-[14px]">
-              {company.products === 0 ? (
-                <p className="text-bad">Esta empresa ainda não tem produtos no cardápio: o robô não teria o que pedir.</p>
-              ) : company.sandbox ? (
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <p className="text-muted">Cópia de teste existente: <b className="text-ink">{company.sandbox.slug}</b>, criada {dateTime(company.sandbox.createdAt)}. Será reaproveitada (as sobras do teste anterior são encerradas).</p>
-                  <div className="flex items-center gap-3">
-                    <label className="flex items-center gap-2"><input type="checkbox" checked={recreate} onChange={(e) => setRecreate(e.target.checked)} className="size-4 accent-[var(--color-brand)]" /> Recriar com o cardápio atual</label>
-                    <Button type="button" variant="ghost" small onClick={() => void descartar()} disabled={running}><Trash2 className="size-4" aria-hidden /> Descartar</Button>
-                  </div>
-                </div>
-              ) : (
-                <p className="text-muted">Na primeira vez, o robô cria a cópia de teste com {company.tables || 'as'} mesas e {company.products} produtos. O estoque não é copiado, para não marcar produtos como esgotados no meio do teste.</p>
-              )}
-            </div>
-          )}
         </section>
 
         <section>
@@ -188,9 +250,8 @@ function NovoTeste({ meta, companies, running, onStarted, reloadCompanies }: { m
           </div>
         </section>
 
-        <section className="grid gap-4 md:grid-cols-3">
-          <NumberField label="Duração do teste" value={cfg.duracaoMin} onChange={(v) => set('duracaoMin', v)} min={0.25} max={120} step={0.5} suffix="minutos" />
-          <NumberField label="Clientes no pico" hint="Pessoas ao mesmo tempo dentro da casa" value={cfg.clientesPico} onChange={(v) => set('clientesPico', Math.round(v))} min={1} max={400} suffix="pessoas" />
+        <section className="grid gap-4 md:grid-cols-2">
+          <NumberField label="Duração do teste" value={cfg.duracaoMin} onChange={(v) => set('duracaoMin', v)} min={0.25} max={120} step={0.25} suffix="minutos" />
           <NumberField label="Acelerar o relógio" hint={`${minutosTxt(cfg.duracaoMin)} de teste = ${minutosTxt(restaurante)} de restaurante`} value={cfg.velocidade} onChange={(v) => set('velocidade', v)} min={1} max={60} step={1} suffix="x" />
         </section>
 
@@ -260,9 +321,9 @@ function NovoTeste({ meta, companies, running, onStarted, reloadCompanies }: { m
         <div className="rounded-2xl bg-soft/80 p-4 text-[14px] leading-relaxed">
           <p className="font-semibold">O que vai acontecer</p>
           <p className="mt-1 text-muted">
-            Durante {minutosTxt(cfg.duracaoMin)} ({minutosTxt(restaurante)} de restaurante), até <b className="text-ink">{cfg.clientesPico} pessoas</b> ao mesmo tempo, em grupos de {cfg.grupo[0]} a {cfg.grupo[1]}.
+            Durante {minutosTxt(cfg.duracaoMin)} ({minutosTxt(restaurante)} de restaurante), {sel.length > 1 ? <>{sel.length} casas lotam juntas, com até <b className="text-ink">{total} pessoas</b> no servidor ao mesmo tempo</> : <>até <b className="text-ink">{total || '—'} pessoas</b> ao mesmo tempo</>}, em grupos de {cfg.grupo[0]} a {cfg.grupo[1]}.
             Cada visita dura uns {minutosTxt(Math.round(visita))} de restaurante (cerca de {minutosTxt(Math.max(0.1, Math.round((visita / cfg.velocidade) * 10) / 10))} de teste), com ~{pedidos.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} pedidos por pessoa.
-            {company && mesas > 0 && cfg.clientesPico > mesas * pessoasPorMesa && <> Com {mesas} mesas cabem umas {Math.round(mesas * pessoasPorMesa)} pessoas: quem chegar com a casa lotada vai embora (o relatório conta).</>}
+            {lotam.length > 0 && <> {lotam.map((e) => `${e.c.name} (${e.c.tables} mesas, cabem umas ${Math.round(e.c.tables * pessoasPorMesa)})`).join(', ')}: quem chegar com a casa lotada vai embora (o relatório conta).</>}
             {' '}Cozinha, garçom e caixa trabalham sozinhos, com as telas ao vivo abertas.
           </p>
         </div>
@@ -270,7 +331,8 @@ function NovoTeste({ meta, companies, running, onStarted, reloadCompanies }: { m
         {error && <ErrorBox message={error} />}
         <div className="flex flex-wrap items-center justify-end gap-3">
           {running && <p className="text-[14px] text-muted">Já tem um teste rodando. Um por vez.</p>}
-          <Button type="submit" variant="primary" loading={busy} disabled={running || !company || company.products === 0}><Play className="size-4" aria-hidden /> Ligar o robô</Button>
+          {semProduto.length > 0 && <p className="text-[14px] text-bad">Tire {semProduto.map((e) => e.c.name).join(', ')}: sem produtos no cardápio.</p>}
+          <Button type="submit" variant="primary" loading={busy} disabled={running || !sel.length || semProduto.length > 0}><Play className="size-4" aria-hidden /> {sel.length > 1 ? `Ligar ${sel.length} robôs` : 'Ligar o robô'}</Button>
         </div>
       </form>
     </Card>
@@ -282,6 +344,7 @@ export default function LoadTests() {
   const meta = useLoad(() => api<LoadMeta>('/platform/load-tests/meta'))
   const companies = useLoad(() => api<{ companies: TestableCompany[] }>('/platform/load-tests/companies'))
   const runs = useLoad(() => api<{ running: { id: string } | null; runs: RunRow[] }>('/platform/load-tests'))
+  const maquina = useLoad(() => api<{ machine: Machine }>('/platform/load-tests/machine'))
   // Enquanto um teste roda, a lista se atualiza sozinha.
   const rodando = runs.data?.running ?? null
   useEffect(() => {
@@ -296,7 +359,8 @@ export default function LoadTests() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Testes" subtitle="Robô que simula um dia cheio numa empresa, para ver se o servidor e o sistema aguentam." />
+      <PageHeader title="Testes" subtitle="Robô que simula um dia cheio em uma ou várias empresas ao mesmo tempo, para ver se o servidor e o sistema aguentam." />
+      {maquina.data && <Maquina m={maquina.data.machine} />}
       {rodando && (
         <Link to={`/testes/${rodando.id}`} className="flex items-center gap-3 rounded-2xl border border-info/30 bg-info-soft p-4 text-info">
           <Activity className="size-5 animate-pulse" aria-hidden />
@@ -318,10 +382,10 @@ export default function LoadTests() {
                 <li key={r.id} className="border-t border-line first:border-t-0">
                   <Link to={`/testes/${r.id}`} className="grid gap-2 px-4 py-3 hover:bg-white/60 md:grid-cols-[1.4fr_1fr_1fr_auto] md:items-center">
                     <div className="min-w-0">
-                      <p className="truncate font-semibold">{r.company?.name ?? 'Empresa removida'}</p>
-                      <p className="text-[13px] text-muted">{dateTime(r.startedAt)}{r.by ? ` · @${r.by}` : ''}</p>
+                      <p className="truncate font-semibold">{r.companies.length > 1 ? `${r.companies.length} empresas: ${r.companies.join(', ')}` : r.companies[0] ?? r.company?.name ?? 'Empresa removida'}</p>
+                      <p className="text-[13px] text-muted">{dateTime(r.startedAt)}{r.by ? ` · @${r.by}` : ''}{r.machine?.hostname ? ` · ${r.machine.ambiente === 'produção' ? 'servidor' : 'computador'} ${r.machine.hostname}` : ''}</p>
                     </div>
-                    <p className="text-[13px] text-muted">{minutosTxt(r.config.duracaoMin)} · até {r.config.clientesPico} clientes · {PERFIS[r.config.perfil]?.label ?? r.config.perfil} · {r.config.velocidade}x</p>
+                    <p className="text-[13px] text-muted">{minutosTxt(r.config.duracaoMin)} · {r.headline ? `pico de ${r.headline.clientesPico} clientes` : `até ${r.config.clientesPico} clientes`} · {PERFIS[r.config.perfil]?.label ?? r.config.perfil} · {r.config.velocidade}x</p>
                     <p className="text-[13px] tabular-nums text-muted">
                       {r.headline ? <>{r.headline.req.toLocaleString('pt-BR')} req · {r.headline.pctErro.toLocaleString('pt-BR')}% erros · p95 {r.headline.p95Tipico ?? '—'} ms</> : '—'}
                     </p>

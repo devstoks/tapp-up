@@ -14,7 +14,7 @@
 import { randomUUID } from 'node:crypto'
 import http from 'node:http'
 import { parentPort, workerData } from 'node:worker_threads'
-import { curva, explicarFalha, sorteador, type LoadTestConfig } from '../../shared/loadtest.js'
+import { curva, explicarFalha, histAdd, histNew, sorteador, type Hist, type LoadTestConfig } from '../../shared/loadtest.js'
 
 export type WorkerInput = {
   target: string // http://127.0.0.1:porta
@@ -27,24 +27,32 @@ export type WorkerInput = {
   tokens: { caixa: string; cozinha: string; garcom: string }
 }
 
+/** Números de uma ação até agora (o histograma permite somar empresas diferentes). */
+export type ActionRaw = { acao: string; n: number; erros: number; max: number; hist: Hist; falhas: Record<string, number> }
 export type ActionStat = { acao: string; n: number; erros: number; p50: number; p95: number; p99: number; max: number; falhas: Record<string, number> }
 export type Failure = { s: number; acao: string; metodo: string; rota: string; status: number; code: string | null; msg: string | null; titulo: string; porque: string; grave: boolean }
 export type WorkerWindow = {
   s: number; clientes: number; alvo: number; chegadas: number; semMesa: number
-  req: number; erros: number; errosGraves: number; p50: number; p95: number; max: number
+  req: number; erros: number; errosGraves: number; hist: Hist; max: number
   pedidos: number; pagos: number; aoVivo: number
 }
 export type WorkerMsg =
-  | { t: 'janela'; janela: WorkerWindow; acoes: ActionStat[]; totais: Totais }
+  | { t: 'janela'; janela: WorkerWindow; acoes: ActionRaw[]; totais: Totais }
   | { t: 'falha'; falha: Failure }
   | { t: 'marco'; s: number; texto: string; tipo: 'info' | 'atencao' | 'ruim' }
-  | { t: 'fim'; acoes: ActionStat[]; totais: Totais }
+  | { t: 'atividade'; s: number; texto: string; tipo: Atividade }
+  | { t: 'fim'; acoes: ActionRaw[]; totais: Totais }
+
+/** O que aparece no "Acontecendo agora" da tela do teste. */
+export type Atividade = 'chegada' | 'pedido' | 'cozinha' | 'pronto' | 'entregue' | 'chamado' | 'conta' | 'pago' | 'avaliacao' | 'fidelidade' | 'lotado'
 
 export type Totais = {
   pessoas: number; grupos: number; semMesa: number; visitasCompletas: number; pedidos: number; comandas: number; comandasPagas: number
   contaNaoFechou: number; chamados: number; fidelidade: number; avaliacoes: number; pagamentos: number; recebidoCentavos: number
   aoVivoAbertas: number; aoVivoFalhas: number; aoVivoQuedas: number; avisosRecebidos: number
   cozinhaViuP50: number | null; cozinhaViuP95: number | null; req: number; erros: number; errosGraves: number
+  /** tempo até a cozinha ver cada pedido, em faixas (para somar várias empresas) */
+  cozinhaViuHist: Hist
 }
 
 const input = workerData as WorkerInput
@@ -72,13 +80,13 @@ const ativo = () => !parando && performance.now() - inicio < DURACAO_MS
 const vivo = () => !terminado
 
 // ───────────── Medidas ─────────────
-type Acum = { tempos: number[]; erros: number; falhas: Map<string, number> }
+type Acum = { n: number; max: number; hist: Hist; erros: number; falhas: Map<string, number> }
 const porAcao = new Map<string, Acum>()
-let janela = { req: 0, erros: 0, errosGraves: 0, tempos: [] as number[], chegadas: 0, semMesa: 0, pedidos: 0, pagos: 0 }
+let janela = { req: 0, erros: 0, errosGraves: 0, hist: histNew(), max: 0, chegadas: 0, semMesa: 0, pedidos: 0, pagos: 0 }
 const totais: Totais = {
   pessoas: 0, grupos: 0, semMesa: 0, visitasCompletas: 0, pedidos: 0, comandas: 0, comandasPagas: 0, contaNaoFechou: 0, chamados: 0, fidelidade: 0,
   avaliacoes: 0, pagamentos: 0, recebidoCentavos: 0, aoVivoAbertas: 0, aoVivoFalhas: 0, aoVivoQuedas: 0, avisosRecebidos: 0,
-  cozinhaViuP50: null, cozinhaViuP95: null, req: 0, erros: 0, errosGraves: 0,
+  cozinhaViuP50: null, cozinhaViuP95: null, req: 0, erros: 0, errosGraves: 0, cozinhaViuHist: histNew(),
 }
 let falhasEnviadas = 0
 let clientesNaCasa = 0
@@ -89,15 +97,24 @@ const atrasosCozinha: number[] = []
 
 const enviar = (m: WorkerMsg) => parentPort?.postMessage(m)
 const marco = (texto: string, tipo: 'info' | 'atencao' | 'ruim' = 'info') => enviar({ t: 'marco', s: Math.round(agoraS()), texto, tipo })
+/** "Acontecendo agora": no máximo 3 por segundo, para não inundar a tela (o que passa disso só não aparece na lista). */
+let atividadeSeg = 0, atividadeN = 0
+const contar = (tipo: Atividade, texto: string) => {
+  const seg = Math.floor(agoraS())
+  if (seg !== atividadeSeg) { atividadeSeg = seg; atividadeN = 0 }
+  if (++atividadeN > 3) return
+  enviar({ t: 'atividade', s: Math.round(agoraS()), texto, tipo })
+}
+const nomeProduto = new Map<string, string>()
 
 const percentil = (ordenado: number[], p: number) => (ordenado.length ? ordenado[Math.min(ordenado.length - 1, Math.floor((p / 100) * ordenado.length))]! : 0)
 
 function registrar(acao: string, metodo: string, rota: string, r: Resp, esperados: number[]) {
   let a = porAcao.get(acao)
-  if (!a) porAcao.set(acao, (a = { tempos: [], erros: 0, falhas: new Map() }))
-  a.tempos.push(r.ms)
+  if (!a) porAcao.set(acao, (a = { n: 0, max: 0, hist: histNew(), erros: 0, falhas: new Map() }))
+  a.n++; a.max = Math.max(a.max, r.ms); histAdd(a.hist, r.ms)
   janela.req++; totais.req++
-  janela.tempos.push(r.ms)
+  histAdd(janela.hist, r.ms); janela.max = Math.max(janela.max, r.ms)
   if (esperados.includes(r.status)) return
   const code = r.status === 0 ? (r.erro ?? null) : (r.body?.code ?? null)
   const exp = explicarFalha(r.status, code)
@@ -113,21 +130,17 @@ function registrar(acao: string, metodo: string, rota: string, r: Resp, esperado
   }
 }
 
-function estatisticas(): ActionStat[] {
-  return [...porAcao.entries()].map(([acao, a]) => {
-    const t = [...a.tempos].sort((x, y) => x - y)
-    return { acao, n: t.length, erros: a.erros, p50: Math.round(percentil(t, 50)), p95: Math.round(percentil(t, 95)), p99: Math.round(percentil(t, 99)), max: Math.round(t.at(-1) ?? 0), falhas: Object.fromEntries(a.falhas) }
-  }).sort((x, y) => y.n - x.n)
+function estatisticas(): ActionRaw[] {
+  return [...porAcao.entries()].map(([acao, a]) => ({ acao, n: a.n, erros: a.erros, max: Math.round(a.max), hist: [...a.hist], falhas: Object.fromEntries(a.falhas) }))
 }
 
 function fecharJanela(): WorkerWindow {
-  const t = janela.tempos.sort((a, b) => a - b)
   const w: WorkerWindow = {
     s: Math.round(agoraS()), clientes: clientesNaCasa, alvo: Math.round(cfg.clientesPico * alvoCurva(Math.min(1, (performance.now() - inicio) / DURACAO_MS))),
     chegadas: janela.chegadas, semMesa: janela.semMesa, req: janela.req, erros: janela.erros, errosGraves: janela.errosGraves,
-    p50: Math.round(percentil(t, 50)), p95: Math.round(percentil(t, 95)), max: Math.round(t.at(-1) ?? 0), pedidos: janela.pedidos, pagos: janela.pagos, aoVivo: aoVivoAgora,
+    hist: janela.hist, max: Math.round(janela.max), pedidos: janela.pedidos, pagos: janela.pagos, aoVivo: aoVivoAgora,
   }
-  janela = { req: 0, erros: 0, errosGraves: 0, tempos: [], chegadas: 0, semMesa: 0, pedidos: 0, pagos: 0 }
+  janela = { req: 0, erros: 0, errosGraves: 0, hist: histNew(), max: 0, chegadas: 0, semMesa: 0, pedidos: 0, pagos: 0 }
   const a = [...atrasosCozinha].sort((x, y) => x - y)
   totais.cozinhaViuP50 = a.length ? Math.round(percentil(a, 50)) : null
   totais.cozinhaViuP95 = a.length ? Math.round(percentil(a, 95)) : null
@@ -261,6 +274,7 @@ let produtos: Produto[] = []
 async function carregarCardapio() {
   const r = await chamar('GET', '/api/tenant/menu')
   const cats = (r.body?.categories ?? []) as any[]
+  for (const p of cats.flatMap((c) => c.products ?? []) as any[]) nomeProduto.set(p.id, p.name)
   produtos = cats.flatMap((c) => c.products ?? []).filter((p: any) => !p.soldOut).map((p: any) => ({
     id: p.id,
     grupos: (p.options ?? []).map((g: any) => ({ min: g.minSelect ?? 0, max: g.maxSelect ?? 1, ids: (g.choices ?? []).map((c: any) => c.id) })),
@@ -356,9 +370,11 @@ async function pessoa(mesa: Mesa, lider: boolean, tamanhoGrupo: number): Promise
     let feitos = 0
     const pedir = async () => {
       const t0 = performance.now()
-      const r = await ir('cliente: fazer pedido', 'POST', '/orders', { idempotencyKey: randomUUID(), tabId, name: nome, items: itens(nome) })
+      const lista = itens(nome)
+      const r = await ir('cliente: fazer pedido', 'POST', '/orders', { idempotencyKey: randomUUID(), tabId, name: nome, items: lista })
       if (r.status === 200 || r.status === 201) {
         feitos++; totais.pedidos++; janela.pedidos++
+        contar('pedido', `Mesa ${mesa.number} · ${nome} pediu ${lista.map((i) => `${i.quantity > 1 ? `${i.quantity}× ` : ''}${nomeProduto.get(i.productId) ?? 'um item'}`).join(', ')}`)
         const id = r.body?.order?.id as string | undefined
         if (id) { enviadoEm.set(id, t0); casar(id) }
         return true
@@ -373,7 +389,7 @@ async function pessoa(mesa: Mesa, lider: boolean, tamanhoGrupo: number): Promise
     if (vaiFidelidade) {
       await dormir(minutos([0.2, 1.5]))
       const f = await ir('cliente: criar cartão fidelidade', 'POST', '/loyalty/join', { name: `${nome} Teste`, phone: `219${String(++seqTel).padStart(8, '0')}`, consent: true }, [200, 201, 409])
-      if (f.status === 200 || f.status === 201) totais.fidelidade++
+      if (f.status === 200 || f.status === 201) { totais.fidelidade++; contar('fidelidade', `Mesa ${mesa.number} · ${nome} entrou no clube de fidelidade`) }
     }
     let chamou = false
     // (Quando o líder pede a conta, a tela de todos mostra "conta pedida": ninguém pede mais.)
@@ -383,14 +399,14 @@ async function pessoa(mesa: Mesa, lider: boolean, tamanhoGrupo: number): Promise
       if (vaiChamar && !chamou) {
         chamou = true
         const b = await ir('cliente: chamar o garçom', 'POST', '/bell', {}, [200, 201])
-        if (b.status === 201) totais.chamados++
+        if (b.status === 201) { totais.chamados++; contar('chamado', `Mesa ${mesa.number} chamou o garçom`) }
       }
       await olharComanda()
       await pedir()
     }
     if (vaiChamar && !chamou) {
       const b = await ir('cliente: chamar o garçom', 'POST', '/bell', {}, [200, 201])
-      if (b.status === 201) totais.chamados++
+      if (b.status === 201) { totais.chamados++; contar('chamado', `Mesa ${mesa.number} chamou o garçom`) }
     }
     mesa.pedindo = Math.max(0, mesa.pedindo - 1)
 
@@ -401,6 +417,7 @@ async function pessoa(mesa: Mesa, lider: boolean, tamanhoGrupo: number): Promise
       while ((mesa.pedindo > 0 || mesa.faltamEntrar > 0) && performance.now() < limite && !parando) await dormir(1000)
       await dormir(minutos(cfg.tempos.ateAConta))
       mesa.contaPedida = true
+      contar('conta', `Mesa ${mesa.number} pediu a conta`)
       await ir('cliente: pedir a conta', 'POST', '/bill', { method: escolher(['PIX', 'CREDIT', 'DEBIT', 'CASH']), scope: 'TABLE' }, [200, 409])
     }
     // Espera o "pago" (a tela ao vivo avisa; uma olhada de vez em quando garante).
@@ -409,10 +426,11 @@ async function pessoa(mesa: Mesa, lider: boolean, tamanhoGrupo: number): Promise
       await dormir(Math.max(2000, 20_000 / VEL))
       await olharComanda()
     }
-    if (lider) { if (pago) { totais.comandasPagas++; janela.pagos++ } else if (!parando) { totais.contaNaoFechou++ } }
+    if (lider) { if (pago) { totais.comandasPagas++; janela.pagos++; contar('pago', `Mesa ${mesa.number} pagou a conta`) } else if (!parando) { totais.contaNaoFechou++ } }
     if (pago && temAvaliacao && chance(cfg.chances.avaliar)) {
-      const av = await ir('cliente: avaliar', 'POST', '/review', { rating: escolher([5, 5, 5, 4, 4, 3, 2, 1]), comment: chance(0.4) ? 'Teste do robô de carga' : undefined }, [200, 201, 409])
-      if (av.status === 200 || av.status === 201) totais.avaliacoes++
+      const nota = escolher([5, 5, 5, 4, 4, 3, 2, 1])
+      const av = await ir('cliente: avaliar', 'POST', '/review', { rating: nota, comment: chance(0.4) ? 'Teste do robô de carga' : undefined }, [200, 201, 409])
+      if (av.status === 200 || av.status === 201) { totais.avaliacoes++; contar('avaliacao', `Mesa ${mesa.number} avaliou: ${'★'.repeat(nota)}${'☆'.repeat(5 - nota)}`) }
     }
     if (pago) {
       await ir('cliente: ir embora', 'POST', '/leave', {}, [200])
@@ -436,12 +454,14 @@ async function grupo() {
   const livres = mesas.filter((m) => !m.ocupada && !m.suja)
   if (!livres.length) {
     totais.semMesa += tamanho; janela.semMesa += tamanho
+    contar('lotado', `Casa lotada: um grupo de ${tamanho} foi embora sem mesa`)
     if (totais.semMesa === tamanho) marco('Casa lotada: um grupo chegou e não havia mesa livre.', 'atencao')
     return
   }
   const mesa = escolher(livres)
   mesa.ocupada = true; mesa.tabId = null; mesa.abrindo = null; mesa.pessoas = tamanho; mesa.pedindo = 0; mesa.faltamEntrar = tamanho - 1; mesa.contaPedida = false
   totais.grupos++
+  contar('chegada', `Mesa ${mesa.number}: ${tamanho === 1 ? 'chegou 1 pessoa' : `chegou um grupo de ${tamanho}`}`)
   try {
     const todos: Promise<boolean>[] = [pessoa(mesa, true, tamanho)]
     for (let i = 1; i < tamanho; i++) todos.push(dormir(minutos([0.05, 1])).then(() => pessoa(mesa, false, tamanho)))
@@ -483,8 +503,13 @@ function equipe() {
   const cozinha = tablet('cozinha', coz, async () => {
     const r = await adm('cozinha: ver pedidos', coz, 'GET', '/orders')
     for (const o of (r.body?.orders ?? []) as any[]) {
-      if (o.status === 'RECEIVED' && depois(`${o.id}:R`, [0.1, 1])) await adm('cozinha: começar a preparar', coz, 'POST', `/orders/${o.id}/status`, { status: 'PREPARING' }, [200, 409])
-      else if (o.status === 'PREPARING' && depois(`${o.id}:P`, cfg.tempos.preparo)) await adm('cozinha: marcar pronto', coz, 'POST', `/orders/${o.id}/status`, { status: 'READY' }, [200, 409])
+      if (o.status === 'RECEIVED' && depois(`${o.id}:R`, [0.1, 1])) {
+        const x = await adm('cozinha: começar a preparar', coz, 'POST', `/orders/${o.id}/status`, { status: 'PREPARING' }, [200, 409])
+        if (x.status === 200) contar('cozinha', `Cozinha começou o pedido ${o.number} (mesa ${o.tableNumber})`)
+      } else if (o.status === 'PREPARING' && depois(`${o.id}:P`, cfg.tempos.preparo)) {
+        const x = await adm('cozinha: marcar pronto', coz, 'POST', `/orders/${o.id}/status`, { status: 'READY' }, [200, 409])
+        if (x.status === 200) contar('pronto', `Pedido ${o.number} pronto (mesa ${o.tableNumber})`)
+      }
     }
   }, (tipo, data) => {
     if (tipo === 'change' && (data?.type === 'order.created' || data?.type === 'order.sent_to_kitchen') && typeof data.orderId === 'string' && !vistoEm.has(data.orderId)) {
@@ -495,7 +520,10 @@ function equipe() {
   const garcom = tablet('garçom', gar, async () => {
     const r = await adm('garçom: ver pedidos', gar, 'GET', '/orders')
     for (const o of (r.body?.orders ?? []) as any[]) {
-      if (o.status === 'READY' && depois(`${o.id}:E`, cfg.tempos.levarAMesa)) await adm('garçom: entregar pedido', gar, 'POST', `/orders/${o.id}/status`, { status: 'DELIVERED' }, [200, 409])
+      if (o.status === 'READY' && depois(`${o.id}:E`, cfg.tempos.levarAMesa)) {
+        const x = await adm('garçom: entregar pedido', gar, 'POST', `/orders/${o.id}/status`, { status: 'DELIVERED' }, [200, 409])
+        if (x.status === 200) contar('entregue', `Garçom entregou o pedido ${o.number} na mesa ${o.tableNumber}`)
+      }
     }
     if (temSino) {
       const ch = await adm('garçom: ver chamados', gar, 'GET', '/calls')
@@ -531,7 +559,7 @@ function equipe() {
 
 function casar(id: string) {
   const a = enviadoEm.get(id), b = vistoEm.get(id)
-  if (a != null && b != null) { atrasosCozinha.push(Math.max(0, b - a)); enviadoEm.delete(id); vistoEm.delete(id) }
+  if (a != null && b != null) { atrasosCozinha.push(Math.max(0, b - a)); histAdd(totais.cozinhaViuHist, Math.max(0, b - a)); enviadoEm.delete(id); vistoEm.delete(id) }
 }
 
 // ───────────── Chegadas ─────────────

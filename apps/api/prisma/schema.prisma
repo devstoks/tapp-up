@@ -977,6 +977,10 @@ model LoadTestRun {
   failures         Json      @default("[]")
   /// Momentos marcantes (início, pico, proteção acionada, fim).
   timeline         Json      @default("[]")
+  /// As empresas do teste: [{ sourceId, sourceName, sourceSlug, sandboxId, sandboxSlug, clientesPico, mesas }]. Nulo = teste antigo (uma empresa).
+  targets          Json?
+  /// A máquina onde o teste rodou (nome, processador, memória, disco, versão do sistema).
+  server           Json?
 
   source    Company?      @relation("LoadTestSource", fields: [sourceCompanyId], references: [id], onDelete: SetNull)
   sandbox   Company?      @relation("LoadTestSandbox", fields: [sandboxCompanyId], references: [id], onDelete: SetNull)

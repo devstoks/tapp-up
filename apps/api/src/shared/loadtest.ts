@@ -20,8 +20,8 @@ export const NETWORKS = ['misto', 'wifi', '4g'] as const
 export const loadTestConfigSchema = z.object({
   /** Quanto tempo o teste dura de verdade (relógio). */
   duracaoMin: z.number().min(0.25, 'O teste precisa ter pelo menos 15 segundos.').max(120, 'No máximo 2 horas.'),
-  /** Quantas pessoas no máximo ao mesmo tempo dentro da casa. */
-  clientesPico: z.number().int().min(1).max(400, 'No máximo 400 clientes ao mesmo tempo.'),
+  /** Quantas pessoas no máximo ao mesmo tempo dentro da casa (padrão para cada empresa; cada uma pode ter o seu). */
+  clientesPico: z.number().int().min(1).max(400, 'No máximo 400 clientes ao mesmo tempo por empresa.'),
   /** Como o movimento varia durante o teste. */
   perfil: z.enum(PROFILES).default('dia-cheio'),
   /**
@@ -173,4 +173,48 @@ export type SeriesPoint = {
   atrasoP99: number | null // ms (event loop da API)
   bancoMs: number | null
   conexoesAoVivo: number // telas ao vivo abertas no servidor (todas as empresas)
+  carga: number | null // carga média do último minuto ÷ núcleos, em %
+  bancoConexoes: number | null // conexões abertas no banco
+  /** a mesma janela, empresa por empresa (chave = slug da empresa real) */
+  porEmpresa?: Record<string, { clientes: number; req: number; erros: number; p95: number; pedidos: number }>
+}
+
+// ───────────────────────── Várias empresas ─────────────────────────
+
+/** Até 8 empresas no mesmo teste (cada uma ganha uma cor fixa nos gráficos). */
+export const MAX_EMPRESAS = 8
+export const targetsSchema = z.array(z.object({
+  companyId: z.string().uuid(),
+  clientesPico: z.number().int().min(1).max(400).optional(),
+})).min(1, 'Escolha pelo menos uma empresa.').max(MAX_EMPRESAS, `No máximo ${MAX_EMPRESAS} empresas por teste.`)
+  .refine((l) => new Set(l.map((x) => x.companyId)).size === l.length, 'A mesma empresa apareceu duas vezes.')
+
+// ───────────────────────── Histograma de tempos ─────────────────────────
+/**
+ * Para juntar os tempos de várias empresas (cada uma roda num robô separado) sem mandar milhares de números: cada robô
+ * conta quantas respostas caíram em cada faixa de tempo, e as faixas de todos se somam. O percentil sai da soma.
+ * Faixas crescem 10% a cada passo, de 1 ms a ~2 min: o erro do percentil fica abaixo de 10%.
+ */
+export const HIST_EDGES: number[] = (() => {
+  const e: number[] = []
+  for (let v = 1; v < 130_000; v = Math.max(v + 1, Math.round(v * 1.1))) e.push(v)
+  return e
+})()
+export type Hist = number[]
+export const histNew = (): Hist => new Array(HIST_EDGES.length + 1).fill(0)
+export function histAdd(h: Hist, ms: number) {
+  let lo = 0, hi = HIST_EDGES.length
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (ms <= HIST_EDGES[mid]!) hi = mid; else lo = mid + 1 }
+  h[lo] = (h[lo] ?? 0) + 1
+}
+export function histMerge(into: Hist, from: Hist) { for (let i = 0; i < from.length; i++) into[i] = (into[i] ?? 0) + (from[i] ?? 0) }
+export const histCount = (h: Hist) => h.reduce((a, b) => a + b, 0)
+/** Percentil aproximado (o limite de cima da faixa onde ele cai). */
+export function histPercentile(h: Hist, p: number): number {
+  const total = histCount(h)
+  if (!total) return 0
+  const alvo = Math.ceil((p / 100) * total)
+  let acc = 0
+  for (let i = 0; i < h.length; i++) { acc += h[i] ?? 0; if (acc >= alvo) return HIST_EDGES[Math.min(i, HIST_EDGES.length - 1)]! }
+  return HIST_EDGES.at(-1)!
 }

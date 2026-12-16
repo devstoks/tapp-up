@@ -13,6 +13,8 @@ describe('testes de carga (robô)', { skip: !adminUrl && 'defina TEST_DATABASE_U
   let h: Awaited<ReturnType<typeof createHarness>>
   let A: Co
   let B: Co
+  let C: Co
+  let fotoProduto = ''
   const panel = (method: string, path: string, body?: unknown, cookie?: string) => h.call(method, `/api/platform/load-tests${path}`, { cookie: cookie ?? h.panel, ...(body === undefined ? {} : { body }) })
   // Relógio do restaurante 60x mais rápido: 20 s de teste = 20 min de casa.
   const rapido = { duracaoMin: 0.34, clientesPico: 10, perfil: 'constante', velocidade: 60, grupo: [1, 3], rede: '4g',
@@ -31,6 +33,23 @@ describe('testes de carga (robô)', { skip: !adminUrl && 'defina TEST_DATABASE_U
     await h.db.optionChoice.createMany({ data: [{ companyId: A.id, groupId: g.id, name: 'Integral' }, { companyId: A.id, groupId: g.id, name: 'Vegetal', priceDeltaCents: 200 }] })
     for (let i = 1; i <= 6; i++) await h.mkTable(A, String(i))
     await h.adm(A, 'PUT', '/loyalty/program', { body: { active: true, stampsNeeded: 5, rewardLabel: 'Café grátis', rewardCents: 800, minPurchaseCents: 0 } })
+    // A cara da casa: logo, foto do produto, banner e vitrine (a cópia tem que sair igual).
+    const { writeImage } = await import('./lib/files.js')
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 1)])
+    const logo = await writeImage(h.cfg, A.id, png, 'png')
+    fotoProduto = await writeImage(h.cfg, A.id, png, 'png')
+    await h.db.storedFile.createMany({ data: [
+      { companyId: A.id, kind: 'BRAND_LOGO', fileName: logo, mime: 'image/png', bytes: png.length },
+      { companyId: A.id, kind: 'PRODUCT_IMAGE', fileName: fotoProduto, mime: 'image/png', bytes: png.length, productId: p1 },
+    ] })
+    const ban = await h.db.banner.create({ data: { companyId: A.id, title: 'Promo do dia', action: 'PRODUCT', productId: p1 } })
+    const vit = await h.db.showcase.create({ data: { companyId: A.id, kind: 'CUSTOM', title: 'Mais pedidos', mode: 'MANUAL', productIds: [p1] } })
+    await h.db.companySettings.upsert({ where: { companyId: A.id }, update: { menuLayout: [`s:${vit.id}`, `c:${cat}`] }, create: { companyId: A.id, menuLayout: [`s:${vit.id}`, `c:${cat}`] } })
+    void ban
+    C = await h.mkCompany('carga-segunda', { features: ['waiter_bell', 'staff_panel'] })
+    const catC = await h.mkCategory(C, 'Lanches')
+    await h.mkProduct(C, catC, { name: 'X-Tudo', priceCents: 2500 })
+    for (let i = 1; i <= 4; i++) await h.mkTable(C, String(i))
   })
   after(async () => { await h.ctx.loadTests.waitIdle(); await h?.close() })
 
@@ -130,7 +149,79 @@ describe('testes de carga (robô)', { skip: !adminUrl && 'defina TEST_DATABASE_U
     for (const p of phones) p.close()
   })
 
+  it('várias empresas ao mesmo tempo: cada uma na sua cópia, com a cara da casa; ver como a casa; relatório para IA', async () => {
+    const maq = await panel('GET', '/machine')
+    assert.equal(maq.status, 200)
+    assert.ok(maq.body.machine.processador.nucleos >= 1 && maq.body.machine.hostname)
+
+    const r = await panel('POST', '', { targets: [{ companyId: A.id, clientesPico: 6 }, { companyId: C.id, clientesPico: 4 }], config: { ...rapido, duracaoMin: 0.3 } })
+    assert.equal(r.status, 201, JSON.stringify(r.body))
+    const live = (await panel('GET', `/${r.body.id}`)).body.run
+    assert.equal(live.live, true)
+    assert.equal(live.targets.length, 2)
+    const tA = live.targets.find((t: any) => t.sourceId === A.id), tC = live.targets.find((t: any) => t.sourceId === C.id)
+    assert.ok(tA && tC && tA.sandboxId !== tC.sandboxId)
+    assert.ok(live.server.hostname)
+
+    // A cópia tem logo, a foto do produto (no disco também), o banner, a vitrine e a ordem do cardápio apontando para ela mesma.
+    const files = await h.db.storedFile.findMany({ where: { companyId: tA.sandboxId } })
+    assert.deepEqual(files.map((f) => f.kind).sort(), ['BRAND_LOGO', 'PRODUCT_IMAGE'])
+    assert.ok(!files.some((f) => f.fileName === fotoProduto), 'nome novo no disco')
+    const { existsSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    assert.ok(files.every((f) => existsSync(join(h.cfg.uploadDir, tA.sandboxId, f.fileName))))
+    const prodCopia = await h.db.product.findFirstOrThrow({ where: { companyId: tA.sandboxId, name: 'Espresso' } })
+    assert.equal(files.find((f) => f.kind === 'PRODUCT_IMAGE')!.productId, prodCopia.id)
+    const banner = await h.db.banner.findFirstOrThrow({ where: { companyId: tA.sandboxId } })
+    assert.equal(banner.productId, prodCopia.id)
+    const vit = await h.db.showcase.findFirstOrThrow({ where: { companyId: tA.sandboxId } })
+    assert.deepEqual(vit.productIds, [prodCopia.id])
+    const cfgCopia = await h.db.companySettings.findUniqueOrThrow({ where: { companyId: tA.sandboxId } })
+    const catCopia = await h.db.category.findFirstOrThrow({ where: { companyId: tA.sandboxId } })
+    assert.deepEqual(cfgCopia.menuLayout, [`s:${vit.id}`, `c:${catCopia.id}`])
+
+    // Ver como a casa: código de uso único, só na cópia certa.
+    const code = (await panel('POST', `/sandboxes/${tA.sandboxId}/enter`)).body.code as string
+    assert.ok(code)
+    const errado = await h.t(tC.sandboxSlug, 'GET', `/api/tenant/auth/load-test-enter?code=${code}`)
+    assert.equal(errado.status, 401) // gastou o código na casa errada
+    const code2 = (await panel('POST', `/sandboxes/${tA.sandboxId}/enter`)).body.code as string
+    const entrou = await h.t(tA.sandboxSlug, 'GET', `/api/tenant/auth/load-test-enter?code=${code2}`)
+    assert.equal(entrou.status, 302)
+    assert.equal(entrou.headers.location, '/admin')
+    const me = await h.t(tA.sandboxSlug, 'GET', '/api/tenant/auth/me', { cookie: entrou.cookie })
+    assert.equal(me.status, 200)
+    assert.match(me.body.user.name, /Observador/)
+    assert.equal((await h.t(tA.sandboxSlug, 'GET', `/api/tenant/auth/load-test-enter?code=${code2}`)).status, 401) // uma vez só
+    // Empresa de verdade nunca: nem gera código.
+    assert.equal((await panel('POST', `/sandboxes/${A.id}/enter`)).status, 404)
+
+    await h.ctx.loadTests.waitIdle()
+    const d = (await panel('GET', `/${r.body.id}`)).body.run
+    assert.equal(d.status, 'DONE', d.endReason)
+    assert.equal(d.summary.errosGraves, 0, JSON.stringify(d.failures.slice(0, 5)))
+    assert.equal(d.porEmpresa.length, 2)
+    for (const e of d.porEmpresa) assert.ok(e.req > 0 && e.pedidos > 0, JSON.stringify(e))
+    assert.equal(d.summary.req, d.porEmpresa.reduce((n: number, e: any) => n + e.req, 0))
+    assert.ok(d.series.some((p: any) => p.porEmpresa && Object.keys(p.porEmpresa).length === 2))
+    assert.ok(d.atividade.length > 0 && d.atividade.some((x: any) => x.tipo === 'pedido'))
+    assert.equal(await h.db.order.count({ where: { companyId: { in: [A.id, C.id] } } }), 0)
+
+    const rep = await panel('GET', `/${r.body.id}/report.md`)
+    assert.equal(rep.status, 200)
+    assert.match(String(rep.headers['content-type']), /text\/markdown/)
+    const md = rep.raw.toString('utf8')
+    assert.match(md, /## Máquina onde o teste rodou/)
+    assert.match(md, /## Cada empresa/)
+    assert.match(md, /## Pedido de análise/)
+    assert.ok(!md.includes(code2) && !/company_token|jwt/i.test(md))
+    const hist = (await panel('GET', '')).body.runs[0]
+    assert.equal(hist.companies.length, 2)
+  })
+
   it('valida a configuração e exige a permissão', async () => {
+    assert.equal((await panel('POST', '', { targets: [{ companyId: A.id }, { companyId: A.id }], config: rapido })).status, 400)
+    assert.equal((await panel('POST', '', { targets: [], config: rapido })).status, 400)
     assert.equal((await panel('POST', '', { companyId: A.id, config: { duracaoMin: 500, clientesPico: 10 } })).status, 400)
     assert.equal((await panel('POST', '', { companyId: A.id, config: { duracaoMin: 1, clientesPico: 10, tempos: { preparo: [5, 1] } } })).status, 400)
     const { ROLE_PRESETS } = await import('./shared/catalog.js')
