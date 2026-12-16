@@ -65,6 +65,8 @@ model PlatformUser {
   createdAt          DateTime     @default(now())
   updatedAt          DateTime     @updatedAt
 
+  loadTestRuns LoadTestRun[]
+
   @@map("platform_users")
 }
 
@@ -97,6 +99,10 @@ model Company {
   brandPreset        String        @default("laranja")
   createdAt          DateTime      @default(now())
   updatedAt          DateTime      @updatedAt
+  /// Cópia de teste usada pelo robô de carga (painel → Testes). Não aparece na lista de empresas nem nas cobranças.
+  isLoadTest         Boolean       @default(false)
+  /// De qual empresa real esta cópia de teste foi feita.
+  loadTestOfId       String?       @db.Uuid
 
   /// Em qual servidor (VPS) a empresa mora. É por aqui que o painel único gerencia empresas espalhadas.
   serverId String @db.Uuid
@@ -104,8 +110,13 @@ model Company {
   server   Server           @relation(fields: [serverId], references: [id], onDelete: Restrict)
   features CompanyFeature[]
   charges  Charge[]
+  loadTestOf     Company?      @relation("LoadTestCopies", fields: [loadTestOfId], references: [id], onDelete: SetNull)
+  loadTestCopies Company[]     @relation("LoadTestCopies")
+  loadTestRunsAsSource  LoadTestRun[] @relation("LoadTestSource")
+  loadTestRunsAsSandbox LoadTestRun[] @relation("LoadTestSandbox")
 
   @@index([serverId])
+  @@index([loadTestOfId])
   @@map("companies")
 }
 
@@ -943,4 +954,34 @@ model Showcase {
   @@unique([id, companyId])
   @@index([companyId, position])
   @@map("showcases")
+}
+
+/// Uma execução do robô de carga (painel → Testes). Tudo o que a tela de resultado mostra fica aqui.
+model LoadTestRun {
+  id               String    @id @default(uuid()) @db.Uuid
+  sourceCompanyId  String?   @db.Uuid
+  sandboxCompanyId String?   @db.Uuid
+  createdById      String?   @db.Uuid
+  /// RUNNING | DONE | STOPPED (parado à mão) | ABORTED (a proteção parou) | FAILED (o robô não conseguiu rodar)
+  status           String    @default("RUNNING")
+  config           Json
+  startedAt        DateTime  @default(now())
+  endedAt          DateTime?
+  endReason        String?
+  summary          Json?
+  /// Um ponto a cada 5 s: clientes, chegadas, requisições, erros, tempos, processador, memória...
+  series           Json      @default("[]")
+  /// Números por ação (entrar na mesa, fazer pedido...).
+  actions          Json      @default("[]")
+  /// Falhas registradas (até 300), com o porquê.
+  failures         Json      @default("[]")
+  /// Momentos marcantes (início, pico, proteção acionada, fim).
+  timeline         Json      @default("[]")
+
+  source    Company?      @relation("LoadTestSource", fields: [sourceCompanyId], references: [id], onDelete: SetNull)
+  sandbox   Company?      @relation("LoadTestSandbox", fields: [sandboxCompanyId], references: [id], onDelete: SetNull)
+  createdBy PlatformUser? @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([startedAt])
+  @@map("load_test_runs")
 }

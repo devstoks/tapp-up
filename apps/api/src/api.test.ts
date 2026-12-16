@@ -570,8 +570,9 @@ describe('API da plataforma (Postgres real)', { skip }, () => {
 
     it('empresas das tabelas do restaurante não podem ter chave estrangeira para "companies" (cada servidor tem o próprio banco)', async () => {
       // Regra do multi-servidor: no servidor secundário, a tabela "companies" existe vazia. Qualquer tabela de DADOS do restaurante
-      // (cardápio, pedidos...) que apontasse para ela com FK não aceitaria gravar. Estas três são do painel e podem ter FK.
-      const permitidas = new Set(['company_features', 'charges', 'audit_logs'])
+      // (cardápio, pedidos...) que apontasse para ela com FK não aceitaria gravar. Estas são do painel e podem ter FK
+      // (load_test_runs e a cópia de teste em companies: o robô de carga só existe no servidor principal).
+      const permitidas = new Set(['company_features', 'charges', 'audit_logs', 'load_test_runs', 'companies'])
       const r = await db.$queryRaw<{ tabela: string }[]>`
         SELECT DISTINCT cl.relname AS tabela
         FROM pg_constraint c

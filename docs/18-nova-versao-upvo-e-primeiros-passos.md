@@ -219,6 +219,8 @@ Aplica de uma vez o resto do que foi desenhado no canvas (menos o painel da UPVO
 
 **v23c:** na lista de novos pedidos, a **observação de cada item é um campo de texto sempre à vista** (rótulo "Observação", exemplo "Ex.: sem açúcar"), no lugar do link pequeno. Grava ao sair do campo ou no Enter. Só o site muda.
 
+**v23d (avisos no celular):** novidade de pedido ou do garçom com o app aberto **desce um aviso no topo da tela** (some em 6 s, tocar abre as Notificações, arrastar para cima fecha); o sino continua guardando tudo. Com o celular bloqueado ou em outro app/aba, sai o **aviso do sistema do celular** — para isso a pessoa toca em "Ativar" no cartão "Avisar no celular" (tela de Notificações) e o navegador pede a permissão. Usa um service worker mínimo (`apps/web/public/sw.js`, sem cache). Limites: precisa de HTTPS; no iPhone só funciona com o cardápio adicionado à Tela de Início; com o navegador totalmente fechado não chega (isso pede Web Push com servidor, numa próxima rodada). Promoções ficam só no sino. Só o site muda.
+
 ## 6. O que ficou de fora (de propósito)
 
 

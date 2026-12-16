@@ -81,7 +81,7 @@ export function companyRoutes({ db, cfg, tenants }: Ctx) {
 
   r.get('/', requirePermission('companies.read'), async (req, res) => {
     const q = parse(z.object({ search: z.string().trim().max(80).optional(), status: z.enum(STATUSES).optional() }), req.query)
-    const where: Prisma.CompanyWhereInput = {}
+    const where: Prisma.CompanyWhereInput = { isLoadTest: false } // cópias de teste do robô de carga ficam em Testes
     if (q.status) where.status = q.status
     if (q.search) where.OR = [{ name: { contains: q.search, mode: 'insensitive' } }, { slug: { contains: q.search.toLowerCase() } }]
     const companies = await db.company.findMany({

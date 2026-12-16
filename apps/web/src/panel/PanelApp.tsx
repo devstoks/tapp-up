@@ -1,4 +1,4 @@
-import { Building2, CircleUser, History, LayoutDashboard, Server, Users } from 'lucide-react'
+import { Building2, CircleUser, FlaskConical, History, LayoutDashboard, Server, Users } from 'lucide-react'
 import { useEffect } from 'react'
 import { BrowserRouter, NavLink, Navigate, Route, Routes } from 'react-router-dom'
 import Account from './Account'
@@ -11,6 +11,8 @@ import Login from './Login'
 import Overview from './Overview'
 import Servers from './Servers'
 import Team from './Team'
+import LoadTests from './loadtest/LoadTests'
+import LoadTestDetail from './loadtest/LoadTestDetail'
 import { AuthProvider, useAuth } from './auth'
 import { Card, Spinner, ToastProvider, cx } from './ui'
 
@@ -29,6 +31,7 @@ function Shell({ brand }: { brand: string }) {
     { to: '/empresas', label: 'Empresas', icon: Building2, show: can('companies.read') },
     { to: '/servidores', label: 'Servidores', short: 'Servidor', icon: Server, show: can('companies.read') },
     { to: '/atividade', label: 'Atividade', short: 'Log', icon: History, show: can('audit.read') },
+    { to: '/testes', label: 'Testes', icon: FlaskConical, show: can('tests.run') },
     { to: '/equipe', label: 'Equipe', icon: Users, show: can('team.manage') },
     { to: '/conta', label: 'Conta', icon: CircleUser, show: true },
   ].filter((i) => i.show)
@@ -69,6 +72,8 @@ function Shell({ brand }: { brand: string }) {
             <Route path="/empresas/:id/identidade" element={<CompanyIdentity />} />
             <Route path="/servidores" element={<Servers />} />
             <Route path="/atividade" element={<Activity />} />
+            <Route path="/testes" element={<LoadTests />} />
+            <Route path="/testes/:id" element={<LoadTestDetail />} />
             <Route path="/equipe" element={<Team />} />
             <Route path="/conta" element={<Account />} />
             <Route path="*" element={<Navigate to="/" replace />} />

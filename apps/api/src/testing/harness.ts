@@ -36,6 +36,7 @@ export async function createHarness(adminUrl: string, deps: Deps = {}, cfgOver: 
   const made = createApp(db, cfg, deps)
   const server = made.app.listen(0)
   const port = (server.address() as AddressInfo).port
+  made.ctx.loadTests.target = `http://127.0.0.1:${port}`
 
   const call = (method: string, path: string, o: CallOpts = {}) =>
     new Promise<Res>((resolve, reject) => {

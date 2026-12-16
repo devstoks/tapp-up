@@ -1,7 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { AnimatePresence, motion } from 'framer-motion'
 import { BellRing, Check, ChevronRight, Plus } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { ApiError, api, errMsg } from '../lib/api'
 import { brl } from '../lib/format'
@@ -14,7 +14,8 @@ import type { BillMethod, BillScope } from './customer/types'
 import { billChoiceLabel } from './customer/billLabels'
 import { BottomNav, type Screen } from './customer/BottomNav'
 import { Cardapio } from './customer/Cardapio'
-import { Notificacoes } from './customer/Notificacoes'
+import { NotifPopup, Notificacoes } from './customer/Notificacoes'
+import { showPhoneNotify, warmPhoneNotify } from '../lib/phoneNotify'
 import { useNotifications } from './customer/notifications'
 import { Home } from './customer/Home'
 import { Perfil } from './customer/Perfil'
@@ -159,6 +160,23 @@ function PublicMenuScreens({ tenant }: { tenant: TenantInfo }) {
   const allBanners = useMemo(() => menu.data?.banners ?? [], [menu.data?.banners])
   const notif = useNotifications(slug, code, state, allBanners)
   const [notifOpen, setNotifOpen] = useState(false)
+  // Novidade nova (pedido, garçom) com o app aberto: desce o aviso no topo e, se a pessoa liberou, o aviso do sistema do celular.
+  // Promoções ficam só no sino. O que já existia ao abrir o app não vira aviso.
+  const [popup, setPopup] = useState<(typeof notif.list)[number] | null>(null)
+  const seenNotif = useRef<Set<string> | null>(null)
+  useEffect(() => { warmPhoneNotify() }, [])
+  useEffect(() => {
+    if (seenNotif.current === null) { seenNotif.current = new Set(notif.list.map((n) => n.id)); return }
+    const fresh = notif.list.filter((n) => !seenNotif.current!.has(n.id))
+    fresh.forEach((n) => seenNotif.current!.add(n.id))
+    const show = fresh.filter((n) => !n.read && n.kind !== 'promo')
+    if (show.length === 0) return
+    const top = show[0]!
+    // App na tela: o aviso desce dentro do app. Celular bloqueado ou em outro app/aba: o aviso do sistema.
+    if (document.visibilityState === 'visible') { if (!notifOpen) setPopup(top) }
+    else for (const n of show) void showPhoneNotify({ title: n.title, body: n.text, tag: n.id, icon: menu.data?.company.logoUrl ?? null })
+  }, [notif.list]) // eslint-disable-line react-hooks/exhaustive-deps
+  const closePopup = useCallback(() => setPopup(null), [])
   const tab = state?.tab ?? null
   const phase = state?.phase ?? null
   const hasCode = !!code
@@ -773,6 +791,7 @@ function PublicMenuScreens({ tenant }: { tenant: TenantInfo }) {
         <BottomNav screen={screen} onGo={setScreen} canComanda={canComanda} draftCount={cart.count} onOpenComanda={() => openComanda()} />
 
         <AnimatePresence>
+          <NotifPopup n={popup} onClose={closePopup} onOpen={() => { setPopup(null); setNotifOpen(true) }} />
           {notifOpen && (
             <Notificacoes
               list={notif.list} onClose={() => { setNotifOpen(false); notif.markAllRead() }} onMarkAll={notif.markAllRead}

@@ -1,6 +1,7 @@
-import { motion } from 'framer-motion'
-import { ArrowLeft, Bell, CheckCircle2, ChefHat, ConciergeBell, Tag, XCircle } from 'lucide-react'
-import { useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
+import { ArrowLeft, Bell, BellRing, CheckCircle2, ChefHat, ConciergeBell, Tag, X, XCircle } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { askPhoneNotify, phoneNotifyState } from '../../lib/phoneNotify'
 import { ago, type Notif } from './notifications'
 import { cn } from './ui/cn'
 import { NIGHT } from './ui/night'
@@ -63,6 +64,7 @@ export function Notificacoes({ list, onClose, onMarkAll, onOpenPromo }: { list: 
         ))}
       </div>
       <div className="flex flex-col gap-5 px-5">
+        <PhoneNotifyCard />
         {group('Novas', fresh)}
         {group('Mais cedo', old)}
         {shown.length === 0 && (
@@ -74,5 +76,56 @@ export function Notificacoes({ list, onClose, onMarkAll, onOpenPromo }: { list: 
         )}
       </div>
     </motion.div>
+  )
+}
+
+/** Liga os avisos do sistema no celular (o botão aparece só quando o aparelho deixa e a pessoa ainda não respondeu). */
+export function PhoneNotifyCard({ className }: { className?: string }) {
+  const [st, setSt] = useState(phoneNotifyState)
+  if (st !== 'default') return null
+  return (
+    <div className={cn('flex items-center gap-3 rounded-2xl border border-c-line bg-c-card p-3.5', className)} data-testid="phone-notify-card">
+      <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[var(--menu-accent)]/14 text-c-accent-ink"><BellRing className="size-5" strokeWidth={1.9} aria-hidden /></span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[14.5px] font-semibold leading-tight">Avisar no celular</span>
+        <span className={cn('block text-[12.5px] leading-snug', NIGHT.muted)}>O aviso aparece no topo da tela quando o pedido sair da cozinha.</span>
+      </span>
+      <button type="button" onClick={async () => { await askPhoneNotify(); setSt(phoneNotifyState()) }} className="h-10 shrink-0 rounded-full bg-[var(--menu-accent)] px-4 text-[14px] font-bold text-c-on-accent active:scale-95">Ativar</button>
+    </div>
+  )
+}
+
+/**
+ * O aviso que desce do topo da tela quando chega uma novidade com o app aberto (pedido na cozinha, saiu, entregue, garçom...).
+ * Some sozinho em 6 s; tocar abre as Notificações; arrastar para cima fecha. O sino continua guardando tudo.
+ */
+export function NotifPopup({ n, onOpen, onClose }: { n: Notif | null; onOpen: () => void; onClose: () => void }) {
+  useEffect(() => {
+    if (!n) return
+    const t = window.setTimeout(onClose, 6000)
+    return () => window.clearTimeout(t)
+  }, [n, onClose])
+  return (
+    <AnimatePresence>
+      {n && (
+        <motion.div
+          key={n.id} role="status" aria-live="polite" data-testid="notif-popup"
+          className="absolute inset-x-3 top-[calc(env(safe-area-inset-top)+10px)] z-[70]"
+          initial={{ y: -120, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -120, opacity: 0 }} transition={{ type: 'spring', damping: 26, stiffness: 320 }}
+          drag="y" dragConstraints={{ top: 0, bottom: 0 }} dragElastic={{ top: 0.6, bottom: 0 }} onDragEnd={(_, i) => { if (i.offset.y < -30) onClose() }}
+        >
+          <div className="flex items-start gap-3 rounded-[22px] border border-c-line bg-c-card/95 p-3.5 text-c-text shadow-[0_14px_40px_rgba(0,0,0,0.28)] backdrop-blur-md">
+            <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-start gap-3 text-left">
+              <NotifIcon n={n} />
+              <span className="min-w-0 flex-1">
+                <span className="block text-[15px] font-bold leading-tight">{n.title}</span>
+                <span className={cn('mt-0.5 block text-[13px] leading-snug', NIGHT.muted)}>{n.text}</span>
+              </span>
+            </button>
+            <button type="button" onClick={onClose} aria-label="Fechar aviso" className="-mr-1 -mt-1 grid size-9 shrink-0 place-items-center rounded-full text-c-text/50"><X className="size-4" aria-hidden /></button>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   )
 }

@@ -61,11 +61,17 @@ export function individualBillsOf(devices: { name: string | null; label: string;
 
 export function tenantStaffRoutes({ db, events }: Ctx) {
   const r = Router()
+  // Telas ao vivo da EQUIPE por empresa. Antes o limite contava também os celulares dos clientes (que usam o mesmo
+  // canal de avisos): com a casa cheia (30+ celulares), um tablet da cozinha que caía do Wi-Fi não conseguia voltar
+  // (429). Achado pelo robô de carga. Agora o limite vale só para os tablets da equipe.
+  const staffStreams = new Map<string, number>()
 
   // ───────────── Tempo real (SSE) ─────────────
   r.get('/stream', (req, res) => {
     const companyId = req.tenant!.id
-    if (events.count(companyId) >= MAX_STREAMS_PER_COMPANY) throw new HttpError(429, 'Telas ao vivo demais abertas. Feche alguma.', 'STREAM_LIMIT')
+    const abertas = staffStreams.get(companyId) ?? 0
+    if (abertas >= MAX_STREAMS_PER_COMPANY) throw new HttpError(429, 'Telas ao vivo demais abertas. Feche alguma.', 'STREAM_LIMIT')
+    staffStreams.set(companyId, abertas + 1)
 
     res.status(200)
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8')
@@ -91,7 +97,13 @@ export function tenantStaffRoutes({ db, events }: Ctx) {
     const ping = setInterval(() => send(': ping\n\n'), PING_MS)
     const expire = setTimeout(() => res.end(), MAX_STREAM_MS)
     const forget = events.addStream(() => res.end())
+    let contada = true
     function cleanup() {
+      if (contada) {
+        contada = false
+        const n = (staffStreams.get(companyId) ?? 1) - 1
+        if (n <= 0) staffStreams.delete(companyId); else staffStreams.set(companyId, n)
+      }
       clearInterval(ping)
       clearTimeout(expire)
       unsub()

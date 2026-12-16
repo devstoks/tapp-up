@@ -13,6 +13,8 @@ import { publicIdentity } from './lib/identity.js'
 import { LoginGuard } from './lib/limiter.js'
 import { TenantCache, localTenantLoader, remoteTenantLoader, requireActiveTenant, tenantMiddleware } from './lib/tenant.js'
 import { auditRoutes } from './routes/audit.js'
+import { loadTestRoutes } from './routes/loadTests.js'
+import { LoadTestRunner } from './lib/loadtest/runner.js'
 import { authRoutes } from './routes/auth.js'
 import { chargeRoutes } from './routes/charges.js'
 import { companyRoutes } from './routes/companies.js'
@@ -43,7 +45,7 @@ import { tenantHistoryRoutes } from './routes/tenantHistory.js'
 import { FEATURE_CATALOG, PERMISSIONS, ROLE_PRESETS, resolveHost } from './shared/catalog.js'
 import { BRAND_PRESETS, NICHES, nichePreview } from './shared/identity.js'
 
-export type Ctx = { db: Db; cfg: Config; guard: LoginGuard; tenants: TenantCache; control: Control; events: EventHub }
+export type Ctx = { db: Db; cfg: Config; guard: LoginGuard; tenants: TenantCache; control: Control; events: EventHub; loadTests: LoadTestRunner }
 
 /**
  * Defesa contra CSRF (outro site mandando o navegador do usuário fazer uma ação):
@@ -71,7 +73,9 @@ export type Deps = { controlFetch?: typeof fetch; /** Só para testes: troca a c
 export function createApp(db: Db, cfg: Config, deps: Deps = {}) {
   const loader = cfg.role === 'node' ? remoteTenantLoader(cfg, deps.controlFetch) : localTenantLoader(db)
   const control = cfg.role === 'node' ? remoteControl(cfg, deps.controlFetch) : localControl(db)
-  const ctx: Ctx = { db, cfg, guard: new LoginGuard(), tenants: new TenantCache(loader), control, events: new EventHub() }
+  const tenants = new TenantCache(loader)
+  const events = new EventHub()
+  const ctx: Ctx = { db, cfg, guard: new LoginGuard(), tenants, control, events, loadTests: new LoadTestRunner(db, cfg, events, tenants) }
   const app = express()
   app.set('trust proxy', cfg.trustProxy)
   app.use(helmet())
@@ -177,6 +181,7 @@ export function createApp(db: Db, cfg: Config, deps: Deps = {}) {
     secured.use(chargeRoutes(ctx))
     secured.use('/team', teamRoutes(ctx))
     secured.use('/audit', auditRoutes(ctx))
+    secured.use('/load-tests', loadTestRoutes(ctx)) // robô de carga (painel → Testes)
     platform.use(secured)
     app.use('/api/platform', platform)
 

@@ -19,6 +19,7 @@ export const PERMISSIONS = [
   { key: 'audit.write', label: 'Registrar atualizações no log' },
   { key: 'servers.manage', label: 'Gerenciar servidores (cadastrar, trocar chave, mover empresas entre servidores)' },
   { key: 'team.manage', label: 'Gerenciar a equipe da UPVO (contas e acessos)' },
+  { key: 'tests.run', label: 'Rodar o robô de testes de carga (numa cópia de teste da empresa)' },
 ] as const
 
 export type Permission = (typeof PERMISSIONS)[number]['key']

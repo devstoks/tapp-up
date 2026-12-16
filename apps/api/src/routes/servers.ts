@@ -36,7 +36,7 @@ export function serverRoutes({ db, tenants }: Ctx) {
   r.get('/', requirePermission('companies.read'), async (_req, res) => {
     const [servers, counts] = await Promise.all([
       db.server.findMany({ orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }] }),
-      db.company.groupBy({ by: ['serverId'], _count: { _all: true } }),
+      db.company.groupBy({ by: ['serverId'], where: { isLoadTest: false }, _count: { _all: true } }),
     ])
     const now = Date.now()
     res.json({
