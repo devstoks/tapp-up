@@ -286,11 +286,21 @@ export async function loyaltyBlockForCustomer(
   if (!program || !program.active) return null
   const card = await cardForToken(q, companyId, o.token)
   const onTab = o.tabId && o.joined ? await tabCardIds(q, companyId, o.tabId) : []
+  return loyaltyBlockFrom(program, card, onTab, o)
+}
+
+/** O mesmo bloco, montado com o que já foi lido (o programa e os cartões da comanda podem vir do cache ao vivo). */
+export function loyaltyBlockFrom(
+  program: { stampsNeeded: number; rewardLabel: string; rewardCents: number; minPurchaseCents: number },
+  card: { id: string; name: string; stamps: number } | null, onTab: string[],
+  o: { tabId: string | null; joined: boolean; canLinkNow: boolean },
+) {
+  const myId = card?.id
   return {
     stampsNeeded: program.stampsNeeded, rewardLabel: program.rewardLabel, rewardCents: program.rewardCents, minPurchaseCents: program.minPurchaseCents,
     consentVersion: CONSENT_VERSION,
     card: card ? { name: card.name, stamps: card.stamps } : null,
-    tab: o.tabId && o.joined ? { linked: onTab.length > 0, mine: card != null && onTab.includes(card.id) } : null,
+    tab: o.tabId && o.joined ? { linked: onTab.length > 0, mine: myId != null && onTab.includes(myId) } : null,
     /** O celular pode criar/ligar um cartão agora? (está na comanda, ela ainda aceita e ainda não tem cartão) */
     canJoin: o.joined && o.canLinkNow && onTab.length === 0,
   }

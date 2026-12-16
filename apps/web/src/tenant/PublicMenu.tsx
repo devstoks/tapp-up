@@ -101,13 +101,17 @@ function PublicMenuScreens({ tenant }: { tenant: TenantInfo }) {
   const [catFocus, setCatFocus] = useState<{ categoryId: string; n: number } | null>(null)
   const customerTheme = useCustomerTheme()
   useEffect(() => { if (menu.data?.theme) customerTheme.setCompanyDefault(menu.data.theme) }, [menu.data?.theme]) // eslint-disable-line react-hooks/exhaustive-deps
-  // Quem deixa o cardápio aberto e volta depois (ou a casa que acabou de trocar o tema no painel) vê a cor nova sem precisar recarregar.
+  // A casa trocou o tema no painel: na mesa, o tema vem junto do estado da mesa (que já se atualiza pelo aviso ao vivo).
+  // Antes cada celular baixava o cardápio INTEIRO a cada 30 s só para conferir a cor: com a casa cheia era o maior peso do servidor.
+  useEffect(() => { if (table.state?.theme) customerTheme.setCompanyDefault(table.state.theme) }, [table.state?.theme]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Fora da mesa (cardápio de vitrine, sem QR): confere a cor ao voltar para a aba e, no máximo, a cada 5 min.
   useEffect(() => {
+    if (code) return
     const check = () => { if (document.visibilityState === 'visible') api<{ theme?: MenuThemePref }>('/tenant/menu').then(m => { if (m.theme) customerTheme.setCompanyDefault(m.theme) }).catch(() => {}) }
     document.addEventListener('visibilitychange', check)
-    const t = window.setInterval(check, 30000)
+    const t = window.setInterval(check, 5 * 60_000)
     return () => { document.removeEventListener('visibilitychange', check); window.clearInterval(t) }
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [code]) // eslint-disable-line react-hooks/exhaustive-deps
   /** Feed do produto (fotos em tela cheia) e a personalização (Escolhas → Revisão). */
   const [story, setStory] = useState<MenuProduct | null>(null)
   const [flow, setFlow] = useState<MenuProduct | null>(null)

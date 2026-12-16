@@ -11,6 +11,7 @@ import { MB, companyUsage } from '../lib/storageUsage.js'
 import { FEATURE_CATALOG, featureDef, monthlyBreakdown, slugProblem, todayInSaoPaulo } from '../shared/catalog.js'
 import { DEFAULT_PRESET_ID, isNicheKey, isPresetId } from '../shared/identity.js'
 import { buildCompanyExport } from '../lib/exportPackage.js'
+import { copyCompany } from '../lib/companyCopy.js'
 import type { Ctx } from '../app.js'
 
 const STATUSES = ['ONBOARDING', 'ACTIVE', 'SUSPENDED', 'CANCELED'] as const
@@ -54,7 +55,7 @@ const patchSchema = z.object({
   clearCompanyBrandPreset: z.literal(true).optional(),
 })
 
-export function companyRoutes({ db, cfg, tenants }: Ctx) {
+export function companyRoutes({ db, cfg, tenants, loadTests }: Ctx) {
   const r = Router()
 
   /** Situação de pagamento de uma empresa a partir das cobranças pendentes. */
@@ -80,14 +81,16 @@ export function companyRoutes({ db, cfg, tenants }: Ctx) {
   }
 
   r.get('/', requirePermission('companies.read'), async (req, res) => {
-    const q = parse(z.object({ search: z.string().trim().max(80).optional(), status: z.enum(STATUSES).optional() }), req.query)
-    const where: Prisma.CompanyWhereInput = { isLoadTest: false } // cópias de teste do robô de carga ficam em Testes
+    const q = parse(z.object({ search: z.string().trim().max(80).optional(), status: z.enum(STATUSES).optional(), kind: z.enum(['real', 'clones']).optional() }), req.query)
+    // Cópias do robô de carga ficam em Testes; empresas apagadas somem de tudo.
+    const where: Prisma.CompanyWhereInput = { isLoadTest: false, archivedAt: null }
     if (q.status) where.status = q.status
+    if (q.kind) where.isClone = q.kind === 'clones'
     if (q.search) where.OR = [{ name: { contains: q.search, mode: 'insensitive' } }, { slug: { contains: q.search.toLowerCase() } }]
     const companies = await db.company.findMany({
       where,
       orderBy: { createdAt: 'desc' },
-      include: { features: { where: { enabled: true }, select: { featureKey: true } }, server: { select: { id: true, name: true, isPrimary: true } } },
+      include: { features: { where: { enabled: true }, select: { featureKey: true } }, server: { select: { id: true, name: true, isPrimary: true } }, cloneOf: { select: { id: true, name: true } } },
     })
     const canBilling = can(req, 'billing.read')
     const pending = canBilling
@@ -104,7 +107,7 @@ export function companyRoutes({ db, cfg, tenants }: Ctx) {
       companies: companies.map((c) => ({
         id: c.id, slug: c.slug, name: c.name, status: c.status, tablesCount: c.tablesCount, contractMonths: c.contractMonths,
         niche: c.niche, brandPreset: c.brandPreset, logoPath: logoOf.get(c.id) ?? null,
-        server: c.server,
+        server: c.server, isClone: c.isClone, cloneOf: c.cloneOf,
         features: c.features.map((f) => f.featureKey),
         storage: { usedBytes: Number(c.storageUsedBytes), quotaBytes: c.storageQuotaMb * MB },
         payment: canBilling ? paymentState(pending.filter((p) => p.companyId === c.id), today) : null,
@@ -340,6 +343,65 @@ export function companyRoutes({ db, cfg, tenants }: Ctx) {
       await writeAudit(db, { action: 'company.brand_changed', actor, company: c, ip: req.ip, summary: `${at(actor)} removeu o ${kind === 'logo' ? 'logo' : 'banner'} da empresa ${c.name}` })
     }
     res.json({ brand: await brandOf(c.id, true) })
+  })
+
+  // ───────────── Gerar empresas de teste (clonar) ─────────────
+  // Cada uma recebe o cardápio, as fotos, a vitrine e os ajustes da empresa base, com o número de mesas pedido.
+  r.post('/:id/clone', requirePermission('companies.write'), async (req, res) => {
+    const id = uuidParam(req.params.id)
+    const body = parse(z.object({
+      mesas: z.array(z.number().int().min(1, 'Cada empresa precisa de pelo menos 1 mesa.').max(300, 'No máximo 300 mesas por empresa.')).min(1, 'Gere pelo menos 1 empresa.').max(30, 'No máximo 30 empresas de cada vez.'),
+      nome: text(60).min(2, 'Informe o nome base.').optional(),
+      prefixo: z.string().trim().toLowerCase().max(30).optional(),
+    }), req.body)
+    const base = await db.company.findUnique({ where: { id }, include: { server: true } })
+    if (!base || base.isLoadTest || base.archivedAt) throw new HttpError(404, 'Empresa não encontrada.', 'NOT_FOUND')
+    if (!base.server.isPrimary) throw new HttpError(409, 'Só dá para clonar empresas do servidor principal (as fotos moram no servidor de cada empresa).', 'CONFLICT')
+    const nome = body.nome ?? base.name.replace(/ · teste \d+$/, '')
+    const prefixo = (body.prefixo || `${base.slug.replace(/-t\d+$/, '')}-t`).replace(/[^a-z0-9-]/g, '').replace(/-+$/, '') || 'teste'
+    const problem = slugProblem(`${prefixo}-1`)
+    if (problem) throw new HttpError(400, `Endereço: ${problem}`, 'VALIDATION')
+    // Os endereços já usados com este começo (inclusive de empresas apagadas: o endereço fica reservado).
+    const usados = new Set((await db.company.findMany({ where: { slug: { startsWith: `${prefixo}-` } }, select: { slug: true } })).map((c) => c.slug))
+    let n = 0
+    const proximo = () => { do n++; while (usados.has(`${prefixo}-${n}`)); usados.add(`${prefixo}-${n}`); return n }
+    const actor = actorOf(req)
+    const criadas: { id: string; slug: string; name: string; mesas: number }[] = []
+    for (const mesas of body.mesas) {
+      const k = proximo()
+      const c = await copyCompany(db, cfg, base.id, { kind: 'clone', slug: `${prefixo}-${k}`, name: `${nome} · teste ${k}`, mesas, actor, ip: req.ip })
+      criadas.push({ id: c.id, slug: c.slug, name: c.name, mesas })
+    }
+    res.status(201).json({ companies: criadas })
+  })
+
+  // ───────────── Apagar várias de uma vez ─────────────
+  // Nada é removido do banco (os livros do sistema são só de acréscimo e o histórico precisa ficar): a empresa sai do ar
+  // na hora (cancelada), some de todas as listas e o endereço fica reservado. Empresa de verdade exige digitar APAGAR.
+  r.post('/archive', requirePermission('companies.status'), async (req, res) => {
+    const body = parse(z.object({ ids: z.array(z.string().uuid()).min(1, 'Escolha pelo menos uma empresa.').max(200), confirmacao: z.string().trim().optional() }), req.body)
+    const ids = [...new Set(body.ids)]
+    const list = await db.company.findMany({ where: { id: { in: ids }, isLoadTest: false, archivedAt: null } })
+    if (list.length !== ids.length) throw new HttpError(404, 'Alguma empresa da lista não foi encontrada (talvez já tenha sido apagada). Atualize a página.', 'NOT_FOUND')
+    const reais = list.filter((c) => !c.isClone)
+    if (reais.length && body.confirmacao !== 'APAGAR') throw new HttpError(400, `Tem ${reais.length} empresa(s) de verdade na seleção: digite APAGAR para confirmar.`, 'CONFIRM_REQUIRED')
+    if (loadTests.usesAny(ids)) throw new HttpError(409, 'Uma dessas empresas está num teste de carga rodando agora. Espere terminar ou pare o teste.', 'TEST_RUNNING')
+    const actor = actorOf(req)
+    const now = new Date()
+    const copias = await db.company.findMany({ where: { loadTestOfId: { in: ids }, isLoadTest: true, status: { not: 'CANCELED' } }, select: { id: true, slug: true } })
+    await db.$transaction(async (tx) => {
+      for (const c of list) {
+        await tx.company.update({ where: { id: c.id }, data: { status: 'CANCELED', statusReason: c.status === 'CANCELED' ? c.statusReason : 'Apagada pelo painel', archivedAt: now } })
+        await writeAudit(tx, {
+          action: 'company.archived', actor, company: c, ip: req.ip,
+          summary: `${at(actor)} apagou a empresa ${c.isClone ? 'de teste ' : ''}${c.name} (${c.slug})`, details: { status: c.status, teste: c.isClone, emLote: list.length },
+        })
+      }
+      // As cópias do robô de carga dessas empresas saem do ar junto.
+      if (copias.length) await tx.company.updateMany({ where: { id: { in: copias.map((c) => c.id) } }, data: { status: 'CANCELED', statusReason: 'Empresa de origem apagada' } })
+    })
+    for (const c of [...list, ...copias]) tenants.invalidate(c.slug)
+    res.json({ ok: true, apagadas: list.length })
   })
 
   r.post('/:id/status', requirePermission('companies.status'), async (req, res) => {

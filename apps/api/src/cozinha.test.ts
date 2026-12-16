@@ -273,6 +273,8 @@ describe('atendente e cozinha (Postgres real)', { skip }, () => {
       assert.equal(mine.totalCents, 1705)
       assert.equal(mine.remainingCents, 1705)
       await h.db.tab.update({ where: { id: tabId }, data: { status: 'PAID', paidAt: new Date() } })
+      // (escrita direta no banco, sem passar pela API: na vida real a rota publica o aviso que vence o cache ao vivo)
+      h.ctx.events.publish(A.id, { type: 'tab.paid', tabId })
       assert.ok(!(await h.adm(A, 'GET', '/tabs')).body.tabs.some((x: any) => x.id === tabId))
       assert.ok((await h.adm(A, 'GET', '/tabs?scope=closed')).body.tabs.some((x: any) => x.id === tabId))
       assert.deepEqual((await h.adm(B, 'GET', '/tabs')).body.tabs, [])

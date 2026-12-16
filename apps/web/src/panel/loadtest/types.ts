@@ -35,7 +35,7 @@ export type EmpresaResumo = {
 }
 export type AtividadeTipo = 'chegada' | 'pedido' | 'cozinha' | 'pronto' | 'entregue' | 'chamado' | 'conta' | 'pago' | 'avaliacao' | 'fidelidade' | 'lotado'
 export type AtividadeItem = { s: number; empresa: string; cor: number; texto: string; tipo: AtividadeTipo }
-export type TestableCompany = { id: string; name: string; slug: string; status: string; tables: number; products: number; sandbox: { id: string; slug: string; createdAt: string } | null }
+export type TestableCompany = { id: string; name: string; slug: string; status: string; isClone: boolean; tables: number; products: number; sandbox: { id: string; slug: string; createdAt: string } | null }
 export type RunStatus = 'RUNNING' | 'DONE' | 'STOPPED' | 'ABORTED' | 'FAILED'
 export type RunRow = {
   id: string; status: RunStatus; config: LoadConfig; startedAt: string; endedAt: string | null; endReason: string | null

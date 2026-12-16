@@ -65,6 +65,18 @@ export const CARD_MODE_FEATURE: Record<CardMode, string | null> = { SEPARATE: nu
 // ───────────── Visão da comanda ─────────────
 /** A comanda inteira como o cliente vê. `viewerDeviceId` marca os pedidos "meus" (do próprio celular). */
 export async function loadTabView(db: Q, companyId: string, tabId: string, viewerDeviceId: string | null) {
+  const raw = await loadTabViewRaw(db, companyId, tabId)
+  return raw ? withViewer(raw, viewerDeviceId) : null
+}
+
+/** A comanda vista por um celular: marca os pedidos "meus". Não altera `raw` (que pode estar guardado no cache ao vivo). */
+export function withViewer(raw: TabViewRaw, viewerDeviceId: string | null) {
+  return { ...raw.view, orders: raw.view.orders.map((o) => ({ ...o, mine: viewerDeviceId != null && raw.owners[o.id] === viewerDeviceId })) }
+}
+
+/** A comanda sem dono de tela (`mine` falso) + de qual aparelho é cada pedido (fica só no servidor). */
+export async function loadTabViewRaw(db: Q, companyId: string, tabId: string) {
+  const viewerDeviceId: string | null = null
   const tab = await db.tab.findFirst({
     where: { id: tabId, companyId },
     include: {
@@ -75,7 +87,7 @@ export async function loadTabView(db: Q, companyId: string, tabId: string, viewe
   })
   if (!tab) return null
   const totals = tabTotals({ orders: tab.orders, payments: tab.payments, serviceFeeBps: tab.serviceFeeBps })
-  return {
+  const view = {
     id: tab.id,
     status: tab.status,
     tableNumber: tab.table.number,
@@ -95,7 +107,9 @@ export async function loadTabView(db: Q, companyId: string, tabId: string, viewe
     })),
     payments: tab.payments.map((p) => ({ id: p.id, method: p.method, amountCents: p.amountCents, approvedAt: p.approvedAt })),
   }
+  return { view, owners: Object.fromEntries(tab.orders.map((o) => [o.id, o.deviceId])) as Record<string, string | null> }
 }
+export type TabViewRaw = NonNullable<Awaited<ReturnType<typeof loadTabViewRaw>>>
 export type TabView = NonNullable<Awaited<ReturnType<typeof loadTabView>>>
 
 /** Próximo número de pedido da empresa ("senha"). Chamar SEMPRE com `lockCompany` ativo na transação, senão dois pedidos simultâneos pegam o mesmo número. */

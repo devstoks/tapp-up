@@ -1,4 +1,4 @@
-import { Plus, Search } from 'lucide-react'
+import { CopyPlus, Plus, Search, Trash2, X } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, errMsg } from '../lib/api'
@@ -9,11 +9,55 @@ import type { CompanyRow, CompanyStatus, ServerRow } from '../lib/types'
 import { useAuth } from './auth'
 import { PaymentBadge, STATUS_LABEL, StatusChip } from './badges'
 import { StorageBar } from './StorageBar'
-import { Badge, Button, Empty, ErrorBox, Field, Input, Modal, PageHeader, Select, Spinner, cx, CancelButton } from './ui'
+import { Badge, Button, Empty, ErrorBox, Field, Input, Modal, PageHeader, Select, Spinner, cx, CancelButton, useToast } from './ui'
+import { GerarEmpresas } from './GerarEmpresas'
 
 const linkBtn = 'inline-flex min-h-11 items-center justify-center rounded-[14px] px-4 text-sm font-semibold'
 
 const FILTERS: { value: CompanyStatus | ''; label: string }[] = [{ value: '', label: 'Todas' }, ...(['ACTIVE', 'ONBOARDING', 'SUSPENDED', 'CANCELED'] as const).map((s) => ({ value: s, label: STATUS_LABEL[s] }))]
+type Tipo = '' | 'real' | 'clones'
+
+/** Apagar várias: sai do ar na hora e some das listas. Nada é removido do banco (o histórico fica). */
+function Apagar({ lista, onClose, onDone }: { lista: CompanyRow[]; onClose: () => void; onDone: () => void }) {
+  const toast = useToast()
+  const reais = lista.filter((c) => !c.isClone)
+  const [texto, setTexto] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const ok = !reais.length || texto.trim() === 'APAGAR'
+  async function apagar() {
+    setBusy(true); setError(null)
+    try {
+      const r = await api<{ apagadas: number }>('/platform/companies/archive', { method: 'POST', body: { ids: lista.map((c) => c.id), ...(reais.length && { confirmacao: texto.trim() }) } })
+      toast(r.apagadas === 1 ? 'Empresa apagada.' : `${r.apagadas} empresas apagadas.`)
+      onDone()
+    } catch (e) { setError(errMsg(e)); setBusy(false) }
+  }
+  return (
+    <Modal title={lista.length === 1 ? `Apagar ${lista[0]!.name}?` : `Apagar ${lista.length} empresas?`} onClose={onClose}>
+      <div className="space-y-4 text-[15px]">
+        <p className="text-muted">
+          {lista.length === 1 ? 'Ela sai do ar na hora' : 'Elas saem do ar na hora'} (cardápio e painel) e {lista.length === 1 ? 'some' : 'somem'} da lista. O histórico fica guardado no sistema e os endereços continuam reservados. Não dá para desfazer pelo painel.
+        </p>
+        {lista.length > 1 && (
+          <ul className="max-h-48 overflow-auto rounded-2xl border border-line bg-white/70 px-3 py-2 text-[14px]">
+            {lista.map((c) => <li key={c.id} className="flex items-center justify-between gap-2 py-1"><span className="truncate">{c.name}</span>{c.isClone ? <Badge tone="info">Teste</Badge> : <Badge tone="bad">De verdade</Badge>}</li>)}
+          </ul>
+        )}
+        {reais.length > 0 && (
+          <Field label={`${reais.length === 1 ? 'Esta é uma empresa de verdade' : `${reais.length} são empresas de verdade`}. Digite APAGAR para confirmar.`}>
+            {(id) => <Input id={id} value={texto} onChange={(e) => setTexto(e.target.value)} autoCapitalize="characters" autoComplete="off" />}
+          </Field>
+        )}
+        {error && <ErrorBox message={error} />}
+        <div className="flex justify-end gap-2">
+          <CancelButton />
+          <Button variant="danger" onClick={() => void apagar()} loading={busy} disabled={!ok}><Trash2 className="size-4" aria-hidden /> Apagar</Button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
 
 function NewCompany({ onClose }: { onClose: () => void }) {
   const nav = useNavigate()
@@ -114,16 +158,32 @@ export default function Companies() {
   const [debounced, setDebounced] = useState('')
   const [status, setStatus] = useState<CompanyStatus | ''>('')
   const [creating, setCreating] = useState(false)
+  const [gerando, setGerando] = useState(false)
+  const [tipo, setTipo] = useState<Tipo>('')
+  const [sel, setSel] = useState<Set<string>>(new Set())
+  const [apagando, setApagando] = useState(false)
+  const podeApagar = can('companies.status')
   useEffect(() => { const t = setTimeout(() => setDebounced(search), 250); return () => clearTimeout(t) }, [search])
 
   const { data, error, loading, reload } = useLoad(
-    () => api<{ companies: CompanyRow[] }>(`/platform/companies?${new URLSearchParams({ ...(debounced && { search: debounced }), ...(status && { status }) })}`),
-    [debounced, status],
+    () => api<{ companies: CompanyRow[] }>(`/platform/companies?${new URLSearchParams({ ...(debounced && { search: debounced }), ...(status && { status }), ...(tipo && { kind: tipo }) })}`),
+    [debounced, status, tipo],
   )
+  const lista = data?.companies ?? []
+  const escolhidas = lista.filter((c) => sel.has(c.id))
+  const marcar = (id: string, on: boolean) => setSel((s) => { const n = new Set(s); if (on) n.add(id); else n.delete(id); return n })
+  const todas = lista.length > 0 && lista.every((c) => sel.has(c.id))
+  // Bases para gerar: as empresas de verdade do servidor principal (as fotos moram nele).
+  const bases = useLoad(() => (gerando ? api<{ companies: CompanyRow[] }>('/platform/companies?kind=real') : Promise.resolve(null)), [gerando])
 
   return (
     <>
-      <PageHeader title="Empresas" subtitle="Abra o painel de cada empresa ou toque em Ver mais para os detalhes e a identidade." actions={can('companies.write') && <Button variant="primary" onClick={() => setCreating(true)}><Plus className="size-4" aria-hidden /> Nova empresa</Button>} />
+      <PageHeader title="Empresas" subtitle="Abra o painel de cada empresa ou toque em Ver mais para os detalhes e a identidade." actions={can('companies.write') && (
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={() => setGerando(true)}><CopyPlus className="size-4" aria-hidden /> Gerar empresas de teste</Button>
+          <Button variant="primary" onClick={() => setCreating(true)}><Plus className="size-4" aria-hidden /> Nova empresa</Button>
+        </div>
+      )} />
 
       <div className="mb-4 space-y-3">
         <div className="relative">
@@ -134,7 +194,26 @@ export default function Companies() {
           {FILTERS.map((f) => (
             <button key={f.value} onClick={() => setStatus(f.value)} className={cx('shrink-0 rounded-full border px-3.5 py-1.5 text-sm font-medium transition', status === f.value ? 'border-brand bg-brand-soft text-brand-dark' : 'border-line bg-card text-muted hover:bg-soft')}>{f.label}</button>
           ))}
+          <span className="mx-1 w-px shrink-0 self-stretch bg-line" aria-hidden />
+          {([['', 'Todos os tipos'], ['real', 'De verdade'], ['clones', 'De teste']] as [Tipo, string][]).map(([v, l]) => (
+            <button key={v || 'todos'} onClick={() => { setTipo(v); setSel(new Set()) }} aria-pressed={tipo === v} className={cx('shrink-0 rounded-full border px-3.5 py-1.5 text-sm font-medium transition', tipo === v ? 'border-brand bg-brand-soft text-brand-dark' : 'border-line bg-card text-muted hover:bg-soft')}>{l}</button>
+          ))}
         </div>
+        {podeApagar && lista.length > 0 && (
+          <div className={cx('sticky top-2 z-20 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border px-4 py-2.5 text-sm transition', escolhidas.length ? 'border-brand/30 bg-brand-soft/90 backdrop-blur' : 'border-line bg-card/70')}>
+            <label className="flex items-center gap-2 font-medium">
+              <input type="checkbox" checked={todas} onChange={(e) => setSel(e.target.checked ? new Set(lista.map((c) => c.id)) : new Set())} className="size-4 accent-[var(--color-brand)]" />
+              {escolhidas.length ? `${escolhidas.length} ${escolhidas.length === 1 ? 'selecionada' : 'selecionadas'}` : 'Selecionar todas'}
+            </label>
+            {lista.some((c) => c.isClone) && <button type="button" onClick={() => setSel(new Set(lista.filter((c) => c.isClone).map((c) => c.id)))} className="font-medium text-brand hover:underline">Só as de teste</button>}
+            {escolhidas.length > 0 && (
+              <>
+                <button type="button" onClick={() => setSel(new Set())} className="inline-flex items-center gap-1 text-muted hover:text-ink"><X className="size-4" aria-hidden /> Limpar</button>
+                <Button variant="danger" small onClick={() => setApagando(true)} className="ml-auto"><Trash2 className="size-4" aria-hidden /> Apagar {escolhidas.length}</Button>
+              </>
+            )}
+          </div>
+        )}
       </div>
 
       {loading && !data ? <Spinner /> : error ? <ErrorBox message={error} onRetry={() => void reload()} /> : data!.companies.length === 0 ? (
@@ -142,13 +221,14 @@ export default function Companies() {
       ) : (
         <ul className="glass flex flex-col rounded-3xl px-2.5 py-2 md:px-3">
           {data!.companies.map((c) => (
-            <li key={c.id} className="flex flex-wrap items-center gap-x-5 gap-y-3 border-b border-ink/[.06] px-2 py-4 last:border-b-0">
+            <li key={c.id} className={cx('flex flex-wrap items-center gap-x-5 gap-y-3 border-b border-ink/[.06] px-2 py-4 last:border-b-0', sel.has(c.id) && 'rounded-2xl bg-brand-soft/40')}>
               <div className="flex min-w-0 flex-[1_1_250px] items-center gap-3.5">
+                {podeApagar && <input type="checkbox" checked={sel.has(c.id)} onChange={(e) => marcar(c.id, e.target.checked)} aria-label={`Selecionar ${c.name}`} className="size-4 shrink-0 accent-[var(--color-brand)]" />}
                 <LogoMark name={c.name} preset={presetOf(meta?.brandPresets, c.brandPreset)} src={logoSrc(c)} size={48} />
                 <div className="min-w-0 leading-tight">
-                  <Link to={`/empresas/${c.id}`} className="block truncate text-[17px] font-semibold hover:text-brand">{c.name}</Link>
+                  <span className="flex min-w-0 items-center gap-2"><Link to={`/empresas/${c.id}`} className="block truncate text-[17px] font-semibold hover:text-brand">{c.name}</Link>{c.isClone && <Badge tone="info">Teste</Badge>}</span>
                   <span className="block truncate text-sm text-ink/75">{meta?.niches.find((x) => x.key === c.niche)?.label ?? 'Nicho não definido'} · {c.tablesCount} {c.tablesCount === 1 ? 'mesa' : 'mesas'}</span>
-                  <span className="block truncate text-[13px] text-muted">{tenantHost(c.slug)}{!c.server.isPrimary && <> · <Badge tone="brand">{c.server.name}</Badge></>}</span>
+                  <span className="block truncate text-[13px] text-muted">{tenantHost(c.slug)}{c.cloneOf && <> · clone de {c.cloneOf.name}</>}{!c.server.isPrimary && <> · <Badge tone="brand">{c.server.name}</Badge></>}</span>
                 </div>
               </div>
               <div className="w-28 shrink-0"><StorageBar used={c.storage.usedBytes} quota={c.storage.quotaBytes} compact /><p className="mt-1 text-xs text-muted">{bytesLabel(c.storage.usedBytes)} de fotos</p></div>
@@ -162,6 +242,14 @@ export default function Companies() {
         </ul>
       )}
       {creating && <NewCompany onClose={() => setCreating(false)} />}
+      {gerando && (
+        <GerarEmpresas
+          bases={(bases.data?.companies ?? []).filter((c) => c.server.isPrimary && c.status !== 'CANCELED').map((c) => ({ id: c.id, name: c.name, slug: c.slug, tablesCount: c.tablesCount }))}
+          onClose={() => setGerando(false)}
+          onDone={() => { setGerando(false); setTipo('clones'); void reload() }}
+        />
+      )}
+      {apagando && escolhidas.length > 0 && <Apagar lista={escolhidas} onClose={() => setApagando(false)} onDone={() => { setApagando(false); setSel(new Set()); void reload() }} />}
     </>
   )
 }

@@ -182,12 +182,16 @@ function NovoTeste({ meta, companies, running, onStarted, reloadCompanies }: { m
         <section className="space-y-3">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <p className="text-[14px] font-medium">Empresas <span className="font-normal text-muted">(até {meta.maxEmpresas}, ao mesmo tempo)</span></p>
-            {sel.length > 0 && <p className="text-[13px] text-muted">{sel.length} {sel.length === 1 ? 'empresa' : 'empresas'} · até <b className="text-ink tabular-nums">{total}</b> clientes no servidor ao mesmo tempo</p>}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
+              {companies.some((c) => c.isClone) && <button type="button" onClick={() => setEscolhidas(companies.filter((c) => c.isClone && c.products > 0).slice(0, meta.maxEmpresas).map((c) => ({ id: c.id, clientes: sugestao(c, cfg.grupo) })))} className="font-medium text-brand hover:underline">Marcar as de teste</button>}
+              {sel.length > 0 && <button type="button" onClick={() => setEscolhidas([])} className="font-medium text-muted hover:text-ink">Limpar</button>}
+              {sel.length > 0 && <p className="text-muted">{sel.length} {sel.length === 1 ? 'empresa' : 'empresas'} · até <b className="text-ink tabular-nums">{total}</b> clientes no servidor ao mesmo tempo</p>}
+            </div>
           </div>
           {!companies.length ? (
             <Empty>Nenhuma empresa no ar no servidor principal para testar.</Empty>
           ) : (
-            <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-white/70">
+            <ul className="max-h-[480px] divide-y divide-line overflow-auto rounded-2xl border border-line bg-white/70">
               {companies.map((c) => {
                 const k = escolhidas.findIndex((x) => x.id === c.id)
                 const on = k >= 0
@@ -198,7 +202,7 @@ function NovoTeste({ meta, companies, running, onStarted, reloadCompanies }: { m
                       <input type="checkbox" checked={on} disabled={cheia} onChange={(e) => marcar(c, e.target.checked)} className="size-4 shrink-0 accent-[var(--color-brand)]" />
                       <span className="size-3 shrink-0 rounded-full" style={{ background: on ? cor(k) : 'transparent', boxShadow: on ? 'none' : 'inset 0 0 0 1.5px var(--color-edge, #d4d4d4)' }} aria-hidden />
                       <span className="min-w-0">
-                        <span className="block truncate text-[15px] font-semibold">{c.name}</span>
+                        <span className="flex items-center gap-2"><span className="block truncate text-[15px] font-semibold">{c.name}</span>{c.isClone && <Badge tone="info">Teste</Badge>}</span>
                         <span className="block text-[12px] text-muted">
                           {c.tables} mesas · {c.products} produtos · {c.sandbox ? <>cópia <span className="font-mono">{c.sandbox.slug}</span> de {dateTime(c.sandbox.createdAt)}</> : 'a cópia é criada na hora'}
                           {c.products === 0 && <span className="text-bad"> · sem produtos: o robô não teria o que pedir</span>}

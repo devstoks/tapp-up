@@ -222,8 +222,20 @@ export default function LoadTestDetail() {
   const errosPorS = s.map((p) => Math.round((p.erros / 5) * 10) / 10)
   const varias = run.targets.length > 1
   const clientesTotal = run.targets.length ? run.targets.reduce((n, t) => n + t.clientesPico, 0) : c.clientesPico
-  const porCasa = (f: (v: NonNullable<(typeof s)[number]['porEmpresa']>[string]) => number | null) =>
-    run.targets.map((t) => ({ nome: t.sourceName, cor: cor(t.cor), valores: s.map((p) => { const v = p.porEmpresa?.[t.sourceSlug]; return v ? f(v) : null }) }))
+  type PE = NonNullable<(typeof s)[number]['porEmpresa']>[string]
+  // Até 8 casas com cor própria; com mais, as 7 primeiras + "Outras casas" (soma ou pior valor, conforme o gráfico).
+  const porCasa = (f: (v: PE) => number | null, juntar: 'soma' | 'pior') => {
+    const cheias = run.targets.length > 8 ? run.targets.slice(0, 7) : run.targets
+    const resto = run.targets.length > 8 ? run.targets.slice(7) : []
+    const linhas = cheias.map((t) => ({ nome: t.sourceName, cor: cor(t.cor), valores: s.map((p) => { const v = p.porEmpresa?.[t.sourceSlug]; return v ? f(v) : null }) }))
+    if (resto.length) {
+      linhas.push({ nome: `Outras ${resto.length} casas (${juntar === 'soma' ? 'somadas' : 'a pior'})`, cor: '#8a8a8a', valores: s.map((p) => {
+        const v = resto.map((t) => p.porEmpresa?.[t.sourceSlug]).filter((x): x is PE => !!x).map(f).filter((x): x is number => x != null)
+        return v.length ? (juntar === 'soma' ? v.reduce((a, b) => a + b, 0) : Math.max(...v)) : null
+      }) })
+    }
+    return linhas
+  }
 
   async function parar() {
     setParando(true)
@@ -368,8 +380,8 @@ export default function LoadTestDetail() {
         <div className="grid gap-4 lg:grid-cols-2">
           {varias && (
             <>
-              <Chart titulo="Pessoas em cada casa" descricao="Quantas pessoas estavam dentro de cada empresa" tempos={tempos} unidade="pessoas" series={porCasa((v) => v.clientes)} />
-              <Chart titulo="Tempo de resposta em cada casa (p95)" descricao="95% das respostas de cada empresa saíram em até este tempo" tempos={tempos} unidade="ms" series={porCasa((v) => (v.req ? v.p95 : null))} />
+              <Chart titulo="Pessoas em cada casa" descricao="Quantas pessoas estavam dentro de cada empresa" tempos={tempos} unidade="pessoas" series={porCasa((v) => v.clientes, 'soma')} />
+              <Chart titulo="Tempo de resposta em cada casa (p95)" descricao="95% das respostas de cada empresa saíram em até este tempo" tempos={tempos} unidade="ms" series={porCasa((v) => (v.req ? v.p95 : null), 'pior')} />
             </>
           )}
           <Chart titulo="Movimento na casa" descricao="Pessoas dentro da casa e a lotação que a curva pedia" tempos={tempos} unidade="pessoas"

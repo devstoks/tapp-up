@@ -103,6 +103,14 @@ model Company {
   isLoadTest         Boolean       @default(false)
   /// De qual empresa real esta cópia de teste foi feita.
   loadTestOfId       String?       @db.Uuid
+  /// Empresa gerada no painel (Empresas → Gerar empresas / Clonar) para testes: cardápio, fotos e ajustes copiados de outra.
+  /// Aparece na lista de empresas com a etiqueta "Teste", não conta na visão geral e não tem mensalidade.
+  isClone            Boolean       @default(false)
+  /// De qual empresa este clone foi feito.
+  cloneOfId          String?       @db.Uuid
+  /// Apagada pelo painel. Os livros do sistema são só de acréscimo, então nada some do banco: a empresa sai do ar
+  /// (cancelada) e some de todas as listas. O endereço continua reservado.
+  archivedAt         DateTime?
 
   /// Em qual servidor (VPS) a empresa mora. É por aqui que o painel único gerencia empresas espalhadas.
   serverId String @db.Uuid
@@ -112,11 +120,14 @@ model Company {
   charges  Charge[]
   loadTestOf     Company?      @relation("LoadTestCopies", fields: [loadTestOfId], references: [id], onDelete: SetNull)
   loadTestCopies Company[]     @relation("LoadTestCopies")
+  cloneOf        Company?      @relation("Clones", fields: [cloneOfId], references: [id], onDelete: SetNull)
+  clones         Company[]     @relation("Clones")
   loadTestRunsAsSource  LoadTestRun[] @relation("LoadTestSource")
   loadTestRunsAsSandbox LoadTestRun[] @relation("LoadTestSandbox")
 
   @@index([serverId])
   @@index([loadTestOfId])
+  @@index([cloneOfId])
   @@map("companies")
 }
 

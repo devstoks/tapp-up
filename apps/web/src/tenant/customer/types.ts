@@ -21,6 +21,8 @@ export type TabView = {
 }
 export type TableState = {
   table: { number: string }
+  /** Tema do cardápio escolhido pela casa (vem junto do estado da mesa para o celular não precisar baixar o cardápio de novo). */
+  theme?: 'DARK' | 'LIGHT' | 'AUTO'
   phase: Phase
   /** Ids dos produtos que acabaram agora (vazio quando a casa não usa o módulo de estoque). */
   soldOut?: string[]

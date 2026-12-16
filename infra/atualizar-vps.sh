@@ -9,8 +9,10 @@ PACOTE="${1:-}"; QUAL="${2:-}"
 VPS="root@189.12.110.190"
 [ -f "$PACOTE" ] || { echo "Pacote não encontrado: $PACOTE (rode na pasta onde ele está)"; exit 1; }
 SERVICOS="web"; [ "$QUAL" = "api" ] && SERVICOS="api web"
+# A versão vem do nome do pacote (upvo-v27.tgz → v27): aparece no painel (Servidores, Testes) e no relatório dos testes.
+VERSAO="$(basename "$PACOTE" .tgz)"; VERSAO="${VERSAO#upvo-}"
 echo "1/2 Enviando $PACOTE para a VPS..."
 scp "$PACOTE" "$VPS:/root/$(basename "$PACOTE")"
 echo "2/2 Atualizando na VPS (backup, extrair, reconstruir: $SERVICOS)..."
-ssh "$VPS" "set -e; cd /opt/upvo && ./infra/backup/backup.sh && tar xzf /root/$(basename "$PACOTE") --strip-components=1 -C /opt/upvo && docker compose up -d --build $SERVICOS && docker compose ps"
+ssh "$VPS" "set -e; cd /opt/upvo && ./infra/backup/backup.sh && tar xzf /root/$(basename "$PACOTE") --strip-components=1 -C /opt/upvo && APP_VERSION=$VERSAO docker compose up -d --build $SERVICOS && docker compose ps"
 echo "Pronto. Abra o site e atualize a página."

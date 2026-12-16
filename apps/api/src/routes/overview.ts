@@ -12,7 +12,7 @@ export function overviewRoutes({ db, cfg }: Ctx) {
   const r = Router()
 
   r.get('/', requirePermission('companies.read'), async (req, res) => {
-    const byStatus = await db.company.groupBy({ by: ['status'], where: { isLoadTest: false }, _count: { _all: true } })
+    const byStatus = await db.company.groupBy({ by: ['status'], where: { isLoadTest: false, isClone: false, archivedAt: null }, _count: { _all: true } })
     const counts = { ONBOARDING: 0, ACTIVE: 0, SUSPENDED: 0, CANCELED: 0 } as Record<string, number>
     for (const g of byStatus) counts[g.status] = g._count._all
 
@@ -45,14 +45,14 @@ export function overviewRoutes({ db, cfg }: Ctx) {
     // Só conta o que está NESTE banco (empresas do servidor principal): empresas de servidor secundário guardam os pedidos lá.
     const dayStart = new Date(`${todayInSaoPaulo()}T00:00:00-03:00`)
     // Pedidos do robô de carga (cópias de teste) não entram nos números do dia.
-    const testIds = (await db.company.findMany({ where: { isLoadTest: true }, select: { id: true } })).map((c) => c.id)
+    const testIds = (await db.company.findMany({ where: { OR: [{ isLoadTest: true }, { isClone: true }] }, select: { id: true } })).map((c) => c.id)
     const [ordersToday, openTabs, hourly] = await Promise.all([
       db.order.aggregate({ where: { createdAt: { gte: dayStart }, status: { not: 'CANCELED' }, NOT: { companyId: { in: testIds } } }, _count: { _all: true }, _sum: { totalCents: true } }),
       db.tab.count({ where: { status: { in: ['OPEN', 'BILL_REQUESTED', 'PAYING'] }, NOT: { companyId: { in: testIds } } } }),
       db.$queryRaw<{ h: number; n: bigint }[]>`
         SELECT EXTRACT(HOUR FROM ("createdAt" AT TIME ZONE 'UTC' AT TIME ZONE 'America/Sao_Paulo'))::int AS h, COUNT(*) AS n
         FROM orders o WHERE "createdAt" >= ${dayStart} AND status <> 'CANCELED'
-          AND NOT EXISTS (SELECT 1 FROM companies c WHERE c.id = o."companyId" AND c."isLoadTest") GROUP BY h`,
+          AND NOT EXISTS (SELECT 1 FROM companies c WHERE c.id = o."companyId" AND (c."isLoadTest" OR c."isClone")) GROUP BY h`,
     ])
     const ordersByHour = Array.from({ length: 24 }, () => 0)
     for (const row of hourly) if (row.h >= 0 && row.h < 24) ordersByHour[row.h] = Number(row.n)
@@ -66,7 +66,7 @@ export function overviewRoutes({ db, cfg }: Ctx) {
     // ───── Servidor principal e servidores extras ─────
     const system = await systemStats(db, cfg.uploadDir)
     const servers = await db.server.findMany({ orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }], select: { id: true, name: true, isPrimary: true, active: true, lastSeenAt: true, tokenHash: true } })
-    const counts2 = await db.company.groupBy({ by: ['serverId'], where: { isLoadTest: false }, _count: { _all: true } })
+    const counts2 = await db.company.groupBy({ by: ['serverId'], where: { isLoadTest: false, isClone: false, archivedAt: null }, _count: { _all: true } })
     const now = Date.now()
     const extra = servers.filter((s) => !s.isPrimary).map((s) => ({
       id: s.id, name: s.name, active: s.active,
@@ -86,12 +86,12 @@ export function overviewRoutes({ db, cfg }: Ctx) {
     if (!system.db.ok) attention.push({ id: 'db', tone: 'bad', title: 'Banco de dados não respondeu', text: 'A consulta de teste ao banco falhou agora há pouco.', to: null })
     for (const s of extra) if (s.active && !s.online) attention.push({ id: `srv-${s.id}`, tone: 'bad', title: `Servidor ${s.name} sem sinal`, text: 'Não manda sinal de vida há mais de 3 minutos. As empresas que moram nele podem estar fora do ar.', to: '/servidores' })
     const [pendingAccess, withLogo] = await Promise.all([
-      db.company.findMany({ where: { isLoadTest: false, setupCodeHash: { not: null }, setupCodeExpiresAt: { gt: new Date() }, status: { in: ['ONBOARDING', 'ACTIVE'] } }, select: { id: true, name: true }, orderBy: { createdAt: 'desc' }, take: 5 }),
+      db.company.findMany({ where: { isLoadTest: false, isClone: false, archivedAt: null, setupCodeHash: { not: null }, setupCodeExpiresAt: { gt: new Date() }, status: { in: ['ONBOARDING', 'ACTIVE'] } }, select: { id: true, name: true }, orderBy: { createdAt: 'desc' }, take: 5 }),
       db.storedFile.findMany({ where: { kind: 'BRAND_LOGO' }, select: { companyId: true } }),
     ])
     for (const c of pendingAccess) attention.push({ id: `acc-${c.id}`, tone: 'info', title: `${c.name} ainda não entrou`, text: 'O link de primeiro acesso foi gerado e ninguém usou ainda. Vale um aviso por WhatsApp.', to: `/empresas/${c.id}` })
     const hasLogo = new Set(withLogo.map((f) => f.companyId))
-    const noLogo = await db.company.findMany({ where: { isLoadTest: false, status: { in: ['ONBOARDING', 'ACTIVE'] }, server: { isPrimary: true }, id: { notIn: [...hasLogo] } }, select: { id: true, name: true }, orderBy: { createdAt: 'desc' }, take: 5 })
+    const noLogo = await db.company.findMany({ where: { isLoadTest: false, isClone: false, archivedAt: null, status: { in: ['ONBOARDING', 'ACTIVE'] }, server: { isPrimary: true }, id: { notIn: [...hasLogo] } }, select: { id: true, name: true }, orderBy: { createdAt: 'desc' }, take: 5 })
     for (const c of noLogo) attention.push({ id: `logo-${c.id}`, tone: 'brand', title: `${c.name} sem logo`, text: 'Painel e cardápio usam só a inicial do nome. Toque para enviar o logo.', to: `/empresas/${c.id}/identidade` })
 
     res.json({ counts, billing, recent, today, ordersByHour, system, servers: { primary: servers.find((s) => s.isPrimary)?.name ?? null, extra }, attention })

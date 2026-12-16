@@ -70,7 +70,10 @@ const minutos = ([a, b]: [number, number]) => (acaso(a, b) * 60_000) / VEL
 
 const [alvoHost, alvoPortaTxt] = new URL(input.target).host.split(':')
 const alvoPorta = Number(alvoPortaTxt || 80)
-const agente = new http.Agent({ keepAlive: true, maxSockets: 2048 })
+// A API fecha uma conexão parada depois de 5 s (padrão do Node). Se o robô reaproveitar a conexão bem nesse instante, ela
+// cai (ECONNRESET) sem o servidor ter culpa. Por isso o robô larga as conexões paradas antes (4 s) e, numa leitura (GET)
+// que cai assim, tenta de novo uma vez, como o navegador faz.
+const agente = new http.Agent({ keepAlive: true, maxSockets: 2048, timeout: 4000 })
 const inicio = performance.now()
 const agoraS = () => (performance.now() - inicio) / 1000
 
@@ -148,9 +151,18 @@ function fecharJanela(): WorkerWindow {
 }
 
 // ───────────── HTTP ─────────────
-type Resp = { status: number; body: any; ms: number; erro?: string; cookies: string[] }
+type Resp = { status: number; body: any; ms: number; erro?: string; cookies: string[]; etag?: string }
 
-function chamar(metodo: string, caminho: string, o: { corpo?: unknown; cookie?: string; ip?: string } = {}): Promise<Resp> {
+async function chamar(metodo: string, caminho: string, o: { corpo?: unknown; cookie?: string; ip?: string; etag?: string } = {}): Promise<Resp> {
+  const r = await chamar1(metodo, caminho, o)
+  if (metodo === 'GET' && r.status === 0 && (r.erro === 'ECONNRESET' || r.erro === 'EPIPE')) {
+    const r2 = await chamar1(metodo, caminho, o)
+    return { ...r2, ms: r.ms + r2.ms }
+  }
+  return r
+}
+
+function chamar1(metodo: string, caminho: string, o: { corpo?: unknown; cookie?: string; ip?: string; etag?: string } = {}): Promise<Resp> {
   return new Promise((resolve) => {
     const t0 = performance.now()
     const dados = o.corpo === undefined ? undefined : JSON.stringify(o.corpo)
@@ -161,6 +173,8 @@ function chamar(metodo: string, caminho: string, o: { corpo?: unknown; cookie?: 
         ...(o.ip ? { 'x-forwarded-for': o.ip } : {}),
         ...(dados ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(dados) } : {}),
         ...(o.cookie ? { cookie: o.cookie } : {}),
+        // Como o navegador: se já tem a versão, pergunta "mudou?" (o servidor responde 304 sem corpo).
+        ...(o.etag ? { 'if-none-match': o.etag } : {}),
       },
     }, (res) => {
       const partes: Buffer[] = []
@@ -170,7 +184,8 @@ function chamar(metodo: string, caminho: string, o: { corpo?: unknown; cookie?: 
         const txt = Buffer.concat(partes).toString('utf8')
         if (txt && /json/.test(String(res.headers['content-type']))) { try { body = JSON.parse(txt) } catch { body = null } }
         const sc = res.headers['set-cookie']
-        resolve({ status: res.statusCode ?? 0, body, ms: performance.now() - t0, cookies: Array.isArray(sc) ? sc : sc ? [sc] : [] })
+        const et = res.headers.etag
+        resolve({ status: res.statusCode ?? 0, body, ms: performance.now() - t0, cookies: Array.isArray(sc) ? sc : sc ? [sc] : [], ...(typeof et === 'string' ? { etag: et } : {}) })
       })
       res.on('error', (e: NodeJS.ErrnoException) => resolve({ status: 0, body: null, ms: performance.now() - t0, erro: e.code ?? e.message, cookies: [] }))
     })
@@ -196,8 +211,8 @@ class Pote {
 }
 
 /** Chamada medida, com nome de ação para o relatório. A rota vai "limpa" (sem códigos) para agrupar. */
-async function api(acao: string, metodo: string, caminho: string, o: { corpo?: unknown; pote?: Pote; cookie?: string; ip?: string; esperados?: number[]; rota?: string } = {}) {
-  const r = await chamar(metodo, caminho, { corpo: o.corpo, cookie: o.pote?.texto ?? o.cookie, ip: o.ip })
+async function api(acao: string, metodo: string, caminho: string, o: { corpo?: unknown; pote?: Pote; cookie?: string; ip?: string; esperados?: number[]; rota?: string; etag?: string } = {}) {
+  const r = await chamar(metodo, caminho, { corpo: o.corpo, cookie: o.pote?.texto ?? o.cookie, ip: o.ip, etag: o.etag })
   o.pote?.guardar(r.cookies)
   if (!terminado) registrar(acao, metodo, o.rota ?? caminho, r, o.esperados ?? [200, 201])
   return r
@@ -324,20 +339,30 @@ async function pessoa(mesa: Mesa, lider: boolean, tamanhoGrupo: number): Promise
   const ip = ipDoCelular()
   const nome = escolher(NOMES)
   const base = `/api/tenant/table/${mesa.qr}`
-  const ir = (acao: string, metodo: string, sufixo: string, corpo?: unknown, esperados?: number[]) =>
-    api(acao, metodo, `${base}${sufixo}`, { pote, ip, corpo, esperados, rota: `/api/tenant/table/:mesa${sufixo}` })
+  const ir = (acao: string, metodo: string, sufixo: string, corpo?: unknown, esperados?: number[], etag?: string) =>
+    api(acao, metodo, `${base}${sufixo}`, { pote, ip, corpo, esperados, rota: `/api/tenant/table/:mesa${sufixo}`, etag })
   let tela: { fechar(): void } | null = null
   let fim = false
   let pago = false
-  let ultimaOlhada = 0
   let contouEntrada = lider
   const entrou = () => { if (!contouEntrada) { contouEntrada = true; mesa.faltamEntrar = Math.max(0, mesa.faltamEntrar - 1) } }
+  // Igual ao app (useTable.ts): busca a comanda quando chega o aviso ao vivo (esperando 120 ms para juntar uma rajada),
+  // e, por segurança, a cada 15 s com o ao vivo ligado. Manda o ETag: se nada mudou, o servidor responde 304.
+  let etag: string | undefined
+  let olhando = false
+  let deNovo = false
   const olharComanda = async () => {
-    if (performance.now() - ultimaOlhada < 1500) return
-    ultimaOlhada = performance.now()
-    const t = await ir('cliente: ver a comanda', 'GET', '/tab', undefined, [200, 304])
-    if (t.body?.phase === 'PAID') pago = true
+    if (olhando) { deNovo = true; return }
+    olhando = true
+    try {
+      const t = await ir('cliente: ver a comanda', 'GET', '/tab', undefined, [200, 304], etag)
+      if (t.etag) etag = t.etag
+      if (t.body?.phase === 'PAID') pago = true
+    } finally { olhando = false; if (deNovo && !fim && vivo()) { deNovo = false; void olharComanda() } }
   }
+  let espera: NodeJS.Timeout | null = null
+  const avisou = () => { if (espera) clearTimeout(espera); espera = setTimeout(() => { espera = null; void olharComanda() }, 120) }
+  const seguranca = setInterval(() => { if (!fim && vivo()) void olharComanda() }, 15_000)
   try {
     await api('cliente: abrir o cardápio', 'GET', '/api/tenant/menu', { pote, ip })
     await api('cliente: ler o QR da mesa', 'GET', base, { pote, ip, rota: '/api/tenant/table/:mesa' })
@@ -364,7 +389,7 @@ async function pessoa(mesa: Mesa, lider: boolean, tamanhoGrupo: number): Promise
     }
     mesa.pedindo++
     entrou()
-    tela = aoVivo('mesa', `${base}/stream`, () => pote.texto, ip, () => { void olharComanda() }, () => !fim && vivo())
+    tela = aoVivo('mesa', `${base}/stream`, () => pote.texto, ip, () => avisou(), () => !fim && vivo())
 
     await dormir(minutos(cfg.tempos.olharCardapio))
     let feitos = 0
@@ -401,7 +426,6 @@ async function pessoa(mesa: Mesa, lider: boolean, tamanhoGrupo: number): Promise
         const b = await ir('cliente: chamar o garçom', 'POST', '/bell', {}, [200, 201])
         if (b.status === 201) { totais.chamados++; contar('chamado', `Mesa ${mesa.number} chamou o garçom`) }
       }
-      await olharComanda()
       await pedir()
     }
     if (vaiChamar && !chamou) {
@@ -422,10 +446,7 @@ async function pessoa(mesa: Mesa, lider: boolean, tamanhoGrupo: number): Promise
     }
     // Espera o "pago" (a tela ao vivo avisa; uma olhada de vez em quando garante).
     const limitePago = performance.now() + Math.max(minutos([cfg.tempos.caixa[1] * 3, cfg.tempos.caixa[1] * 3]), 90_000)
-    while (!pago && performance.now() < limitePago && !parando) {
-      await dormir(Math.max(2000, 20_000 / VEL))
-      await olharComanda()
-    }
+    while (!pago && performance.now() < limitePago && !parando) await dormir(1000) // o aviso ao vivo (ou a olhada de 15 s) traz o "pago"
     if (lider) { if (pago) { totais.comandasPagas++; janela.pagos++; contar('pago', `Mesa ${mesa.number} pagou a conta`) } else if (!parando) { totais.contaNaoFechou++ } }
     if (pago && temAvaliacao && chance(cfg.chances.avaliar)) {
       const nota = escolher([5, 5, 5, 4, 4, 3, 2, 1])
@@ -441,7 +462,7 @@ async function pessoa(mesa: Mesa, lider: boolean, tamanhoGrupo: number): Promise
   } finally {
     entrou()
     fim = true
-    tela?.fechar()
+    tela?.fechar(); clearInterval(seguranca); if (espera) clearTimeout(espera)
     clientesNaCasa--
   }
   return pago
@@ -487,64 +508,87 @@ function equipe() {
     return performance.now() >= prazo.get(chave)!
   }
 
-  // Cada tablet: tela ao vivo + releitura quando chega aviso (como o app faz) + uma olhada de segurança a cada 10 s.
-  const tablet = (nome: string, tok: string, trabalho: () => Promise<void>, aoAviso?: (tipo: string, data: any) => void) => {
-    let pedido = false, rodando = false
-    const rodar = async () => {
-      if (rodando) { pedido = true; return }
+  // Cada tablet, igual ao app (useLiveLoad): tela ao vivo; quando chega aviso, relê a lista (esperando 250 ms para juntar
+  // uma rajada); por segurança relê a cada 60 s. Entre uma leitura e outra a "pessoa" olha a tela que já tem: o robô
+  // confere a lista guardada a cada segundo e age quando chega a hora (preparo pronto, levar à mesa, cobrar) — sem ir ao servidor.
+  const tablet = (nome: string, tok: string, trabalho: (reler: boolean) => Promise<void>, aoAviso?: (tipo: string, data: any) => void) => {
+    let rodando = false, pedido: boolean | null = null
+    const rodar = async (reler: boolean) => {
+      if (rodando) { pedido = (pedido ?? false) || reler; return }
       rodando = true
-      try { await trabalho() } catch { /* conta na ação */ } finally { rodando = false; if (pedido && vivo()) { pedido = false; setTimeout(() => void rodar(), 300) } }
+      try { await trabalho(reler) } catch { /* conta na ação */ } finally {
+        rodando = false
+        if (pedido != null && vivo()) { const r = pedido; pedido = null; void rodar(r) }
+      }
     }
-    const tela = aoVivo(nome, '/api/tenant/admin/stream', () => ck(tok), undefined, (tipo, data) => { aoAviso?.(tipo, data); if (tipo === 'change') setTimeout(() => void rodar(), 300) }, vivo, () => 60_000 + rnd() * 120_000)
-    const t = setInterval(() => void rodar(), 2000)
-    return { fechar() { clearInterval(t); tela.fechar() } }
+    let espera: NodeJS.Timeout | null = null
+    const avisou = () => { if (espera) clearTimeout(espera); espera = setTimeout(() => { espera = null; void rodar(true) }, 250) }
+    const tela = aoVivo(nome, '/api/tenant/admin/stream', () => ck(tok), undefined, (tipo, data) => { aoAviso?.(tipo, data); if (tipo === 'change' || tipo === 'hello') avisou() }, vivo, () => 60_000 + rnd() * 120_000)
+    const olhar = setInterval(() => void rodar(false), 1000)
+    const seguranca = setInterval(() => void rodar(true), 60_000)
+    void rodar(true)
+    return { fechar() { clearInterval(olhar); clearInterval(seguranca); if (espera) clearTimeout(espera); tela.fechar() } }
   }
 
-  const cozinha = tablet('cozinha', coz, async () => {
-    const r = await adm('cozinha: ver pedidos', coz, 'GET', '/orders')
-    for (const o of (r.body?.orders ?? []) as any[]) {
+  let pedidosCozinha: any[] = []
+  const cozinha = tablet('cozinha', coz, async (reler) => {
+    if (reler) pedidosCozinha = ((await adm('cozinha: ver pedidos', coz, 'GET', '/orders')).body?.orders ?? []) as any[]
+    for (const o of pedidosCozinha) {
       if (o.status === 'RECEIVED' && depois(`${o.id}:R`, [0.1, 1])) {
         const x = await adm('cozinha: começar a preparar', coz, 'POST', `/orders/${o.id}/status`, { status: 'PREPARING' }, [200, 409])
+        o.status = x.status === 200 ? 'PREPARING' : 'ESPERA'
         if (x.status === 200) contar('cozinha', `Cozinha começou o pedido ${o.number} (mesa ${o.tableNumber})`)
       } else if (o.status === 'PREPARING' && depois(`${o.id}:P`, cfg.tempos.preparo)) {
         const x = await adm('cozinha: marcar pronto', coz, 'POST', `/orders/${o.id}/status`, { status: 'READY' }, [200, 409])
+        o.status = x.status === 200 ? 'READY' : 'ESPERA'
         if (x.status === 200) contar('pronto', `Pedido ${o.number} pronto (mesa ${o.tableNumber})`)
       }
     }
   }, (tipo, data) => {
-    if (tipo === 'change' && (data?.type === 'order.created' || data?.type === 'order.sent_to_kitchen') && typeof data.orderId === 'string' && !vistoEm.has(data.orderId)) {
-      vistoEm.set(data.orderId, performance.now()); casar(data.orderId)
-    }
+    // "A cozinha viu": com o balcão, o pedido chega à cozinha quando o caixa manda (aviso order.sent); sem o balcão, quando é feito.
+    if (tipo !== 'change' || typeof data?.orderId !== 'string' || vistoEm.has(data.orderId)) return
+    const chegou = data.type === 'order.sent' || (data.type === 'order.created' && !data.viaCounter)
+    if (chegou) { vistoEm.set(data.orderId, performance.now()); casar(data.orderId) }
   })
 
-  const garcom = tablet('garçom', gar, async () => {
-    const r = await adm('garçom: ver pedidos', gar, 'GET', '/orders')
-    for (const o of (r.body?.orders ?? []) as any[]) {
+  let pedidosGarcom: any[] = [], chamados: any[] = []
+  const garcom = tablet('garçom', gar, async (reler) => {
+    if (reler) {
+      pedidosGarcom = ((await adm('garçom: ver pedidos', gar, 'GET', '/orders')).body?.orders ?? []) as any[]
+      if (temSino) chamados = ((await adm('garçom: ver chamados', gar, 'GET', '/calls')).body?.calls ?? []) as any[]
+    }
+    for (const o of pedidosGarcom) {
       if (o.status === 'READY' && depois(`${o.id}:E`, cfg.tempos.levarAMesa)) {
         const x = await adm('garçom: entregar pedido', gar, 'POST', `/orders/${o.id}/status`, { status: 'DELIVERED' }, [200, 409])
+        o.status = 'FEITO'
         if (x.status === 200) contar('entregue', `Garçom entregou o pedido ${o.number} na mesa ${o.tableNumber}`)
       }
     }
-    if (temSino) {
-      const ch = await adm('garçom: ver chamados', gar, 'GET', '/calls')
-      for (const c of (ch.body?.calls ?? []) as any[]) {
-        if (depois(`${c.id}:C`, cfg.tempos.atenderChamado)) await adm('garçom: atender chamado', gar, 'POST', `/calls/${c.id}/resolve`, {}, [200])
-      }
+    for (const c of chamados) {
+      if (!c.feito && depois(`${c.id}:C`, cfg.tempos.atenderChamado)) { c.feito = true; await adm('garçom: atender chamado', gar, 'POST', `/calls/${c.id}/resolve`, {}, [200]) }
     }
   })
 
-  const caixa = tablet('caixa', cx, async () => {
-    if (input.ordersViaCounter) {
-      const o = await adm('balcão: ver pedidos', cx, 'GET', '/orders')
-      for (const x of (o.body?.orders ?? []) as any[]) {
-        if (x.sentToKitchenAt == null && x.status === 'RECEIVED' && depois(`${x.id}:B`, [0.1, 0.8])) await adm('balcão: mandar para a cozinha', cx, 'POST', `/orders/${x.id}/send-to-kitchen`, {}, [200, 409])
+  let balcao: any[] = [], comandas: any[] = []
+  const caixa = tablet('caixa', cx, async (reler) => {
+    if (reler) {
+      if (input.ordersViaCounter) balcao = ((await adm('balcão: ver pedidos', cx, 'GET', '/orders')).body?.orders ?? []) as any[]
+      comandas = ((await adm('caixa: ver comandas', cx, 'GET', '/tabs')).body?.tabs ?? []) as any[]
+    }
+    for (const x of balcao) {
+      if (x.sentToKitchenAt == null && x.status === 'RECEIVED' && depois(`${x.id}:B`, [0.1, 0.8])) {
+        x.sentToKitchenAt = 'agora'
+        enviadoEm.set(x.id, performance.now()) // "a cozinha viu" conta a partir daqui no fluxo com balcão
+        await adm('balcão: mandar para a cozinha', cx, 'POST', `/orders/${x.id}/send-to-kitchen`, {}, [200, 409])
+        casar(x.id)
       }
     }
-    const r = await adm('caixa: ver comandas', cx, 'GET', '/tabs')
-    for (const t of (r.body?.tabs ?? []) as any[]) {
+    for (const t of comandas) {
       if (t.status === 'BILL_REQUESTED' && depois(`${t.id}:Q`, cfg.tempos.caixa)) {
+        t.status = 'COBRANDO'
         await adm('caixa: começar a cobrar', cx, 'POST', `/tabs/${t.id}/charge`, undefined, [200, 409])
-      } else if (t.status === 'PAYING') {
+      } else if (t.status === 'PAYING' && !t.cobrado) {
+        t.cobrado = true
         const d = await adm('caixa: abrir a comanda', cx, 'GET', `/tabs/${t.id}`)
         const falta = d.body?.tab?.remainingCents
         if (typeof falta === 'number' && falta > 0) {

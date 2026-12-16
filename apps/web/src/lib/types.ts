@@ -33,6 +33,9 @@ export type CompanyRow = {
   features: string[]; payment: PaymentState | null; createdAt: string; server: ServerRef
   niche: string | null; brandPreset: string; logoPath: string | null
   storage: { usedBytes: number; quotaBytes: number }
+  /** Empresa de teste gerada no painel (Gerar empresas / Clonar). */
+  isClone: boolean
+  cloneOf: { id: string; name: string } | null
 }
 
 export type Charge = {

@@ -181,8 +181,8 @@ export type SeriesPoint = {
 
 // ───────────────────────── Várias empresas ─────────────────────────
 
-/** Até 8 empresas no mesmo teste (cada uma ganha uma cor fixa nos gráficos). */
-export const MAX_EMPRESAS = 8
+/** Até 20 empresas no mesmo teste (as 8 primeiras ganham uma cor fixa nos gráficos; as outras entram juntas em "outras casas"). */
+export const MAX_EMPRESAS = 20
 export const targetsSchema = z.array(z.object({
   companyId: z.string().uuid(),
   clientesPico: z.number().int().min(1).max(400).optional(),

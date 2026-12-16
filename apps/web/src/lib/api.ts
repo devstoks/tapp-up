@@ -15,7 +15,23 @@ function announce(status: number, data: { code?: string; error?: string } | null
   if (status === 403 && data?.code === 'PASSWORD_LOGIN_REQUIRED') window.dispatchEvent(new CustomEvent(PASSWORD_REQUIRED, { detail: data.error ?? '' }))
 }
 
-export async function api<T = unknown>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
+/**
+ * Leituras iguais ao mesmo tempo viram UMA ida ao servidor. No painel da casa, quando chega um aviso ao vivo, várias partes da
+ * tela recarregam a mesma lista juntas (os números do menu, a Visão do dia, a Cozinha): todas recebem a mesma resposta.
+ * Só leituras (GET) do painel da casa e só enquanto a primeira ainda está a caminho (nada fica guardado depois).
+ */
+const emCurso = new Map<string, Promise<unknown>>()
+
+export function api<T = unknown>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
+  if ((opts.method ?? 'GET') !== 'GET' || opts.body !== undefined || !path.startsWith('/tenant/admin/')) return apiNow<T>(path, opts)
+  const ja = emCurso.get(path)
+  if (ja) return ja as Promise<T>
+  const p = apiNow<T>(path, opts).finally(() => emCurso.delete(path))
+  emCurso.set(path, p)
+  return p
+}
+
+async function apiNow<T = unknown>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
   let res: Response
   try {
     res = await fetch(`/api${path}`, {

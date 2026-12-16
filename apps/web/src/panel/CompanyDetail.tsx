@@ -1,6 +1,6 @@
-import { ArrowLeft, Copy, Download, ExternalLink, KeyRound, LayoutDashboard, Palette, Plus, Server as ServerIcon } from 'lucide-react'
+import { ArrowLeft, Copy, CopyPlus, Download, ExternalLink, KeyRound, LayoutDashboard, Palette, Plus, Server as ServerIcon } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api, downloadFile, errMsg } from '../lib/api'
 import { brl, dateOnly, dateTime, nextMonth, parseBrl, tenantHost, tenantUrl, timeAgo } from '../lib/format'
 import { LogoMark, presetOf } from '../lib/brandUi'
@@ -10,6 +10,7 @@ import ActivityList from './ActivityList'
 import { useAuth } from './auth'
 import { PaymentBadge, StatusBadge } from './badges'
 import DemoCard from './DemoCard'
+import { GerarEmpresas } from './GerarEmpresas'
 import { StorageBar } from './StorageBar'
 import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Modal, Select, Spinner, Switch, Textarea, cx, useToast } from './ui'
 
@@ -24,6 +25,8 @@ function StatusCard({ d, reload }: { d: Detail; reload: Reload }) {
   const [target, setTarget] = useState<CompanyStatus | null>(null)
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
+  const [clonando, setClonando] = useState(false)
+  const nav = useNavigate()
   const c = d.company
   const needsReason = target === 'SUSPENDED' || target === 'CANCELED'
 
@@ -60,6 +63,11 @@ function StatusCard({ d, reload }: { d: Detail; reload: Reload }) {
           <Link to={`/empresas/${c.id}/identidade`} className="inline-flex items-center gap-1.5 rounded-xl border border-line px-3 py-2 text-sm font-medium text-brand hover:bg-soft">
             <Palette className="size-4" aria-hidden /> Identidade
           </Link>
+          {can('companies.write') && d.company.server?.isPrimary !== false && (
+            <button type="button" onClick={() => setClonando(true)} className="inline-flex items-center gap-1.5 rounded-xl border border-line px-3 py-2 text-sm font-medium text-brand hover:bg-soft">
+              <CopyPlus className="size-4" aria-hidden /> Clonar
+            </button>
+          )}
           <a href={`${tenantUrl(c.slug)}/admin`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-xl border border-line px-3 py-2 text-sm font-medium text-brand hover:bg-soft">
             <LayoutDashboard className="size-4" aria-hidden /> Abrir painel da empresa
           </a>
@@ -71,6 +79,7 @@ function StatusCard({ d, reload }: { d: Detail; reload: Reload }) {
       {can('companies.status') && (
         <div className="mt-4 flex flex-wrap gap-2">{actions.map((a) => <Button key={a.to} variant={a.variant} onClick={() => setTarget(a.to)}>{a.label}</Button>)}</div>
       )}
+      {clonando && <GerarEmpresas base={{ id: c.id, name: c.name, slug: c.slug, tablesCount: c.tablesCount }} onClose={() => setClonando(false)} onDone={() => { setClonando(false); nav('/empresas') }} />}
       {target && (
         <Modal title={actions.find((a) => a.to === target)?.label ?? ''} onClose={() => setTarget(null)}>
           <p className="mb-3 text-sm text-muted">

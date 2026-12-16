@@ -9,6 +9,7 @@ import { requireCompanyUser } from './lib/companyAuth.js'
 import { requireAreaAccess } from './lib/access.js'
 import { localControl, remoteControl, type Control } from './lib/control.js'
 import { EventHub } from './lib/events.js'
+import { LiveCache } from './lib/liveCache.js'
 import { publicIdentity } from './lib/identity.js'
 import { LoginGuard } from './lib/limiter.js'
 import { TenantCache, localTenantLoader, remoteTenantLoader, requireActiveTenant, tenantMiddleware } from './lib/tenant.js'
@@ -45,7 +46,7 @@ import { tenantHistoryRoutes } from './routes/tenantHistory.js'
 import { FEATURE_CATALOG, PERMISSIONS, ROLE_PRESETS, resolveHost } from './shared/catalog.js'
 import { BRAND_PRESETS, NICHES, nichePreview } from './shared/identity.js'
 
-export type Ctx = { db: Db; cfg: Config; guard: LoginGuard; tenants: TenantCache; control: Control; events: EventHub; loadTests: LoadTestRunner }
+export type Ctx = { db: Db; cfg: Config; guard: LoginGuard; tenants: TenantCache; control: Control; events: EventHub; loadTests: LoadTestRunner; cache: LiveCache }
 
 /**
  * Defesa contra CSRF (outro site mandando o navegador do usuário fazer uma ação):
@@ -75,7 +76,7 @@ export function createApp(db: Db, cfg: Config, deps: Deps = {}) {
   const control = cfg.role === 'node' ? remoteControl(cfg, deps.controlFetch) : localControl(db)
   const tenants = new TenantCache(loader)
   const events = new EventHub()
-  const ctx: Ctx = { db, cfg, guard: new LoginGuard(), tenants, control, events, loadTests: new LoadTestRunner(db, cfg, events, tenants) }
+  const ctx: Ctx = { db, cfg, guard: new LoginGuard(), tenants, control, events, loadTests: new LoadTestRunner(db, cfg, events, tenants), cache: new LiveCache(events) }
   const app = express()
   app.set('trust proxy', cfg.trustProxy)
   app.use(helmet())
@@ -140,6 +141,13 @@ export function createApp(db: Db, cfg: Config, deps: Deps = {}) {
   admin.use(requireCompanyUser(db, cfg))
   // Equipe e acessos: cada rota pertence a uma área; quem não tem a área leva 403. Ver lib/access.ts.
   admin.use(requireAreaAccess(db))
+  // Cache ao vivo (lib/liveCache.ts): alteração no painel da casa (cardápio, mesas, ajustes, vitrine, estoque...) vence tudo o
+  // que está guardado da empresa ao terminar. O movimento do dia (pedidos, comandas, chamados) publica avisos certeiros da
+  // mesa/comanda e não precisa disso (senão cada "pronto" da cozinha venceria a comanda de todas as mesas).
+  admin.use((req, res, next) => {
+    if (req.method !== 'GET' && !/^\/(orders|tabs|calls)(\/|$)/.test(req.path)) { const id = req.tenant!.id; res.once('finish', () => ctx.cache.onEvent(id, { type: 'admin.write' })) }
+    next()
+  })
   admin.use(tenantAccessRoutes(ctx))
   admin.use(tenantMenuRoutes(ctx))
   admin.use(tenantOptionsRoutes(ctx))
@@ -171,6 +179,8 @@ export function createApp(db: Db, cfg: Config, deps: Deps = {}) {
     platform.use('/auth', authRoutes(ctx))
     const secured = Router()
     secured.use(requireUser(db, cfg))
+    // Mudança feita no painel da UPVO (logo, recursos, situação, empresas): o cache ao vivo das empresas vence inteiro (é raro).
+    secured.use((req, res, next) => { if (req.method !== 'GET') res.once('finish', () => ctx.cache.bumpAll()); next() })
     secured.get('/meta', (_req, res) => {
       res.json({ brand: cfg.brand, permissions: PERMISSIONS, roles: ROLE_PRESETS, features: FEATURE_CATALOG, niches: NICHES.map(nichePreview), brandPresets: BRAND_PRESETS })
     })

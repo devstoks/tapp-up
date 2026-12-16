@@ -1,5 +1,5 @@
 /** O que o CLIENTE do restaurante vê, sem login: cardápio, mesa (pelo QR/NFC) e as fotos (/api/tenant/menu, /table, /media). */
-import { Router } from 'express'
+import { Router, type Request } from 'express'
 import { HttpError } from '../lib/errors.js'
 import { loadBrand } from '../lib/brand.js'
 import { FILE_NAME_RE, MIME_BY_EXT, companyDir } from '../lib/files.js'
@@ -10,7 +10,7 @@ import { bannerLive, bannerToday, loadShowcaseRows, resolveLayout, resolveShowca
 import { mediaUrl } from './tenantMenu.js'
 import type { Ctx } from '../app.js'
 
-export function tenantPublicRoutes({ db, cfg }: Ctx) {
+export function tenantPublicRoutes({ db, cfg, cache }: Ctx) {
   const r = Router()
   // Códigos de mesa errados: quem sai testando códigos ao acaso é barrado (os códigos têm 72 bits, então não adianta, mas não custa).
   const misses = new FailLimiter(40, 10 * 60e3)
@@ -18,6 +18,15 @@ export function tenantPublicRoutes({ db, cfg }: Ctx) {
   /** Cardápio: só produtos ATIVOS; categoria sem produto ativo nem aparece. */
   r.get('/menu', async (req, res) => {
     const t = req.tenant!
+    // O cardápio inteiro é pesado (categorias, produtos, escolhas, fotos, vitrines com os mais vendidos) e é igual para todos os
+    // clientes: fica guardado no cache ao vivo por até 60 s. Qualquer alteração no painel da casa (cardápio, vitrine, ajustes,
+    // estoque) vence na hora (app.ts); trocar logo ou recursos no painel da UPVO aparece em até 60 s.
+    const menu = await cache.get(`menu|${t.id}|${t.name}|${t.features.join(',')}`, cache.version(t.id), 60_000, () => montarCardapio(t))
+    res.setHeader('Cache-Control', 'no-cache')
+    res.json(menu)
+  })
+
+  async function montarCardapio(t: NonNullable<Request['tenant']>) {
     const cats = await db.category.findMany({
       where: { companyId: t.id, products: { some: { active: true } } },
       orderBy: [{ position: 'asc' }, { name: 'asc' }],
@@ -64,8 +73,7 @@ export function tenantPublicRoutes({ db, cfg }: Ctx) {
     const showcases = resolved.filter((x) => x.productIds.length > 0).map((x) => ({ id: x.row.id, kind: x.row.kind, title: x.row.title, productIds: x.productIds }))
     // A ordem dos blocos do Cardápio que a casa montou na Vitrine (fileiras e categorias misturadas).
     const layout = resolveLayout(settings.menuLayout, showcases.map((x) => x.id), cats.map((c) => c.id))
-    res.setHeader('Cache-Control', 'no-cache')
-    res.json({
+    return {
       theme: settings.menuTheme,
       banners,
       showcases,
@@ -95,8 +103,8 @@ export function tenantPublicRoutes({ db, cfg }: Ctx) {
             })),
         })),
       })),
-    })
-  })
+    }
+  }
 
   /** "Que mesa é esta?" — o QR e a tag NFC levam a /m/<código>; aqui o código vira o número da mesa. */
   r.get('/table/:code', async (req, res) => {

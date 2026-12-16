@@ -31,7 +31,12 @@ export class EventHub {
     }
   }
 
+  /** Quem quer saber de TODOS os avisos (o cache ao vivo vence o que mudou). Roda antes das telas receberem o aviso. */
+  private globals: ((companyId: string, event: StaffEvent) => void)[] = []
+  onPublish(fn: (companyId: string, event: StaffEvent) => void) { this.globals.push(fn) }
+
   publish(companyId: string, event: StaffEvent): void {
+    for (const g of this.globals) { try { g(companyId, event) } catch { /* nunca derruba quem publicou */ } }
     const set = this.subs.get(companyId)
     if (!set) return
     const full = { ...event, id: ++this.seq }

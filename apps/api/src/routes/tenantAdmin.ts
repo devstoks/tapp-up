@@ -90,6 +90,7 @@ export function tenantAdminRoutes({ db, cfg, events }: Ctx) {
     }
     const { count } = await db.cafeTable.deleteMany({ where: { id, companyId } })
     if (count !== 1) throw new HttpError(404, 'Mesa não encontrada.', 'NOT_FOUND')
+    events.publish(companyId, { type: 'tables.changed' }) // o código antigo deixa de abrir a mesa na hora (cache ao vivo)
     res.json({ ok: true })
   })
 
@@ -99,6 +100,7 @@ export function tenantAdminRoutes({ db, cfg, events }: Ctx) {
     const data = { ...(which !== 'nfc' ? { qrCode: newTableCode() } : {}), ...(which !== 'qr' ? { nfcCode: newTableCode() } : {}) }
     const { count } = await db.cafeTable.updateMany({ where: { id: uuidParam(req.params.id), companyId: req.tenant!.id }, data })
     if (count !== 1) throw new HttpError(404, 'Mesa não encontrada.', 'NOT_FOUND')
+    events.publish(req.tenant!.id, { type: 'tables.changed' }) // o código antigo deixa de abrir a mesa na hora (cache ao vivo)
     res.json({ ok: true })
   })
 

@@ -205,8 +205,11 @@ export function LiveProvider({ children }: { children: ReactNode }) {
  * Carrega dados e recarrega sozinho quando algo muda (aviso ao vivo), quando a conexão volta e, por segurança, de tempos em tempos
  * (60 s com o ao vivo funcionando; 15 s se caiu). Eventos em sequência viram UMA busca (espera 250 ms).
  */
-export function useLiveLoad<T>(loader: () => Promise<T>, deps: unknown[] = [], relevant?: (e: LiveEvent) => boolean) {
+export function useLiveLoad<T>(loader: () => Promise<T>, deps: unknown[] = [], relevant?: (e: LiveEvent) => boolean, opts: { minGapMs?: number } = {}) {
   const base = useLoad(loader, deps)
+  // Telas de resumo (ex.: o faturamento da Visão do dia) não precisam recalcular a cada pedido: no máximo uma vez a cada `minGapMs`.
+  const lastRun = useRef(0)
+  const minGap = opts.minGapMs ?? 0
   const { subscribe, connected } = useLive()
   const { reload } = base
   const timer = useRef<number | undefined>(undefined)
@@ -217,10 +220,11 @@ export function useLiveLoad<T>(loader: () => Promise<T>, deps: unknown[] = [], r
     const off = subscribe((e) => {
       if (e.type !== 'resync' && relevantRef.current && !relevantRef.current(e as LiveEvent)) return
       window.clearTimeout(timer.current)
-      timer.current = window.setTimeout(() => void reload(), e.type === 'resync' ? 0 : 250)
+      const wait = e.type === 'resync' ? 0 : Math.max(250, minGap - (Date.now() - lastRun.current))
+      timer.current = window.setTimeout(() => { lastRun.current = Date.now(); void reload() }, wait)
     })
     return () => { off(); window.clearTimeout(timer.current) }
-  }, [subscribe, reload])
+  }, [subscribe, reload, minGap])
 
   useEffect(() => {
     const t = window.setInterval(() => { if (document.visibilityState === 'visible') void reload() }, connected ? 60_000 : 15_000)

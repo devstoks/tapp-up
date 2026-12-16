@@ -31,7 +31,12 @@ describe('v20: Vitrine (banners, mais vendidos, novidades, aparência) — Postg
   const showcase = async (kind: string, c: Co = A) => ((await menu(c)).showcases as { id: string; kind: string; title: string; productIds: string[] }[]).find((s) => s.kind === kind)
   const vitrine = async (c: Co = A) => (await h.adm(c, 'GET', '/vitrine')).body
   const items = (...l: Array<[string, number]>) => l.map(([productId, quantity]) => ({ productId, quantity, choices: [] as string[] }))
-  const age = (productId: string, days: number) => h.db.product.update({ where: { id: productId }, data: { createdAt: new Date(Date.now() - days * DAY) } })
+  // Escrita direta no banco (envelhecer o produto), fora da API: avisa o cache ao vivo como o painel faria.
+  const age = async (productId: string, days: number) => {
+    const p = await h.db.product.update({ where: { id: productId }, data: { createdAt: new Date(Date.now() - days * DAY) } })
+    h.ctx.cache.onEvent(p.companyId, { type: 'admin.write' })
+    return p
+  }
 
   /** Uma mesa nova com pedidos reais feitos pelo "celular" do cliente. Devolve os ids dos pedidos. */
   const sell = async (c: Co, ...lines: Array<Array<[string, number]>>) => {

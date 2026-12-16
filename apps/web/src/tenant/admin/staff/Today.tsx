@@ -194,7 +194,8 @@ export default function Today({ tenant }: { tenant: TenantInfo }) {
   const tabsRoute = hasSalon ? '/admin/salao' : '/admin/comandas'
 
   const money = (e: { type: string }) => e.type.startsWith('payment.') || e.type.startsWith('tab.') || e.type.startsWith('order.')
-  const report = useLiveLoad(() => { const d = ymd(Date.now()); return api<ReportSummary>(`/tenant/admin/reports/summary?from=${d}&to=${d}`) }, [], money)
+  // O resumo do dia (faturamento, ticket médio...) é a conta mais pesada do painel: com a casa cheia, recalcula no máximo a cada 20 s.
+  const report = useLiveLoad(() => { const d = ymd(Date.now()); return api<ReportSummary>(`/tenant/admin/reports/summary?from=${d}&to=${d}`) }, [], money, { minGapMs: 20_000 })
   const tabs = useLiveLoad(() => api<{ tabs: TabRow[]; now: number }>('/tenant/admin/tabs'), [], (e) => e.type.startsWith('tab.') || e.type.startsWith('payment.'))
   const tables = useLoad(() => api<{ tables: { id: string }[] }>('/tenant/admin/tables'), [])
   const orders = useLiveLoad(() => api<{ orders: StaffOrder[]; now: number }>('/tenant/admin/orders'), [], (e) => e.type.startsWith('order.') || e.type === 'tab.canceled')

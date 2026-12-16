@@ -18,13 +18,13 @@ import type { Db } from '../db.js'
 import { HttpError, parse } from '../lib/errors.js'
 import { FailLimiter } from '../lib/limiter.js'
 import { productsLeft } from '../lib/stock.js'
-import { CUSTOMER_COOKIE, anonymizeCustomer, hashCustomerToken, joinCustomer, loyaltyBlockForCustomer, loadProgram, phoneSchema, useMyCard, validCustomerToken } from '../lib/loyalty.js'
+import { CUSTOMER_COOKIE, anonymizeCustomer, cardForToken, hashCustomerToken, joinCustomer, loyaltyBlockFrom, loadProgram, tabCardIds, phoneSchema, useMyCard, validCustomerToken } from '../lib/loyalty.js'
 import { itemsSchema, orderNoteSchema, placeOrder } from '../lib/placeOrder.js'
 import { nameKey } from '../lib/memberKeys.js'
 import { lockCompany } from '../lib/storageUsage.js'
 import {
   ACTIVE_TAB_STATUSES, DEVICE_COOKIE, MAX_DEVICES_PER_TAB, THANKS_WINDOW_MS,
-  customerNameSchema, hashDeviceToken, loadSettings, loadTabView, newDeviceToken, validDeviceToken,
+  customerNameSchema, hashDeviceToken, loadSettings, loadTabViewRaw, newDeviceToken, validDeviceToken, withViewer,
 } from '../lib/tabs.js'
 import { requireFeature } from '../lib/tenant.js'
 import type { Ctx } from '../app.js'
@@ -75,7 +75,7 @@ const reviewBody = z.object({
 /** Nota de 1 ou 2 estrelas: a gerência recebe alerta (evento `review.created` com `low: true`). */
 export const LOW_RATING_MAX = 2
 
-export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
+export function tenantOrderRoutes({ db, cfg, events, cache }: Ctx) {
   const r = Router()
   // Todos os clientes do café saem pelo MESMO IP (o Wi-Fi do estabelecimento), então este limite é só contra inundação.
   const enterHits = new FailLimiter(600, 10 * 60e3)
@@ -104,8 +104,10 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
     const ip = req.ip ?? '-'
     if (codeMisses.blockedFor(ip) > 0) throw new HttpError(429, 'Muitas tentativas. Aguarde alguns minutos.', 'RATE_LIMITED')
     const code = String(req.params.code)
+    const companyId = req.tenant!.id
+    // O código da mesa quase nunca muda: guardado por 30 s (desativar ou trocar o código publica um aviso que vence na hora).
     const t = /^[A-Za-z0-9_-]{6,32}$/.test(code)
-      ? await db.cafeTable.findFirst({ where: { companyId: req.tenant!.id, OR: [{ qrCode: code }, { nfcCode: code }] } })
+      ? await cache.get(`code|${companyId}|${code}`, cache.version(companyId), 30_000, () => db.cafeTable.findFirst({ where: { companyId, OR: [{ qrCode: code }, { nfcCode: code }] } }))
       : null
     if (!t) {
       codeMisses.fail(ip)
@@ -113,8 +115,50 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
     }
     // Mesa desativada (placa quebrada, mesa retirada): o QR antigo não abre comanda nova.
     if (t.deactivatedAt) throw new HttpError(410, 'Esta mesa não está em uso. Chame um atendente.', 'TABLE_INACTIVE')
+    // Qualquer ação do cliente nesta mesa (entrar, pedir, sair...) vence o que está guardado dela, mesmo que não publique aviso.
+    if (req.method !== 'GET') req.res?.once('finish', () => cache.onEvent(companyId, { type: 'table.local', tableNumber: t.number }))
     return t
   }
+
+  // ───────────── O que é igual para todos os celulares (cache ao vivo: lib/liveCache.ts) ─────────────
+  // `cached = false` (ações do cliente) lê direto do banco: a resposta de quem acabou de agir sai sempre fresca.
+  const via = <T>(cached: boolean, key: string, ver: string, ttl: number, load: () => Promise<T>) => (cached ? cache.get(key, ver, ttl, load) : load())
+
+  /** Da empresa: ajustes, programa de fidelidade e produtos esgotados. */
+  const companyShared = (req: Request, cached: boolean) => {
+    const companyId = req.tenant!.id
+    const features = req.tenant!.features
+    return via(cached, `co|${companyId}|${features.join(',')}`, cache.version(companyId), 10_000, async () => ({
+      settings: await loadSettings(db, companyId),
+      program: features.includes('loyalty') ? await loadProgram(db, companyId) : null,
+      soldOut: features.includes('stock') ? [...(await productsLeft(db, companyId))].filter(([, n]) => n <= 0).map(([id]) => id) : [],
+    }))
+  }
+
+  /** Da mesa: a comanda ativa e o chamado do garçom aberto. */
+  const tableShared = (req: Request, table: { id: string; number: string }, cached: boolean) => {
+    const companyId = req.tenant!.id
+    const bell = req.tenant!.features.includes('waiter_bell')
+    return via(cached, `tb|${table.id}|${bell}`, cache.version(companyId, { tableNumber: table.number }), 5_000, async () => {
+      const active = await activeTab(db, companyId, table.id)
+      if (active) cache.linkTab(active.id, companyId, table.number)
+      const call = bell ? await db.waiterCall.findFirst({ where: { companyId, tableId: table.id, resolvedAt: null }, select: { createdAt: true } }) : undefined
+      return { active: active ? { id: active.id, status: active.status } : null, call }
+    })
+  }
+
+  /** Da comanda: os pedidos, os aparelhos, as pessoas, se já foi avaliada e os cartões de fidelidade ligados. */
+  const tabShared = (companyId: string, tabId: string, cached: boolean) =>
+    via(cached, `tab|${tabId}`, cache.version(companyId, { tabId }), 5_000, async () => {
+      const raw = await loadTabViewRaw(db, companyId, tabId)
+      if (raw) cache.linkTab(tabId, companyId, raw.view.tableNumber)
+      const devices = await db.tabDevice.findMany({
+        where: { companyId, tabId }, orderBy: { createdAt: 'asc' },
+        select: { id: true, tokenHash: true, name: true, diners: true, billRequestedAt: true, billMethod: true },
+      })
+      const review = await db.review.findUnique({ where: { companyId_tabId: { companyId, tabId } }, select: { id: true } })
+      return { raw, devices, people: await tablePeople(companyId, tabId, devices), reviewed: !!review, cardIds: await tabCardIds(db, companyId, tabId) }
+    })
 
   const activeTab = (q: Pick<Db, 'tab'>, companyId: string, tableId: string) =>
     q.tab.findFirst({ where: { companyId, tableId, status: { in: [...ACTIVE_TAB_STATUSES] } } })
@@ -129,8 +173,7 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
     })
 
   /** As pessoas da mesa, pelos nomes que os celulares disseram e pelo "para quem" dos itens. Uma por nome (sem acento/maiúscula), na ordem em que chegaram. */
-  async function tablePeople(companyId: string, tabId: string): Promise<string[]> {
-    const devices = await db.tabDevice.findMany({ where: { companyId, tabId }, orderBy: { createdAt: 'asc' }, select: { name: true, diners: true, billRequestedAt: true } })
+  async function tablePeople(companyId: string, tabId: string, devices: { name: string | null; diners: string[]; billRequestedAt: Date | null }[]): Promise<string[]> {
     const items = await db.orderItem.findMany({
       where: { companyId, dinerName: { not: null }, order: { tabId, status: { not: 'CANCELED' } } },
       select: { dinerName: true }, distinct: ['dinerName'], take: 60,
@@ -155,29 +198,43 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
     return out.slice(0, 30)
   }
 
-  /** A resposta padrão: em que pé está a mesa para ESTE aparelho. É a mesma para entrar, consultar, pedir a conta e reabrir. */
-  async function statePayload(req: Request, table: { id: string; number: string }, o: { phase: Phase; tabId?: string | null; deviceId?: string | null }) {
+  /**
+   * A resposta padrão: em que pé está a mesa para ESTE aparelho. É a mesma para entrar, consultar, pedir a conta e reabrir.
+   * `cached`: a consulta de rotina (GET /tab) usa o que já foi montado para os outros celulares da mesa; as ações leem do banco.
+   */
+  async function statePayload(req: Request, table: { id: string; number: string }, o: { phase: Phase; tabId?: string | null; deviceId?: string | null }, cached = false) {
     const companyId = req.tenant!.id
-    const settings = await loadSettings(db, companyId)
-    const tab = o.tabId ? await loadTabView(db, companyId, o.tabId, o.deviceId ?? null) : null
-    const joined = o.deviceId != null
     const features = req.tenant!.features
-    const me = o.deviceId ? await db.tabDevice.findFirst({ where: { id: o.deviceId, companyId }, select: { name: true, diners: true, billRequestedAt: true, billMethod: true } }) : null
-    const people = joined && o.tabId ? await tablePeople(companyId, o.tabId) : []
+    const co = await companyShared(req, cached)
+    const settings = co.settings
+    const tb = features.includes('waiter_bell') ? await tableShared(req, table, cached) : null
+    const sh = o.tabId ? await tabShared(companyId, o.tabId, cached) : null
+    const tab = sh?.raw ? withViewer(sh.raw, o.deviceId ?? null) : null
+    const joined = o.deviceId != null
+    const me = o.deviceId ? sh?.devices.find((d) => d.id === o.deviceId) ?? null : null
+    const people = joined && sh ? sh.people : []
     // Sino do garçom: o celular mostra "Garçom chamado" enquanto houver um chamado aberto nesta mesa.
-    const call = features.includes('waiter_bell') ? await db.waiterCall.findFirst({ where: { companyId, tableId: table.id, resolvedAt: null }, select: { createdAt: true } }) : undefined
+    const call = tb ? tb.call : undefined
     // Avaliação: só depois de paga, uma vez por comanda.
     let review: { canReview: boolean; reviewed: boolean } | null = null
     if (features.includes('reviews')) {
-      const done = joined && o.tabId && o.phase === 'PAID' ? await db.review.findUnique({ where: { companyId_tabId: { companyId, tabId: o.tabId } }, select: { id: true } }) : null
-      review = { canReview: joined && o.phase === 'PAID' && !done, reviewed: !!done }
+      const done = joined && o.tabId && o.phase === 'PAID' ? !!sh?.reviewed : false
+      review = { canReview: joined && o.phase === 'PAID' && !done, reviewed: done }
     }
-    // Produtos que acabaram (ou cujo último já está reservado pela fila): o celular troca "Adicionar" por "Esgotado" ao vivo.
-    const soldOut = features.includes('stock') ? [...(await productsLeft(db, companyId))].filter(([, n]) => n <= 0).map(([id]) => id) : []
+    // Cartão de fidelidade (recurso "loyalty"): null quando o programa não existe ou está desligado. O cartão é de cada celular: sempre do banco.
+    const loyalty = features.includes('loyalty') && co.program?.active
+      ? loyaltyBlockFrom(co.program, await cardForToken(db, companyId, readCustomerToken(req)), o.tabId && joined ? sh?.cardIds ?? [] : [], {
+        tabId: o.tabId ?? null, joined,
+        canLinkNow: joined && (o.phase === 'OPEN' || o.phase === 'BILL_REQUESTED' || o.phase === 'PAYING' || o.phase === 'PAID'),
+      })
+      : null
     return {
       table: { number: table.number },
       phase: o.phase,
-      soldOut,
+      /** Tema do cardápio (a casa pode trocar no painel; o celular aplica sem baixar o cardápio de novo). */
+      theme: settings.menuTheme,
+      // Produtos que acabaram (ou cujo último já está reservado pela fila): o celular troca "Adicionar" por "Esgotado" ao vivo.
+      soldOut: co.soldOut,
       canOrder: o.phase === 'FREE' || o.phase === 'OPEN',
       askPartySize: o.phase === 'FREE',
       serviceFeeBps: tab?.serviceFeeBps ?? settings.serviceFeeBps,
@@ -192,11 +249,7 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
       wifi: joined && features.includes('wifi') && settings.wifiName ? { name: settings.wifiName, password: settings.wifiPassword } : null,
       bell: call === undefined ? null : { open: !!call, since: call?.createdAt ?? null },
       review,
-      // Cartão de fidelidade (recurso "loyalty"): null quando o programa não existe ou está desligado.
-      loyalty: await loyaltyBlockForCustomer(db, companyId, {
-        features, token: readCustomerToken(req), tabId: o.tabId ?? null, joined,
-        canLinkNow: joined && (o.phase === 'OPEN' || o.phase === 'BILL_REQUESTED' || o.phase === 'PAYING' || o.phase === 'PAID'),
-      }),
+      loyalty,
     }
   }
   const noStore = (res: { setHeader(k: string, v: string): unknown }) => res.setHeader('Cache-Control', 'private, no-cache')
@@ -270,17 +323,19 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
 
   // ───────────── Consultar a comanda (a página fica perguntando; ETag evita trafegar o que não mudou) ─────────────
   /** Em que pé está a mesa para ESTE celular (sem escrever nada). Serve para consultar e para devolver o estado depois de sair da mesa. */
-  async function viewFor(req: Request, table: { id: string; number: string }) {
+  async function viewFor(req: Request, table: { id: string; number: string }, cached = false) {
     const companyId = req.tenant!.id
     const token = readToken(req)
-    const settings = await loadSettings(db, companyId)
+    const { settings } = await companyShared(req, cached)
     const idle = (settings.staffOpensTables ? 'AWAITING_STAFF' : 'FREE') as Phase
 
-    const active = await activeTab(db, companyId, table.id)
+    const { active } = await tableShared(req, table, cached)
     if (token) {
       if (active) {
-        const dev = await deviceOn(db, companyId, active.id, token)
-        if (dev) return statePayload(req, table, { phase: active.status as Phase, tabId: active.id, deviceId: dev.id })
+        // O aparelho é reconhecido pela lista de aparelhos da comanda (a mesma que serve aos outros celulares da mesa).
+        const hash = hashDeviceToken(token)
+        const dev = cached ? (await tabShared(companyId, active.id, true)).devices.find((d) => d.tokenHash === hash) : await deviceOn(db, companyId, active.id, token)
+        if (dev) return statePayload(req, table, { phase: active.status as Phase, tabId: active.id, deviceId: dev.id }, cached)
       }
       // Não está numa comanda ativa. Se acabou de pagar aqui (e não encerrou a visita), ainda mostra o "obrigado" (e a avaliação).
       const since = new Date(Date.now() - THANKS_WINDOW_MS)
@@ -292,16 +347,17 @@ export function tenantOrderRoutes({ db, cfg, events }: Ctx) {
         orderBy: { createdAt: 'desc' },
         select: { id: true, tabId: true, tab: { select: { status: true } } },
       })
-      if (last) return statePayload(req, table, { phase: last.tab.status as Phase, tabId: last.tabId, deviceId: last.id })
+      if (last) return statePayload(req, table, { phase: last.tab.status as Phase, tabId: last.tabId, deviceId: last.id }, cached)
     }
     // Há comanda ativa, mas este aparelho não faz parte dela: precisa "entrar" (POST /enter) antes.
-    return statePayload(req, table, { phase: active ? 'JOIN_REQUIRED' : idle })
+    return statePayload(req, table, { phase: active ? 'JOIN_REQUIRED' : idle }, cached)
   }
 
   r.get('/table/:code/tab', async (req, res) => {
     const table = await tableByCode(req)
     noStore(res)
-    res.json(await viewFor(req, table))
+    // A consulta de rotina: vem do cache ao vivo (os celulares da mesa e as consultas repetidas não refazem as ~15 leituras no banco).
+    res.json(await viewFor(req, table, true))
   })
 
   // ───────────── Encerrar a visita ("Concluir" no obrigado; "Fechar" da comanda cancelada) ─────────────

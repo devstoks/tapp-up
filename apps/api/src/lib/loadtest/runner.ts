@@ -1,7 +1,7 @@
 /**
  * Quem liga, acompanha e desliga o robô de carga (linha principal da API).
  *
- *  - Uma ou VÁRIAS empresas no mesmo teste (até 8): cada uma ganha a sua cópia de teste (a empresa real nunca é tocada)
+ *  - Uma ou VÁRIAS empresas no mesmo teste (até 20): cada uma ganha a sua cópia de teste (a empresa real nunca é tocada)
  *    e o seu robô, numa linha de execução separada (worker.ts). Todos rodam ao mesmo tempo, como num sábado à noite em
  *    que várias casas lotam juntas.
  *  - A cada 5 s junta o que os robôs mediram (somando as empresas e também empresa por empresa) com a saúde do servidor:
@@ -136,6 +136,9 @@ export class LoadTestRunner {
       porEmpresa: porEmpresa(a),
     }
   }
+
+  /** Alguma destas empresas (ou a cópia dela) está no teste que roda agora? */
+  usesAny(ids: string[]) { return !!this.active?.alvos.some((x) => ids.includes(x.t.sourceId) || ids.includes(x.t.sandboxId)) }
 
   // ───────────── "Ver como a casa": entrar no painel da cópia de teste ─────────────
   private entradas = new Map<string, { companyId: string; userId: string; exp: number }>()
