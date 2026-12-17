@@ -3,7 +3,7 @@ import { AnimatePresence, motion, type useAnimation } from 'framer-motion'
 import { ArrowRight, List as ListIcon, Plus, ShoppingBag } from 'lucide-react'
 import { brl } from '../../lib/format'
 import type { MenuCategory, MenuProduct } from '../types'
-import { MediaSlide } from './FeedSlide'
+import { MediaSlide, productMedia } from './FeedSlide'
 import { cn } from './ui/cn'
 import { ProductMeta } from './ui/ProductMeta'
 
@@ -63,7 +63,7 @@ export function FeedView(p: Props) {
   const current = flat[idx] ?? flat[0]
   const product = current?.product
   const activeCat = current?.catId ?? ''
-  const photos: (string | null)[] = product ? (product.images.length > 0 ? product.images : [null]) : []
+  const photos: (string | null)[] = product ? (productMedia(product).length > 0 ? productMedia(product) : [null]) : []
 
   // O cardápio pode ser recarregado por baixo (produto saiu, categoria mudou): continua no mesmo produto, ou no lugar válido mais próximo.
   const shownId = useRef(product?.id)
@@ -206,7 +206,7 @@ export function FeedView(p: Props) {
               {/* Mídia: preenche a tela inteira, sem moldura */}
               <div className="absolute inset-0 overflow-hidden bg-[#1c1c18]">
                 <div className="flex h-full transition-transform duration-[450ms] ease-[cubic-bezier(0.2,0.75,0.25,1)]" style={{ transform: `translateX(-${media * 100}%)` }}>
-                  {photos.map((src, i) => <MediaSlide key={`${product.id}-${i}`} src={src} name={product.name} eager={i === 0} />)}
+                  {photos.map((src, i) => <MediaSlide key={`${product.id}-${i}`} src={src} name={product.name} eager={i === 0} active={i === media} poster={product.images[0]} />)}
                 </div>
               </div>
 

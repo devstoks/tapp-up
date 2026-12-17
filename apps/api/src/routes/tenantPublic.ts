@@ -1,4 +1,5 @@
 /** O que o CLIENTE do restaurante vê, sem login: cardápio, mesa (pelo QR/NFC) e as fotos (/api/tenant/menu, /table, /media). */
+import { videoUrl } from '../lib/video.js'
 import { Router, type Request } from 'express'
 import { HttpError } from '../lib/errors.js'
 import { loadBrand } from '../lib/brand.js'
@@ -36,7 +37,7 @@ export function tenantPublicRoutes({ db, cfg, cache }: Ctx) {
           where: { active: true, companyId: t.id },
           orderBy: { name: 'asc' },
           include: {
-            files: { where: { kind: 'PRODUCT_IMAGE' }, orderBy: { position: 'asc' } },
+            files: { where: { kind: { in: ['PRODUCT_IMAGE', 'PRODUCT_VIDEO'] } }, orderBy: { position: 'asc' } },
             // só as opções LIGADAS; grupo que ficou sem nenhuma opção ligada nem aparece
             optionGroups: { orderBy: { position: 'asc' }, include: { choices: { where: { active: true }, orderBy: { position: 'asc' }, include: { file: { select: { fileName: true } } } } } },
           },
@@ -94,7 +95,8 @@ export function tenantPublicRoutes({ db, cfg, cache }: Ctx) {
           soldOut: (left.get(p.id) ?? 1) <= 0,
           prep: p.prepMinMinutes != null && p.prepMaxMinutes != null ? { min: p.prepMinMinutes, max: p.prepMaxMinutes } : null,
           serves: p.servesMin != null && p.servesMax != null ? { min: p.servesMin, max: p.servesMax } : null,
-          images: p.files.map((f) => mediaUrl(f.fileName)),
+          images: p.files.filter((f) => f.kind === 'PRODUCT_IMAGE').map((f) => mediaUrl(f.fileName)),
+          video: (() => { const v = p.files.find((f) => f.kind === 'PRODUCT_VIDEO'); return v ? videoUrl(cfg, t.id, v) : null })(),
           options: p.optionGroups
             .filter((g) => g.choices.length > 0)
             .map((g) => ({

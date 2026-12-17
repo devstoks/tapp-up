@@ -14,6 +14,7 @@ import { FeedLook, type FeedInfo } from './FeedLook'
 import PhotoStage from './PhotoStage'
 import { ROW_B, ROW_H, phoneFromHeight, phoneFromWidth } from './PhoneFrame'
 import RecipeStep from './RecipeStep'
+import VideoPicker, { type DVideo } from './VideoPicker'
 import { fieldsProblem, optionsProblem, recipeProblem, toNum } from './validate'
 
 const toInput = (n: number | null | undefined) => (n == null ? '' : String(n))
@@ -22,6 +23,7 @@ const priceText = (c: number) => (c === 0 ? '' : (c / 100).toFixed(2).replace('.
 const fpFields = (f: ProductFields) => JSON.stringify(f)
 const fpPhotos = (ps: DPhoto[]) => JSON.stringify(ps.map((p) => [p.id ?? p.key, p.file ? 1 : 0, p.recrop ? 1 : 0]))
 const fpGroups = (gs: DGroup[]) => JSON.stringify(gs.map((g) => [g.id, g.name, g.min, g.max, g.choices.map((c) => [c.id, c.name, c.price, c.active, c.imageUrl, c.photoRemoved ? 1 : 0])]))
+const fpVideo = (v: DVideo) => (v ? (v.id ?? `novo:${v.url}`) : '')
 const fpRecipe = (rows: DRecipeRow[]) => JSON.stringify(rows.map((r) => [r.itemId, r.qty ?? null]))
 
 /** Barra de progresso dos 3 passos (dá para clicar em qualquer um): o que já passou tem um visto, o atual fica em destaque. */
@@ -164,6 +166,8 @@ export default function ProductWizard({ initial, businessName, categories, stora
   const set = <K extends keyof ProductFields>(k: K, v: ProductFields[K]) => setFields((f) => ({ ...f, [k]: v }))
   const [photos, setPhotos] = useState<DPhoto[]>(() => (initial?.images ?? []).map((i) => ({ key: i.id, id: i.id, url: i.url, crop: NO_CROP })))
   const serverIds = useRef<string[]>((initial?.images ?? []).map((i) => i.id)) // as fotos que o servidor tem, na ordem dele
+  const [video, setVideo] = useState<DVideo>(() => (initial?.video ? { id: initial.video.id, url: initial.video.url, durationMs: initial.video.durationMs, bytes: initial.video.bytes } : null))
+  const serverVideo = useRef<string | null>(initial?.video?.id ?? null) // o vídeo que o servidor tem
 
   // ───── passo 2: opções (carregadas do servidor ao editar) ─────
   const [groups, setGroups] = useState<DGroup[]>([])
@@ -178,8 +182,8 @@ export default function ProductWizard({ initial, businessName, categories, stora
   const [reload, setReload] = useState(0)
 
   // o que existia ao abrir (e depois de cada salvamento parcial): serve para saber o que mudou
-  const [base, setBase] = useState<{ fields: string; photos: string; groups: string | null; recipe: string | null }>(() => ({
-    fields: fpFields(fields), photos: fpPhotos(photos), groups: initial ? null : '[]', recipe: canRecipe && initial ? null : canRecipe ? '[]' : null,
+  const [base, setBase] = useState<{ fields: string; photos: string; video: string; groups: string | null; recipe: string | null }>(() => ({
+    fields: fpFields(fields), photos: fpPhotos(photos), video: fpVideo(video), groups: initial ? null : '[]', recipe: canRecipe && initial ? null : canRecipe ? '[]' : null,
   }))
 
   useEffect(() => {
@@ -229,10 +233,11 @@ export default function ProductWizard({ initial, businessName, categories, stora
   const changed = {
     fields: fpFields(fields) !== base.fields,
     photos: fpPhotos(photos) !== base.photos,
+    video: fpVideo(video) !== base.video,
     groups: base.groups != null && fpGroups(groups) !== base.groups,
     recipe: base.recipe != null && fpRecipe(rows) !== base.recipe,
   }
-  const dirty = changed.fields || changed.photos || changed.groups || changed.recipe || (!productId && (groups.length > 0 || rows.length > 0))
+  const dirty = changed.fields || changed.photos || changed.video || changed.groups || changed.recipe || (!productId && (groups.length > 0 || rows.length > 0))
 
   const baseCents = parseBrl(fields.price) ?? 0
   const editing = !!productId
@@ -304,6 +309,26 @@ export default function ProductWizard({ initial, businessName, categories, stora
     setBase((b) => ({ ...b, groups: fpGroups(next) }))
   }
 
+  /**
+   * Vídeo: tirou → apaga do servidor; escolheu um novo → envia (o servidor confere formato e duração). Trocar manda o novo
+   * com ?replace=1: o antigo só sai depois que o novo foi aceito (vídeo em HEVC recusado não deixa o prato sem vídeo).
+   */
+  async function syncVideo(id: string) {
+    if (serverVideo.current && !video) {
+      await api(`/tenant/admin/products/${id}/video`, { method: 'DELETE' })
+      serverVideo.current = null
+    }
+    if (video?.file) {
+      const f = video.file
+      const q = serverVideo.current ? '?replace=1' : ''
+      const r = await apiUpload<{ video: NonNullable<Product['video']> }>(`/tenant/admin/products/${id}/video${q}`, f.type ? f : f.slice(0, f.size, 'video/mp4'))
+      serverVideo.current = r.video.id
+      const saved: DVideo = { id: r.video.id, url: r.video.url, durationMs: r.video.durationMs, bytes: r.video.bytes }
+      setVideo(saved)
+      setBase((b) => ({ ...b, video: fpVideo(saved) }))
+    } else setBase((b) => ({ ...b, video: fpVideo(video) }))
+  }
+
   async function save() {
     const p1 = fieldsProblem(fields)
     if (p1) { setError({ step: 0, message: p1 }); return setStep(0) }
@@ -331,6 +356,7 @@ export default function ProductWizard({ initial, businessName, categories, stora
         setBase((b) => ({ ...b, fields: fpFields(fields) }))
       }
       if (changed.photos || photos.some((p) => p.autoRecrop)) { at = 0; await syncPhotos(id) }
+      if (changed.video) { at = 0; await syncVideo(id) }
       if (changed.groups || (wasNew && groups.length > 0)) { at = 1; await syncOptions(id) }
       if (canRecipe && (changed.recipe || (wasNew && rows.length > 0))) {
         at = 2
@@ -387,6 +413,7 @@ export default function ProductWizard({ initial, businessName, categories, stora
         <Field label="Preço (R$)">{(fid) => <Input id={fid} value={fields.price} onChange={(e) => set('price', e.target.value)} inputMode="decimal" placeholder="12,50" />}</Field>
       </div>
       <Field label="Descrição" hint="O que vem no prato. Aparece embaixo da foto.">{(fid) => <Textarea id={fid} value={fields.description} onChange={(e) => set('description', e.target.value)} maxLength={500} className="!min-h-24" />}</Field>
+      <VideoPicker video={video} onChange={setVideo} />
       <fieldset className="grid gap-5 sm:grid-cols-2">
         <legend className="sr-only">Preparo e porção</legend>
         <div>

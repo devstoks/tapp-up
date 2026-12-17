@@ -10,6 +10,8 @@ export type OptionGroup = { id: string; name: string; minSelect: number; maxSele
 export type MenuProduct = {
   id: string; name: string; description: string | null; priceCents: number
   prep: { min: number; max: number } | null; serves: { min: number; max: number } | null; images: string[]
+  /** Vídeo curto do prato (até 15 s). Aparece antes das fotos. Servidor antigo não manda. */
+  video?: string | null
   options: OptionGroup[]
   /** Acabou (ou o último já está reservado pela fila). Vem do cardápio e é renovado ao vivo pelo estado da mesa. */
   soldOut?: boolean
@@ -52,6 +54,7 @@ export type Image = { id: string; url: string; bytes: number }
 export type Product = {
   id: string; name: string; description: string | null; categoryId: string; categoryName: string; priceCents: number; active: boolean
   prepMinMinutes: number | null; prepMaxMinutes: number | null; servesMin: number | null; servesMax: number | null; images: Image[]
+  video?: { id: string; url: string; bytes: number; durationMs: number | null } | null
 }
 export type CafeTable = { id: string; number: string; qrCode: string; nfcCode: string; active: boolean; deactivatedAt: string | null }
 export type Storage = { usedBytes: number; files: number; quotaBytes: number; maxPhotoBytes: number; maxPhotosPerProduct: number }

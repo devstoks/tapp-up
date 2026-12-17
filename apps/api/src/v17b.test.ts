@@ -227,9 +227,10 @@ describe('leva 2 da v17: app do cliente (Postgres real)', { skip }, () => {
   describe('aviso ao vivo entre os celulares da mesa', () => {
     const open = (t: { qrCode: string }, p: { cookie?: string }, path = 'stream') =>
       h.openStream(A, { path: `/api/tenant/table/${t.qrCode}/${path}`, cookie: p.cookie })
-    const isSync = (e: { event: string }) => e.event === 'sync'
+    // v28: o aviso já leva o estado da mesa DESTE celular ("state"); "sync" (vazio) fica para quem ainda não entrou na comanda.
+    const isSync = (e: { event: string }) => e.event === 'sync' || e.event === 'state'
 
-    it('chega "sync" (sem dado nenhum) quando outro celular entra, pede, pede a conta ou a mesa é paga', async () => {
+    it('chega o aviso (com o estado DESTE celular) quando outro celular entra, pede, pede a conta ou a mesa é paga', async () => {
       const { p, t, tabId } = await seat('Ana')
       const s = await open(t, p)
       try {
@@ -240,7 +241,8 @@ describe('leva 2 da v17: app do cliente (Postgres real)', { skip }, () => {
 
         await second(t, 'Bruno') // entrou outra pessoa
         const ev = await s.waitFor(isSync)
-        assert.deepEqual(ev.data, {}, 'o aviso não leva dado: o celular busca o estado e só vê o que pode')
+        assert.equal(ev.event, 'state', 'o aviso já leva o estado: o celular não precisa perguntar')
+        assert.ok(!JSON.stringify(ev.data).includes('tokenHash'), 'só o que este celular pode ver')
 
         const before = s.events().filter(isSync).length
         await new Promise((r) => setTimeout(r, 200))

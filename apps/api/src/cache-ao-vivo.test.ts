@@ -89,6 +89,28 @@ describe('cache ao vivo (API)', { skip: !adminUrl && 'defina TEST_DATABASE_URL' 
     assert.equal((await maria.tab()).body.bell.open, false)
   })
 
+  it('o aviso ao vivo já leva o estado da mesa de cada celular (sem precisar perguntar)', async () => {
+    const t2 = await h.mkTable(A, '7')
+    const ana = h.phone(A, t2.qrCode), bia = h.phone(A, t2.qrCode)
+    await ana.enter()
+    const r1 = await ana.order({ tabId: null, partySize: 2, name: 'Ana', items: [{ productId: product, quantity: 1, choices: [] }] })
+    assert.equal(r1.status, 201, JSON.stringify(r1.body))
+    await bia.enter({ name: 'Bia' })
+    const tela = await h.openStream(A, { path: `/api/tenant/table/${t2.qrCode}/stream`, cookie: ana.cookie })
+    assert.equal(tela.status, 200)
+    // celular sem crachá: recebe só o aviso antigo (busca do jeito de sempre)
+    const anonimo = await h.openStream(A, { path: `/api/tenant/table/${t2.qrCode}/stream`, cookie: '' })
+    assert.equal((await bia.order({ tabId: r1.body.tabId, items: [{ productId: product, quantity: 3, choices: [] }] })).status, 201)
+    const st = await tela.waitFor((e) => e.event === 'state' && e.data?.tab?.orders?.length === 2)
+    // o estado é o desta pessoa: o pedido da Bia não é "meu" para a Ana
+    assert.deepEqual(st.data.tab.orders.map((o: any) => o.mine), [true, false])
+    assert.ok(st.data.me, 'o aviso traz o "eu" deste celular')
+    assert.ok(!JSON.stringify(st.data).includes('tokenHash'), 'nada interno vai no aviso')
+    await anonimo.waitFor((e) => e.event === 'sync')
+    assert.ok(!anonimo.events().some((e) => e.event === 'state'))
+    tela.close(); anonimo.close()
+  })
+
   it('mudança no painel (ajustes, código da mesa) vale na hora', async () => {
     const maria = h.phone(A, qr)
     await maria.enter()

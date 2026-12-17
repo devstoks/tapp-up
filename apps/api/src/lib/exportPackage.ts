@@ -109,7 +109,7 @@ async function buildTenantData(tx: Tx, companyId: string) {
       id: p.id, categoryId: p.categoryId, name: p.name, description: p.description, priceCents: p.priceCents, active: p.active,
       prepMinMinutes: p.prepMinMinutes, prepMaxMinutes: p.prepMaxMinutes, servesMin: p.servesMin, servesMax: p.servesMax, createdAt: iso(p.createdAt),
     })),
-    files: files.map((f) => ({ id: f.id, kind: f.kind, fileName: f.fileName, mime: f.mime, bytes: f.bytes, productId: f.productId, choiceId: f.choiceId, bannerId: f.bannerId, position: f.position, createdAt: iso(f.createdAt) })),
+    files: files.map((f) => ({ id: f.id, kind: f.kind, fileName: f.fileName, mime: f.mime, bytes: f.bytes, productId: f.productId, choiceId: f.choiceId, bannerId: f.bannerId, position: f.position, location: f.location, durationMs: f.durationMs, createdAt: iso(f.createdAt) })),
     tables: tables.map((t) => ({ id: t.id, number: t.number, qrCode: t.qrCode, nfcCode: t.nfcCode, createdAt: iso(t.createdAt), deactivatedAt: iso(t.deactivatedAt) })),
     settings: settings ? { serviceFeeBps: settings.serviceFeeBps, staffOpensTables: settings.staffOpensTables, ordersViaCounter: settings.ordersViaCounter, printTickets: settings.printTickets, autoPrintOrders: settings.autoPrintOrders, counterGetsAlerts: settings.counterGetsAlerts, payWholeTable: settings.payWholeTable, menuTheme: settings.menuTheme, wifiName: settings.wifiName, wifiPassword: settings.wifiPassword, googleReviewUrl: settings.googleReviewUrl, brandPreset: settings.brandPreset, setupCompletedAt: iso(settings.setupCompletedAt) } : null,
     optionGroups: groups.map((g) => ({

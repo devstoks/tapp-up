@@ -50,3 +50,21 @@ As ações do cliente (entrar, pedir, pedir a conta…) continuam respondendo di
 | "Ver a comanda" p50 / p95 | 17 / 144 ms | 21 / 89 ms | **7 / 17 ms** |
 | Erros graves | 3 | 0 | 0 |
 | Leituras servidas pelo cache | — | — | 83% |
+
+## v28 — depois dos testes de carga na VPS
+
+Os relatórios da v27 mostraram que, com chegada muito rápida de gente, o gargalo deixou de ser o processador e passou a
+ser a **fila para falar com o banco** (10 conexões; "SELECT 1" chegando a 1,9 s). Três ajustes:
+
+1. **Mais conexões com o banco**: 10 → **25** (`DB_POOL_MAX`, entre 2 e 90). O Postgres aceita 100; sobra para o
+   robô de carga, migrações e backup.
+2. **"Entrar na mesa" trava só a mesa**, não a empresa inteira (`lockTable`, `hashtext('mesa:'||id)`). Duas mesas da
+   mesma casa entram ao mesmo tempo. Quem precisa das duas travas (fazer pedido) pega sempre na mesma ordem:
+   **empresa, depois mesa** — assim nunca uma espera a outra em círculo. A garantia de "uma comanda aberta por mesa"
+   continua no índice único `tabs_one_active_per_table`.
+3. **O aviso ao vivo já leva o estado da mesa.** Antes: o aviso chegava e cada celular perguntava "e aí, o que mudou?".
+   Agora o servidor espera 150 ms (junta avisos seguidos), monta o estado **daquele** celular (com o cache) e manda junto
+   (`event: state`). O celular aplica direto, sem nova pergunta. Celular sem identificação, ou que ainda precisa entrar
+   na comanda, recebe o aviso simples (`event: sync`) e pergunta como antes. A "pergunta de segurança" do celular
+   passou de 20 s para **60 s** (só serve se o aviso se perder).
+   O relatório do robô mostra quantos avisos já chegaram com o estado ("Avisos ao vivo recebidos / já com o estado da mesa").

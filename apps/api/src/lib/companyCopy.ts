@@ -66,8 +66,9 @@ export async function copyCompany(db: Db, cfg: Config, sourceId: string, o: Copy
 
   const id = crypto.randomUUID()
   // Fotos: só as que continuam valendo na cópia (produto ativo, opção ativa...).
+  // Vídeos ficam de fora: a cópia é para teste e não precisa duplicar vídeo no R2 (o cardápio mostra as fotos).
   const fotos = files.filter((f) =>
-    FILE_NAME_RE.test(f.fileName)
+    f.kind !== 'PRODUCT_VIDEO' && FILE_NAME_RE.test(f.fileName)
     && (!f.productId || prod.has(f.productId)) && (!f.choiceId || choice.has(f.choiceId))
     && (!f.bannerId || ban.has(f.bannerId)) && (!f.categoryId || cat.has(f.categoryId)))
   const copiadas = await copiarFotos(cfg, source.id, id, fotos.map((f) => f.fileName))

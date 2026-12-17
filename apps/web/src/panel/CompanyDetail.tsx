@@ -163,7 +163,7 @@ function StorageCard({ d }: { d: Detail }) {
   return (
     <Card>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="font-display text-lg font-semibold">Espaço das fotos</h2>
+        <h2 className="font-display text-lg font-semibold">Espaço das fotos e vídeos</h2>
         <p className="text-xs text-muted">
           {s.live ? 'Medido agora' : s.reportedAt ? `Informado pelo servidor ${timeAgo(s.reportedAt)}` : 'O servidor desta empresa ainda não informou'}
         </p>

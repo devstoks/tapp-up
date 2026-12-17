@@ -100,7 +100,7 @@ export default function MenuAdmin({ tenant }: { tenant: TenantInfo }) {
 
       {storage.data && (
         <Card className="mb-5">
-          <p className="mb-2 text-sm font-medium">Espaço das fotos</p>
+          <p className="mb-2 text-sm font-medium">Espaço das fotos e vídeos</p>
           <StorageBar used={storage.data.usedBytes} quota={storage.data.quotaBytes} />
           {storage.data.usedBytes >= storage.data.quotaBytes * 0.9 && <p className="mt-2 text-sm text-bad">O espaço está quase no fim. Apague fotos que não usa mais ou fale com a UPVO para aumentar.</p>}
         </Card>

@@ -280,6 +280,8 @@ enum StoredFileKind {
   CATEGORY_IMAGE
   /// Ícone da aba do navegador (favicon) da loja. Sem ele, a aba usa o logo.
   BRAND_FAVICON
+  /// Vídeo curto do prato (até 15 s, MP4/H.264), um por produto. Fica no Cloudflare R2 quando configurado.
+  PRODUCT_VIDEO
 }
 
 /// Quem entra no admin do restaurante (empresa.dominio/admin). Separado das contas da UPVO.
@@ -395,6 +397,10 @@ model StoredFile {
   /// Só CATEGORY_IMAGE: a categoria dona da foto.
   categoryId String?       @unique @db.Uuid
   position  Int            @default(0)
+  /// Onde o arquivo mora: "local" (disco do servidor da empresa) ou "r2" (Cloudflare R2: <empresa>/<arquivo> no bucket).
+  location  String         @default("local")
+  /// Só vídeo: duração em milissegundos (lida do próprio arquivo).
+  durationMs Int?
   createdAt DateTime       @default(now())
 
   product Product?      @relation(fields: [productId, companyId], references: [id, companyId], onDelete: Cascade)

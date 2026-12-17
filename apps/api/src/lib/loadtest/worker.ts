@@ -50,6 +50,8 @@ export type Totais = {
   pessoas: number; grupos: number; semMesa: number; visitasCompletas: number; pedidos: number; comandas: number; comandasPagas: number
   contaNaoFechou: number; chamados: number; fidelidade: number; avaliacoes: number; pagamentos: number; recebidoCentavos: number
   aoVivoAbertas: number; aoVivoFalhas: number; aoVivoQuedas: number; avisosRecebidos: number
+  /** avisos que já chegaram com o estado da mesa (o celular não precisou perguntar) */
+  estadosRecebidos: number
   cozinhaViuP50: number | null; cozinhaViuP95: number | null; req: number; erros: number; errosGraves: number
   /** tempo até a cozinha ver cada pedido, em faixas (para somar várias empresas) */
   cozinhaViuHist: Hist
@@ -88,7 +90,7 @@ const porAcao = new Map<string, Acum>()
 let janela = { req: 0, erros: 0, errosGraves: 0, hist: histNew(), max: 0, chegadas: 0, semMesa: 0, pedidos: 0, pagos: 0 }
 const totais: Totais = {
   pessoas: 0, grupos: 0, semMesa: 0, visitasCompletas: 0, pedidos: 0, comandas: 0, comandasPagas: 0, contaNaoFechou: 0, chamados: 0, fidelidade: 0,
-  avaliacoes: 0, pagamentos: 0, recebidoCentavos: 0, aoVivoAbertas: 0, aoVivoFalhas: 0, aoVivoQuedas: 0, avisosRecebidos: 0,
+  avaliacoes: 0, pagamentos: 0, recebidoCentavos: 0, aoVivoAbertas: 0, aoVivoFalhas: 0, aoVivoQuedas: 0, avisosRecebidos: 0, estadosRecebidos: 0,
   cozinhaViuP50: null, cozinhaViuP95: null, req: 0, erros: 0, errosGraves: 0, cozinhaViuHist: histNew(),
 }
 let falhasEnviadas = 0
@@ -346,8 +348,9 @@ async function pessoa(mesa: Mesa, lider: boolean, tamanhoGrupo: number): Promise
   let pago = false
   let contouEntrada = lider
   const entrou = () => { if (!contouEntrada) { contouEntrada = true; mesa.faltamEntrar = Math.max(0, mesa.faltamEntrar - 1) } }
-  // Igual ao app (useTable.ts): busca a comanda quando chega o aviso ao vivo (esperando 120 ms para juntar uma rajada),
-  // e, por segurança, a cada 15 s com o ao vivo ligado. Manda o ETag: se nada mudou, o servidor responde 304.
+  // Igual ao app (useTable.ts, v28): o aviso ao vivo já traz o estado novo ("state") e o celular só aplica, sem perguntar.
+  // Busca a comanda só quando o aviso pede ("sync"/"hello", esperando 120 ms para juntar uma rajada) e, por segurança,
+  // a cada 60 s. Manda o ETag: se nada mudou, o servidor responde 304.
   let etag: string | undefined
   let olhando = false
   let deNovo = false
@@ -362,7 +365,11 @@ async function pessoa(mesa: Mesa, lider: boolean, tamanhoGrupo: number): Promise
   }
   let espera: NodeJS.Timeout | null = null
   const avisou = () => { if (espera) clearTimeout(espera); espera = setTimeout(() => { espera = null; void olharComanda() }, 120) }
-  const seguranca = setInterval(() => { if (!fim && vivo()) void olharComanda() }, 15_000)
+  const seguranca = setInterval(() => { if (!fim && vivo()) void olharComanda() }, 60_000)
+  const aviso = (tipo: string, data: any) => {
+    if (tipo === 'state') { totais.estadosRecebidos++; if (data?.phase === 'PAID') pago = true; return }
+    avisou()
+  }
   try {
     await api('cliente: abrir o cardápio', 'GET', '/api/tenant/menu', { pote, ip })
     await api('cliente: ler o QR da mesa', 'GET', base, { pote, ip, rota: '/api/tenant/table/:mesa' })
@@ -389,7 +396,7 @@ async function pessoa(mesa: Mesa, lider: boolean, tamanhoGrupo: number): Promise
     }
     mesa.pedindo++
     entrou()
-    tela = aoVivo('mesa', `${base}/stream`, () => pote.texto, ip, () => avisou(), () => !fim && vivo())
+    tela = aoVivo('mesa', `${base}/stream`, () => pote.texto, ip, aviso, () => !fim && vivo())
 
     await dormir(minutos(cfg.tempos.olharCardapio))
     let feitos = 0

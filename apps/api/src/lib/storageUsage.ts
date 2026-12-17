@@ -44,6 +44,16 @@ export async function lockCompany(tx: Tx, companyId: string): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${companyId}))`
 }
 
+/**
+ * Serializa o que acontece numa MESA (entrar, abrir a comanda): dois celulares da mesma mesa entrando juntos não furam o
+ * limite de aparelhos nem repetem o "Celular 2", e mesas diferentes da mesma casa entram em paralelo (antes, a casa toda
+ * esperava em fila: era o que mais pesava com muita gente chegando junto). Quem abre comanda com o lock da empresa
+ * (pedido, atendente) também pega este, sempre DEPOIS do da empresa (ordem fixa: nunca trava em círculo).
+ */
+export async function lockTable(tx: Tx, tableId: string): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'mesa:' + tableId}))`
+}
+
 /** Servidor principal: copia o uso para as colunas da empresa (para o painel da UPVO). */
 export async function refreshLocalUsage(db: Db, companyId: string): Promise<void> {
   const u = await companyUsage(db, companyId)

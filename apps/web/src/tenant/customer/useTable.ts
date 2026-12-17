@@ -2,9 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, api, errMsg } from '../../lib/api'
 import type { TableState } from './types'
 
-/** Com o aviso ao vivo conectado a consulta vira só uma rede de segurança (a cada 15 s); sem ele, a cada 4 s como sempre foi. */
+/**
+ * Com o aviso ao vivo conectado, o próprio aviso já traz o estado novo da mesa: a consulta vira só uma rede de segurança
+ * (a cada 60 s). Sem ele, a cada 4 s como sempre foi.
+ */
 const POLL_MS = 4000
-const POLL_LIVE_MS = 15000
+const POLL_LIVE_MS = 60000
 
 /**
  * O estado da mesa vista deste celular. Ao abrir a página "entra" na mesa (POST /enter: o servidor reconhece o aparelho por um cookie e
@@ -101,6 +104,17 @@ export function useTable(code: string | undefined, name = '', diners: string[] =
       es = new EventSource(`/api${base}/stream`)
       es.addEventListener('hello', () => { setLive(true); poke() }) // (re)conectou: pode ter perdido algum aviso, então busca de novo
       es.addEventListener('sync', poke)
+      // O aviso que já traz o estado (v28): aplica direto, sem perguntar ao servidor. Se este celular precisa "entrar" de novo,
+      // o servidor manda "sync" no lugar e o caminho normal (refresh → enter) resolve.
+      es.addEventListener('state', (m) => {
+        try {
+          const next = JSON.parse((m as MessageEvent<string>).data) as TableState
+          if (next.phase === 'JOIN_REQUIRED') { poke(); return }
+          seq.current++ // uma consulta que ainda estava a caminho é mais velha que este aviso: ela é ignorada
+          setLoading(false)
+          apply(next)
+        } catch { poke() }
+      })
       es.onerror = () => {
         setLive(false)
         // O navegador tenta de novo sozinho, mas se o servidor recusou (mesa desativada, limite) ele para: tentamos mais tarde, devagar.

@@ -46,6 +46,11 @@ export type Config = {
   demoData?: boolean
   /** Duração da sessão aberta por PIN (um turno). Mais longa que a de senha de propósito: o bloqueio por inatividade é da tela. */
   pinSessionHours: number
+  /**
+   * Cloudflare R2 para os VÍDEOS dos pratos (o plano gratuito do Cloudflare não permite entregar vídeo que mora fora dele).
+   * Vazio = os vídeos ficam no disco do servidor (bom para desenvolvimento). Ver docs/24-cloudflare-e-videos.md.
+   */
+  r2?: { accountId: string; accessKeyId: string; secretAccessKey: string; bucket: string; publicUrl: string; endpoint: string } | null
 }
 
 const WEAK = new Set(['secret', 'changeme', 'change-me', 'senha', 'password', '123456', 'jwt_secret', 'your-secret', 'segredo'])
@@ -118,5 +123,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     pinPepper: has('PIN_PEPPER') ? env.PIN_PEPPER!.trim() : createHmac('sha256', env.JWT_SECRET!.trim()).update('upvo:pin-pepper:v1').digest('hex'),
     pinSessionHours: Number(env.PIN_SESSION_HOURS ?? 12),
     demoData: env.ENABLE_DEMO_DATA === '1',
+    r2: has('R2_BUCKET') && has('R2_ACCESS_KEY_ID') && has('R2_SECRET_ACCESS_KEY') && has('R2_PUBLIC_URL') && (has('R2_ACCOUNT_ID') || has('R2_ENDPOINT'))
+      ? {
+        accountId: (env.R2_ACCOUNT_ID ?? '').trim(),
+        accessKeyId: env.R2_ACCESS_KEY_ID!.trim(),
+        secretAccessKey: env.R2_SECRET_ACCESS_KEY!.trim(),
+        bucket: env.R2_BUCKET!.trim(),
+        publicUrl: env.R2_PUBLIC_URL!.trim().replace(/\/+$/, ''),
+        endpoint: has('R2_ENDPOINT') ? env.R2_ENDPOINT!.trim() : `https://${env.R2_ACCOUNT_ID!.trim()}.r2.cloudflarestorage.com`,
+      }
+      : null,
   }
 }

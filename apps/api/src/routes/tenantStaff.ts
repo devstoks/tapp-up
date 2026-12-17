@@ -17,7 +17,7 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { HttpError, parse, uuidParam } from '../lib/errors.js'
 import { itemsSchema, orderNoteSchema, placeOrder } from '../lib/placeOrder.js'
-import { lockCompany } from '../lib/storageUsage.js'
+import { lockCompany, lockTable } from '../lib/storageUsage.js'
 import { ACTIVE_TAB_STATUSES, deviceDisplay, loadSettings, loadTabTotals, loadTabView, settleIfPaid } from '../lib/tabs.js'
 import { tabTotals } from '../lib/orders.js'
 import { requireFeature } from '../lib/tenant.js'
@@ -345,6 +345,7 @@ export function tenantStaffRoutes({ db, events, cache }: Ctx) {
       await lockCompany(tx, companyId)
       const table = await tx.cafeTable.findFirst({ where: { id: body.tableId, companyId } })
       if (!table) throw new HttpError(404, 'Mesa não encontrada.', 'NOT_FOUND')
+      await lockTable(tx, table.id) // o cliente entrando na mesma mesa usa este lock (lib/storageUsage.ts)
       if (table.deactivatedAt) throw new HttpError(409, `A mesa ${table.number} está desativada. Reative em Mesas e QR para usar.`, 'TABLE_INACTIVE')
       const active = await tx.tab.findFirst({ where: { companyId, tableId: table.id, status: { in: [...ACTIVE_TAB_STATUSES] } } })
       if (active) throw new HttpError(409, `A mesa ${table.number} já tem uma comanda aberta.`, 'TAB_EXISTS', { tabId: active.id })

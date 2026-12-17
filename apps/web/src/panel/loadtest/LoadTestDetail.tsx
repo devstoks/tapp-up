@@ -343,7 +343,7 @@ export default function LoadTestDetail() {
         {total && (
           <p className="text-[13px] text-muted">
             Também: {num(total.chamados)} chamados do garçom, {num(total.fidelidade)} cartões de fidelidade, {num(total.avaliacoes)} avaliações, {num(total.visitasCompletas)} visitas completas,
-            {' '}{num(total.aoVivoAbertas)} conexões ao vivo abertas ({num(total.aoVivoFalhas)} recusadas, {num(total.aoVivoQuedas)} quedas) e {num(total.avisosRecebidos)} avisos ao vivo recebidos.
+            {' '}{num(total.aoVivoAbertas)} conexões ao vivo abertas ({num(total.aoVivoFalhas)} recusadas, {num(total.aoVivoQuedas)} quedas) e {num(total.avisosRecebidos)} avisos ao vivo recebidos{total.estadosRecebidos ? ` (${num(total.estadosRecebidos)} já com o estado da mesa, sem precisar perguntar)` : ''}.
           </p>
         )}
       </Secao>

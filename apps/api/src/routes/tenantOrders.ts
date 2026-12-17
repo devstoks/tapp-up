@@ -21,7 +21,7 @@ import { productsLeft } from '../lib/stock.js'
 import { CUSTOMER_COOKIE, anonymizeCustomer, cardForToken, hashCustomerToken, joinCustomer, loyaltyBlockFrom, loadProgram, tabCardIds, phoneSchema, useMyCard, validCustomerToken } from '../lib/loyalty.js'
 import { itemsSchema, orderNoteSchema, placeOrder } from '../lib/placeOrder.js'
 import { nameKey } from '../lib/memberKeys.js'
-import { lockCompany } from '../lib/storageUsage.js'
+import { lockCompany, lockTable } from '../lib/storageUsage.js'
 import {
   ACTIVE_TAB_STATUSES, DEVICE_COOKIE, MAX_DEVICES_PER_TAB, THANKS_WINDOW_MS,
   customerNameSchema, hashDeviceToken, loadSettings, loadTabViewRaw, newDeviceToken, validDeviceToken, withViewer,
@@ -268,7 +268,7 @@ export function tenantOrderRoutes({ db, cfg, events, cache }: Ctx) {
     if (fresh) await leaveClosedTabs(companyId, table.id, hash)
 
     const out = await db.$transaction(async (tx) => {
-      await lockCompany(tx, companyId) // dois celulares entrando juntos não furam o limite de aparelhos nem repetem o "Celular 2"
+      await lockTable(tx, table.id) // só a MESA espera (lib/storageUsage.ts): mesas diferentes entram em paralelo
       const settings = await loadSettings(tx, companyId)
       const active = await activeTab(tx, companyId, table.id)
       if (!active) {
@@ -409,17 +409,32 @@ export function tenantOrderRoutes({ db, cfg, events, cache }: Ctx) {
     const tabs: string[] = []
     const remember = (id: unknown) => { if (typeof id === 'string' && !tabs.includes(id)) { tabs.push(id); if (tabs.length > 20) tabs.shift() } }
     void activeTab(db, companyId, table.id).then((t) => { if (t) remember(t.id) }).catch(() => {})
-    let lastSent = 0
+    // O aviso já leva o ESTADO NOVO da mesa para este celular (v28): o celular não precisa perguntar "o que mudou?" (era metade
+    // de todas as requisições nos testes de carga). O estado sai do cache ao vivo (montado uma vez para a mesa toda) e é o mesmo
+    // que GET /tab daria a este aparelho, porque usa o crachá (cookie) que veio nesta conexão.
+    // Quando não dá para montar com segurança — celular que ainda não tinha crachá ao conectar, ou que precisa "entrar" de novo —
+    // vai o aviso antigo ("sync") e o celular busca do jeito de sempre.
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const push = () => {
+      timer = null
+      if (closed) return
+      if (!readToken(req)) { send('event: sync\ndata: {}\n\n'); return }
+      viewFor(req, table, true)
+        .then((state) => {
+          if (closed) return
+          if (state.phase === 'JOIN_REQUIRED' || (state.tab && !state.me)) send('event: sync\ndata: {}\n\n')
+          else send(`event: state\ndata: ${JSON.stringify(state)}\n\n`)
+        })
+        .catch(() => send('event: sync\ndata: {}\n\n'))
+    }
     const unsub = events.subscribe(companyId, (e) => {
       const here = e.tableNumber === table.number
       if (here) remember(e.tabId)
       const mine = here || (typeof e.tabId === 'string' && tabs.includes(e.tabId))
       const global = e.type === 'stock.updated' || e.type === 'settings.updated' || e.type === 'tab.demo' // muda o cardápio/ajustes de todas as mesas
       if (!mine && !global) return
-      const now = Date.now()
-      if (now - lastSent < 150) return // uma rajada de eventos vira um aviso só
-      lastSent = now
-      send('event: sync\ndata: {}\n\n')
+      // Uma rajada de avisos (pedido + mudança da comanda) vira UM envio, 150 ms depois do primeiro, já com tudo o que mudou.
+      if (!timer) timer = setTimeout(push, 150)
     })
     const ping = setInterval(() => send(': ping\n\n'), 25_000)
     const expire = setTimeout(() => res.end(), CUSTOMER_STREAM_MAX_MS)
@@ -427,6 +442,7 @@ export function tenantOrderRoutes({ db, cfg, events, cache }: Ctx) {
     function cleanup() {
       if (closed) return
       closed = true
+      if (timer) clearTimeout(timer)
       clearInterval(ping)
       clearTimeout(expire)
       unsub()
@@ -450,6 +466,7 @@ export function tenantOrderRoutes({ db, cfg, events, cache }: Ctx) {
 
     const done = await db.$transaction(async (tx) => {
       await lockCompany(tx, companyId) // pedidos da empresa entram um de cada vez: número da senha, comanda nova e limites ficam consistentes
+      await lockTable(tx, table.id) // e a mesa (o "entrar" só trava a mesa: a comanda nova não nasce duas vezes)
 
       // 1. Já recebemos este mesmo envio? (duplo toque, celular que perdeu o sinal e tentou de novo) → devolve o pedido que já existe.
       const prev = await tx.order.findUnique({ where: { companyId_idempotencyKey: { companyId, idempotencyKey: body.idempotencyKey } }, include: { tab: true, device: true } })

@@ -304,7 +304,7 @@ describe('restaurante (Postgres real)', { skip }, () => {
       assert.equal(m.company.name, 'Empresa cafe-menu')
       assert.deepEqual(m.categories.map((c: any) => c.name), ['Doces'])
       assert.deepEqual(m.categories[0].products.map((p: any) => p.name), ['Bolo', 'Brownie'])
-      assert.deepEqual(m.categories[0].products[0], { id: bolo, name: 'Bolo', description: 'Fatia grande', priceCents: 1890, soldOut: false, prep: { min: 5, max: 10 }, serves: { min: 1, max: 1 }, images: [], options: [] })
+      assert.deepEqual(m.categories[0].products[0], { id: bolo, name: 'Bolo', description: 'Fatia grande', priceCents: 1890, soldOut: false, prep: { min: 5, max: 10 }, serves: { min: 1, max: 1 }, images: [], video: null, options: [] })
       assert.ok(!JSON.stringify(m).includes('Escondido') && !JSON.stringify(m).includes(vazia))
       // desativar tira do cardápio, mas o admin continua vendo
       await adm(C, 'PATCH', `/products/${bolo}`, { body: { active: false } })

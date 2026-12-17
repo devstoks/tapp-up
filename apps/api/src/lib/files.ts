@@ -30,8 +30,8 @@ export function sniffImage(buf: Buffer): ImageKind | null {
 }
 
 /** O único formato de nome que o servidor aceita ler de volta: 32 letras/números sorteados + extensão. */
-export const FILE_NAME_RE = /^[a-f0-9]{32}\.(jpg|png|webp)$/
-export const MIME_BY_EXT: Record<string, string> = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' }
+export const FILE_NAME_RE = /^[a-f0-9]{32}\.(jpg|png|webp|mp4)$/
+export const MIME_BY_EXT: Record<string, string> = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp', mp4: 'video/mp4' }
 
 export const companyDir = (cfg: Config, companyId: string) => join(cfg.uploadDir, companyId)
 

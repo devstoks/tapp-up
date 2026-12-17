@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { brl } from '../../lib/format'
 import type { MenuProduct } from '../types'
-import { MediaSlide } from './FeedSlide'
+import { MediaSlide, isVideo, productMedia } from './FeedSlide'
 import { cn } from './ui/cn'
 import { NIGHT } from './ui/night'
 import { ProductMeta } from './ui/ProductMeta'
@@ -31,11 +31,13 @@ type Props = {
  * nome, descrição, tempo de preparo e o botão "Adicionar à comanda". Arrastar para baixo (ou para cima) ou tocar no X volta à lista.
  */
 export function ProductStory({ product, businessName, logoUrl, categoryName, canAdd, notice, onAdd, onClose }: Props) {
-  const images = product.images
+  const images = productMedia(product)
   const count = Math.max(1, images.length)
   const [i, setI] = useState(0)
   const [t, setT] = useState(0) // 0..1: quanto da foto atual já passou
   const [hold, setHold] = useState(false)
+  const [videoMs, setVideoMs] = useState<number | null>(null) // o vídeo passa inteiro antes de ir para a foto
+  const slideMs = isVideo(images[i]) && videoMs ? Math.max(SLIDE_MS, videoMs) : SLIDE_MS
   const down = useRef<{ x: number; y: number; at: number } | null>(null)
 
   const go = useCallback((to: number) => { setI(((to % count) + count) % count); setT(0) }, [count])
@@ -45,14 +47,14 @@ export function ProductStory({ product, businessName, logoUrl, categoryName, can
     if (count < 2 || hold) return
     const id = setInterval(() => {
       setT((v) => {
-        const n = v + 100 / SLIDE_MS
+        const n = v + 100 / slideMs
         if (n < 1) return n
         setI((k) => (k + 1) % count)
         return 0
       })
     }, 100)
     return () => clearInterval(id)
-  }, [count, hold])
+  }, [count, hold, slideMs])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -82,7 +84,7 @@ export function ProductStory({ product, businessName, logoUrl, categoryName, can
   }
 
   const needsChoices = product.options.length > 0
-  const label = count > 1 ? `Foto ${i + 1} de ${count}` : images.length === 1 ? 'Foto' : 'Sem foto'
+  const label = count > 1 ? `${isVideo(images[i]) ? 'Vídeo' : 'Foto'} ${i + 1} de ${count}` : images.length === 1 ? (isVideo(images[0]) ? 'Vídeo' : 'Foto') : 'Sem foto'
 
   return createPortal(
     <motion.div
@@ -97,7 +99,7 @@ export function ProductStory({ product, businessName, logoUrl, categoryName, can
       >
         <AnimatePresence initial={false}>
           <motion.div key={i} className="absolute inset-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.35 }}>
-            <MediaSlide src={images[i] ?? null} name={product.name} eager />
+            <MediaSlide src={images[i] ?? null} name={product.name} eager poster={product.images[0]} onDuration={setVideoMs} />
           </motion.div>
         </AnimatePresence>
         <div aria-hidden className="absolute inset-0 pointer-events-none bg-[linear-gradient(180deg,rgba(0,0,0,0.55)_0%,rgba(0,0,0,0)_22%,rgba(0,0,0,0)_40%,rgba(10,8,7,0.92)_76%,#0A0807_100%)]" />

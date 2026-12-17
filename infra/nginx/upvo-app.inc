@@ -6,7 +6,7 @@ root /usr/share/nginx/html;
 index index.html;
 
 # Maior corpo aceito numa requisição. Uma foto tem no máximo 5 MB (a API confere de novo); 6m dá folga para o cabeçalho.
-# Quando entrarem vídeos, este número sobe, de propósito e só se precisar.
+# O envio do VÍDEO do prato tem o seu próprio bloco (abaixo), o único com limite maior.
 client_max_body_size 6m;
 
 gzip on;
@@ -38,6 +38,23 @@ location = /api/tenant/admin/stream {
   proxy_cache off;
   gzip off;
   proxy_read_timeout 1h;
+}
+
+# Envio do vídeo do prato (até 40 MB, a API confere de novo). Só esta rota aceita corpo grande; o resto continua em 6m.
+# A API recebe o arquivo e manda para o Cloudflare R2. Sem buffer em disco no Nginx (o arquivo vai direto para a API).
+location ~ ^/api/tenant/admin/products/[0-9a-f-]+/video$ {
+  client_max_body_size 45m;
+  proxy_request_buffering off;
+  set $api_upstream http://api:3333;
+  proxy_pass $api_upstream;
+  proxy_http_version 1.1;
+  proxy_set_header Host $http_host;
+  proxy_set_header X-Real-IP $remote_addr;
+  proxy_set_header X-Forwarded-For $remote_addr;
+  proxy_set_header X-Forwarded-Proto $forwarded_proto;
+  proxy_set_header Connection '';
+  proxy_read_timeout 120s;
+  proxy_send_timeout 120s;
 }
 
 # API

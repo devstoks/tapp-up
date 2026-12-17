@@ -8,6 +8,7 @@ import { OptionsPicker, OptionsSummary } from './OptionsPicker'
 import { defaultChoices, priceBreakdown } from './options'
 import { cn } from './ui/cn'
 import { ProductMeta } from './ui/ProductMeta'
+import { isVideo, productMedia } from './FeedSlide'
 
 type Props = {
   product: MenuProduct | null
@@ -32,7 +33,7 @@ export function ListProductSheet({ product, onClose, onConfirm, canAdd }: Props)
   const groups = useMemo(() => product?.options ?? [], [product])
   const problem = product ? optionsProblem(product, choices) : null
   const { totalCents } = product ? priceBreakdown(product, choices) : { totalCents: 0 }
-  const images = product?.images ?? []
+  const images = product ? productMedia(product) : []
 
   return (
     <Dialog.Root open={!!product} onOpenChange={(o) => !o && onClose()}>
@@ -59,7 +60,9 @@ export function ListProductSheet({ product, onClose, onConfirm, canAdd }: Props)
                 >
                   {images.map((src, i) => (
                     <div key={src} className="min-w-full snap-center aspect-[16/11] bg-[#1c1c18]">
-                      <img src={src} alt={i === 0 && product ? product.name : ''} draggable={false} className="w-full h-full object-cover" />
+                      {isVideo(src)
+                        ? <video src={src} poster={product?.images[0]} aria-label={product ? `Vídeo: ${product.name}` : undefined} muted loop playsInline autoPlay={i === slide} preload={i === slide ? 'auto' : 'metadata'} className="w-full h-full object-cover" />
+                        : <img src={src} alt={i === 0 && product ? product.name : ''} draggable={false} className="w-full h-full object-cover" />}
                     </div>
                   ))}
                 </div>

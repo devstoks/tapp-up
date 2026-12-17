@@ -12,6 +12,8 @@ import type { Prisma } from '../generated/prisma/client.js'
 import { HttpError, parse, uuidParam } from '../lib/errors.js'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_PHOTOS_PER_PRODUCT, removeFiles, sniffImage, writeImage } from '../lib/files.js'
 import { assertQuota, lockCompany, refreshLocalUsage } from '../lib/storageUsage.js'
+import { MAX_VIDEO_BYTES, VIDEO_TYPES, newVideoName, removeVideos, storeVideo, videoProblem, videoUrl } from '../lib/video.js'
+import type { Config } from '../env.js'
 import type { Ctx } from '../app.js'
 
 const isCode = (err: unknown, code: string) => !!err && typeof err === 'object' && (err as { code?: string }).code === code
@@ -44,14 +46,18 @@ const createProductSchema = z.object({ ...productFields, description: productFie
 const patchProductSchema = z.object(productFields).partial()
 
 type ProductRow = Prisma.ProductGetPayload<{ include: { files: true; category: { select: { name: true } } } }>
-const productDto = (p: ProductRow) => ({
-  id: p.id, name: p.name, description: p.description, categoryId: p.categoryId, categoryName: p.category.name,
-  priceCents: p.priceCents, active: p.active,
-  prepMinMinutes: p.prepMinMinutes, prepMaxMinutes: p.prepMaxMinutes, servesMin: p.servesMin, servesMax: p.servesMax,
-  images: [...p.files].sort((a, b) => a.position - b.position || a.createdAt.getTime() - b.createdAt.getTime()).map((f) => ({ id: f.id, url: mediaUrl(f.fileName), bytes: f.bytes })),
-})
-// Só a GALERIA do produto (até 3). A foto de cada opção também mora em stored_files, mas aparece nas opções, não aqui.
-const productInclude = { files: { where: { kind: 'PRODUCT_IMAGE' as const } }, category: { select: { name: true } } } as const
+const productDto = (cfg: Config, p: ProductRow) => {
+  const video = p.files.find((f) => f.kind === 'PRODUCT_VIDEO')
+  return {
+    id: p.id, name: p.name, description: p.description, categoryId: p.categoryId, categoryName: p.category.name,
+    priceCents: p.priceCents, active: p.active,
+    prepMinMinutes: p.prepMinMinutes, prepMaxMinutes: p.prepMaxMinutes, servesMin: p.servesMin, servesMax: p.servesMax,
+    images: p.files.filter((f) => f.kind === 'PRODUCT_IMAGE').sort((a, b) => a.position - b.position || a.createdAt.getTime() - b.createdAt.getTime()).map((f) => ({ id: f.id, url: mediaUrl(f.fileName), bytes: f.bytes })),
+    video: video ? { id: video.id, url: videoUrl(cfg, p.companyId, video), bytes: video.bytes, durationMs: video.durationMs } : null,
+  }
+}
+// Só a GALERIA do produto (até 3 fotos + 1 vídeo). A foto de cada opção também mora em stored_files, mas aparece nas opções, não aqui.
+const productInclude = { files: { where: { kind: { in: ['PRODUCT_IMAGE', 'PRODUCT_VIDEO'] } } }, category: { select: { name: true } } } satisfies Prisma.ProductInclude
 
 /** Ícones prontos de comida (biblioteca Lucide, a mesma do app). A tela só oferece os da lista; aqui basta o formato. */
 export const ICON_TONES = ['brand', 'orange', 'pink', 'blue', 'purple'] as const
@@ -224,7 +230,7 @@ export function tenantMenuRoutes({ db, cfg }: Ctx) {
 
   r.get('/products', async (req, res) => {
     const rows = await db.product.findMany({ where: { companyId: req.tenant!.id }, include: productInclude, orderBy: [{ category: { position: 'asc' } }, { category: { name: 'asc' } }, { name: 'asc' }] })
-    res.json({ products: rows.map(productDto) })
+    res.json({ products: rows.map((p) => productDto(cfg, p)) })
   })
 
   r.post('/products', async (req, res) => {
@@ -233,7 +239,7 @@ export function tenantMenuRoutes({ db, cfg }: Ctx) {
     checkRanges({ prepMinMinutes: body.prepMinMinutes, prepMaxMinutes: body.prepMaxMinutes, servesMin: body.servesMin, servesMax: body.servesMax })
     if (!(await db.category.findFirst({ where: { id: body.categoryId, companyId }, select: { id: true } }))) throw new HttpError(400, 'Categoria não encontrada.', 'VALIDATION')
     const p = await db.product.create({ data: { ...body, companyId }, include: productInclude })
-    res.status(201).json({ product: productDto(p) })
+    res.status(201).json({ product: productDto(cfg, p) })
   })
 
   r.patch('/products/:id', async (req, res) => {
@@ -249,19 +255,20 @@ export function tenantMenuRoutes({ db, cfg }: Ctx) {
     if (body.categoryId && !(await db.category.findFirst({ where: { id: body.categoryId, companyId }, select: { id: true } }))) throw new HttpError(400, 'Categoria não encontrada.', 'VALIDATION')
     const data = Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined))
     const p = await db.product.update({ where: { id, companyId }, data, include: productInclude })
-    res.json({ product: productDto(p) })
+    res.json({ product: productDto(cfg, p) })
   })
 
   r.delete('/products/:id', async (req, res) => {
     const id = uuidParam(req.params.id)
     const companyId = req.tenant!.id
     const names = await db.$transaction(async (tx) => {
-      const p = await tx.product.findFirst({ where: { id, companyId }, include: { files: { select: { fileName: true } } } })
+      const p = await tx.product.findFirst({ where: { id, companyId }, include: { files: { select: { fileName: true, kind: true, location: true } } } })
       if (!p) throw new HttpError(404, 'Produto não encontrado.', 'NOT_FOUND')
-      await tx.product.delete({ where: { id } }) // as fotos saem do banco junto (ON DELETE CASCADE)
-      return p.files.map((f) => f.fileName)
+      await tx.product.delete({ where: { id } }) // as fotos e o vídeo saem do banco junto (ON DELETE CASCADE)
+      return p.files
     })
-    await removeFiles(cfg, companyId, names)
+    await removeFiles(cfg, companyId, names.filter((f) => f.kind !== 'PRODUCT_VIDEO').map((f) => f.fileName))
+    await removeVideos(cfg, companyId, names.filter((f) => f.kind === 'PRODUCT_VIDEO'))
     await syncUsage(companyId)
     res.json({ ok: true })
   })
@@ -314,6 +321,65 @@ export function tenantMenuRoutes({ db, cfg }: Ctx) {
       return f.fileName
     })
     await removeFiles(cfg, companyId, [fileName])
+    await syncUsage(companyId)
+    res.json({ ok: true })
+  })
+
+  // ───────────── Vídeo (1 por produto, até 15 s) ─────────────
+
+  /**
+   * Upload: o corpo é o VÍDEO CRU (MP4/MOV), sem multipart. O servidor não converte: confere formato (H.264), duração (≤ 15 s)
+   * e tamanho (≤ 40 MB) lendo o arquivo (lib/video.ts). Vai para o Cloudflare R2 quando configurado. Conta na cota da empresa.
+   */
+  r.post('/products/:id/video', express.raw({ type: VIDEO_TYPES, limit: MAX_VIDEO_BYTES + 1024 }), async (req, res) => {
+    const id = uuidParam(req.params.id)
+    const tenant = req.tenant!
+    const data = req.body
+    if (!Buffer.isBuffer(data) || data.length === 0) throw new HttpError(415, 'Envie o vídeo como MP4 ou MOV.', 'UNSUPPORTED_MEDIA')
+    const check = videoProblem(data)
+    if ('problem' in check) throw new HttpError(415, check.problem, 'BAD_VIDEO')
+    // ?replace=1: TROCAR o vídeo. O antigo só sai depois que o novo foi aceito e guardado (se o novo falhar, o antigo fica).
+    const replace = req.query.replace === '1'
+    // Confere antes de enviar (barato): produto existe, ainda não tem vídeo (ou é troca), e cabe na cota. A transação confere de novo.
+    const ensure = async (tx: Prisma.TransactionClient) => {
+      if (!(await tx.product.findFirst({ where: { id, companyId: tenant.id }, select: { id: true } }))) throw new HttpError(404, 'Produto não encontrado.', 'NOT_FOUND')
+      const old = await tx.storedFile.findFirst({ where: { productId: id, companyId: tenant.id, kind: 'PRODUCT_VIDEO' } })
+      if (old && !replace) throw new HttpError(409, 'Este produto já tem um vídeo. Apague o atual para enviar outro.', 'VIDEO_LIMIT')
+      await assertQuota(tx, tenant.id, tenant.storageQuotaMb, data.length - (old?.bytes ?? 0))
+      return old
+    }
+    await db.$transaction(ensure)
+    const fileName = newVideoName()
+    const location = await storeVideo(cfg, tenant.id, fileName, data) // fora da transação: enviar 40 MB não pode segurar o banco
+    try {
+      const { file, old } = await db.$transaction(async (tx) => {
+        await lockCompany(tx, tenant.id)
+        const old = await ensure(tx)
+        if (old) await tx.storedFile.delete({ where: { id: old.id } })
+        const file = await tx.storedFile.create({
+          data: { companyId: tenant.id, kind: 'PRODUCT_VIDEO', fileName, mime: 'video/mp4', bytes: data.length, productId: id, location, durationMs: check.info.durationMs },
+        })
+        return { file, old }
+      }, { timeout: 15_000 })
+      if (old) await removeVideos(cfg, tenant.id, [old])
+      await syncUsage(tenant.id)
+      res.status(201).json({ video: { id: file.id, url: videoUrl(cfg, tenant.id, file), bytes: file.bytes, durationMs: file.durationMs } })
+    } catch (err) {
+      await removeVideos(cfg, tenant.id, [{ fileName, location }]) // não deixa arquivo órfão
+      throw err
+    }
+  })
+
+  r.delete('/products/:id/video', async (req, res) => {
+    const id = uuidParam(req.params.id)
+    const companyId = req.tenant!.id
+    const f = await db.$transaction(async (tx) => {
+      const f = await tx.storedFile.findFirst({ where: { productId: id, companyId, kind: 'PRODUCT_VIDEO' } })
+      if (!f) throw new HttpError(404, 'Este produto não tem vídeo.', 'NOT_FOUND')
+      await tx.storedFile.delete({ where: { id: f.id } })
+      return f
+    })
+    await removeVideos(cfg, companyId, [f])
     await syncUsage(companyId)
     res.json({ ok: true })
   })
