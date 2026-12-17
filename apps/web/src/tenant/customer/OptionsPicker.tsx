@@ -1,4 +1,5 @@
 import { motion, Reorder, useDragControls, type DragControls } from 'framer-motion'
+import { mediaAt } from '../../lib/media'
 import { Check } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { revealInScroll } from '../../lib/reveal'
@@ -202,7 +203,7 @@ function GroupBlock({ g, value, onChange, t, tone, organize, freshId }: GroupBlo
               )}
             >
               {isNew && <span aria-hidden className="fresh-tag absolute -top-2.5 left-4 z-20 rounded-full bg-brand px-2.5 py-1 text-[11px] font-bold leading-none text-white shadow">Nova</span>}
-              {c.imageUrl && <img src={c.imageUrl} alt="" loading="lazy" draggable={false} className="aspect-[4/3] w-full rounded-[17px] object-cover" />}
+              {c.imageUrl && <img src={mediaAt(c.imageUrl, 480)} alt="" loading="lazy" draggable={false} className="aspect-[4/3] w-full rounded-[17px] object-cover" />}
               {on && !compact && <span className={cn('absolute right-2.5 top-2.5 w-6 h-6 rounded-full grid place-items-center shadow', t.check)}><Check className="w-3.5 h-3.5" strokeWidth={2.8} /></span>}
               <span className={cn('block text-[14px] font-semibold leading-tight line-clamp-3 break-words', compact ? 'text-center' : c.imageUrl ? 'px-2' : 'pr-7')}>{c.name}</span>
               <span className={cn('block text-[12px] font-medium tabular-nums', t.muted, c.imageUrl && 'px-2')}>

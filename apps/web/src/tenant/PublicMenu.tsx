@@ -2,6 +2,7 @@ import * as Dialog from '@radix-ui/react-dialog'
 import { AnimatePresence, motion } from 'framer-motion'
 import { BellRing, Check, ChevronRight, Plus } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { markLiteDevice } from '../lib/device'
 import { useParams } from 'react-router-dom'
 import { ApiError, api, errMsg } from '../lib/api'
 import { brl } from '../lib/format'
@@ -76,6 +77,7 @@ function Fatal({ message, onRetry, hideRetry }: { message: string; onRetry: () =
 
 /** O tema (escuro/claro) vale para o cardápio inteiro, inclusive as telas de carregando; por isso o provedor fica por fora. */
 export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
+  useEffect(() => { markLiteDevice() }, [])
   return <CustomerThemeProvider slug={tenant.slug}><PublicMenuScreens tenant={tenant} /></CustomerThemeProvider>
 }
 

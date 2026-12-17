@@ -17,7 +17,7 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { HttpError, parse, uuidParam } from '../lib/errors.js'
 import { itemsSchema, orderNoteSchema, placeOrder } from '../lib/placeOrder.js'
-import { lockCompany, lockTable } from '../lib/storageUsage.js'
+import { lockCompany, lockTable, lockTableOfTab } from '../lib/storageUsage.js'
 import { ACTIVE_TAB_STATUSES, deviceDisplay, loadSettings, loadTabTotals, loadTabView, settleIfPaid } from '../lib/tabs.js'
 import { tabTotals } from '../lib/orders.js'
 import { requireFeature } from '../lib/tenant.js'
@@ -255,6 +255,7 @@ export function tenantStaffRoutes({ db, events, cache }: Ctx) {
 
     const out = await db.$transaction(async (tx) => {
       await lockCompany(tx, companyId) // não cancela no meio de um pagamento sendo registrado
+      { const o = await tx.order.findFirst({ where: { id, companyId }, select: { tabId: true } }); if (o) await lockTableOfTab(tx, companyId, o.tabId) } // e a mesa (v30)
       const order = await tx.order.findFirst({ where: { id, companyId }, include: { tab: true } })
       if (!order) throw new HttpError(404, 'Pedido não encontrado.', 'NOT_FOUND')
       if (order.status === 'CANCELED') throw new HttpError(409, 'Este pedido já foi cancelado.', 'ORDER_CANCELED')
@@ -319,21 +320,25 @@ export function tenantStaffRoutes({ db, events, cache }: Ctx) {
   r.get('/tabs/:id', async (req, res) => {
     const companyId = req.tenant!.id
     const id = uuidParam(req.params.id)
-    const view = await loadTabView(db, companyId, id, null)
-    if (!view) throw new HttpError(404, 'Comanda não encontrada.', 'NOT_FOUND')
-    const extra = await db.tab.findFirstOrThrow({
-      where: { id, companyId },
-      select: {
-        cancelReason: true, openedByUserId: true,
-        status: true,
-        devices: { orderBy: { createdAt: 'asc' }, select: { label: true, name: true, createdAt: true, billMethod: true, billRequestedAt: true } },
-        payments: { orderBy: { createdAt: 'asc' }, select: { id: true, method: true, status: true, amountCents: true, note: true, createdAt: true, approvedAt: true } },
-      },
-    })
+    // As consultas independentes saem juntas (v30): antes eram 6 idas ao banco, uma depois da outra ("caixa: abrir a comanda" era a ação
+    // mais lenta do caixa nos testes de carga).
+    const [view, extra, loyalty, people] = await Promise.all([
+      loadTabView(db, companyId, id, null),
+      db.tab.findFirst({
+        where: { id, companyId },
+        select: {
+          cancelReason: true, openedByUserId: true,
+          status: true,
+          devices: { orderBy: { createdAt: 'asc' }, select: { label: true, name: true, createdAt: true, billMethod: true, billRequestedAt: true } },
+          payments: { orderBy: { createdAt: 'asc' }, select: { id: true, method: true, status: true, amountCents: true, note: true, createdAt: true, approvedAt: true } },
+        },
+      }),
+      loyaltyBlockForStaff(db, companyId, id, req.tenant!.features),
+      loadMembers(db, companyId, id, req.tenant!.features),
+    ])
+    if (!view || !extra) throw new HttpError(404, 'Comanda não encontrada.', 'NOT_FOUND')
     const openedBy = extra.openedByUserId ? await db.companyUser.findFirst({ where: { id: extra.openedByUserId, companyId }, select: { name: true } }) : null
     res.setHeader('Cache-Control', 'no-store')
-    const loyalty = await loyaltyBlockForStaff(db, companyId, id, req.tenant!.features)
-    const people = await loadMembers(db, companyId, id, req.tenant!.features)
     res.json({ tab: { ...view, cancelReason: extra.cancelReason, openedBy: openedBy?.name ?? null, devices: extra.devices.map((d) => ({ label: deviceDisplay(d), createdAt: d.createdAt })), individualBills: individualBillsOf(extra.devices, extra.status), payments: extra.payments, loyalty, members: people?.members ?? [], looseCard: people?.looseCard ?? null } })
   })
 
@@ -365,6 +370,7 @@ export function tenantStaffRoutes({ db, events, cache }: Ctx) {
 
     const done = await db.$transaction(async (tx) => {
       await lockCompany(tx, companyId)
+      await lockTableOfTab(tx, companyId, tabId) // e a mesa (v30)
       const prev = await tx.order.findUnique({ where: { companyId_idempotencyKey: { companyId, idempotencyKey: body.idempotencyKey } } })
       if (prev) {
         if (prev.tabId !== tabId || prev.deviceId !== null) throw new HttpError(409, 'Chave de pedido já usada. Atualize a página.', 'IDEMPOTENCY_CONFLICT')
@@ -403,6 +409,7 @@ export function tenantStaffRoutes({ db, events, cache }: Ctx) {
 
     const out = await db.$transaction(async (tx) => {
       await lockCompany(tx, companyId)
+      await lockTableOfTab(tx, companyId, id) // e a mesa (v30)
       const tab = await tx.tab.findFirst({ where: { id, companyId }, include: { table: { select: { number: true } } } })
       if (!tab) throw new HttpError(404, 'Comanda não encontrada.', 'NOT_FOUND')
       if (tab.status === 'PAID' || tab.status === 'CANCELED') throw new HttpError(409, 'A comanda já foi encerrada.', 'TAB_CLOSED')
@@ -428,6 +435,7 @@ export function tenantStaffRoutes({ db, events, cache }: Ctx) {
     const { reason } = parse(reasonSchema, req.body)
     const out = await db.$transaction(async (tx) => {
       await lockCompany(tx, companyId)
+      await lockTableOfTab(tx, companyId, id) // e a mesa (v30)
       const tab = await tx.tab.findFirst({ where: { id, companyId }, include: { table: { select: { number: true } } } })
       if (!tab) throw new HttpError(404, 'Comanda não encontrada.', 'NOT_FOUND')
       if (tab.status === 'PAID' || tab.status === 'CANCELED') throw new HttpError(409, 'A comanda já foi encerrada.', 'TAB_CLOSED')
@@ -456,6 +464,7 @@ export function tenantStaffRoutes({ db, events, cache }: Ctx) {
     const id = uuidParam(req.params.id)
     const out = await db.$transaction(async (tx) => {
       await lockCompany(tx, companyId)
+      await lockTableOfTab(tx, companyId, id) // e a mesa (v30)
       const tab = await tx.tab.findFirst({ where: { id, companyId }, include: { table: { select: { number: true } } } })
       if (!tab) throw new HttpError(404, 'Comanda não encontrada.', 'NOT_FOUND')
       if (tab.status === 'PAID' || tab.status === 'CANCELED') throw new HttpError(409, 'A comanda já foi encerrada.', 'TAB_CLOSED')

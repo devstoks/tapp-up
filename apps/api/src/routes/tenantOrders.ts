@@ -21,7 +21,7 @@ import { productsLeft } from '../lib/stock.js'
 import { CUSTOMER_COOKIE, anonymizeCustomer, cardForToken, hashCustomerToken, joinCustomer, loyaltyBlockFrom, loadProgram, tabCardIds, phoneSchema, useMyCard, validCustomerToken } from '../lib/loyalty.js'
 import { itemsSchema, orderNoteSchema, placeOrder } from '../lib/placeOrder.js'
 import { nameKey } from '../lib/memberKeys.js'
-import { lockCompany, lockTable } from '../lib/storageUsage.js'
+import { lockCompany, lockTable, lockTableOfTab } from '../lib/storageUsage.js'
 import {
   ACTIVE_TAB_STATUSES, DEVICE_COOKIE, MAX_DEVICES_PER_TAB, THANKS_WINDOW_MS,
   customerNameSchema, hashDeviceToken, loadSettings, loadTabViewRaw, newDeviceToken, validDeviceToken, withViewer,
@@ -436,7 +436,9 @@ export function tenantOrderRoutes({ db, cfg, events, cache }: Ctx) {
       // Uma rajada de avisos (pedido + mudança da comanda) vira UM envio, 150 ms depois do primeiro, já com tudo o que mudou.
       if (!timer) timer = setTimeout(push, 150)
     })
-    const ping = setInterval(() => send(': ping\n\n'), 25_000)
+    // "Estou vivo" com nome (v30): o celular enxerga e sabe que o aviso está funcionando, então não precisa da pergunta de segurança.
+    // (Comentário ": ping" o navegador não mostra para o JavaScript.) Também mantém a conexão aberta no Nginx e na Cloudflare.
+    const ping = setInterval(() => send('event: ping\ndata: {}\n\n'), 25_000)
     const expire = setTimeout(() => res.end(), CUSTOMER_STREAM_MAX_MS)
     const forget = events.addStream(() => res.end())
     function cleanup() {
@@ -539,7 +541,7 @@ export function tenantOrderRoutes({ db, cfg, events, cache }: Ctx) {
     const choice = parse(billChoiceSchema, req.body ?? {})
 
     const out = await db.$transaction(async (tx) => {
-      await lockCompany(tx, companyId)
+      await lockTable(tx, table.id) // só a MESA (v30): pedir a conta não espera as outras mesas; quem cobra também trava esta mesa
       const active = await activeTab(tx, companyId, table.id)
       const dev = active ? await deviceOn(tx, companyId, active.id, token) : null
       if (!active || !dev) throw new HttpError(409, 'Sua comanda mudou. Atualize a página.', 'TAB_CHANGED')
@@ -576,7 +578,7 @@ export function tenantOrderRoutes({ db, cfg, events, cache }: Ctx) {
     const token = requireToken(req)
 
     const out = await db.$transaction(async (tx) => {
-      await lockCompany(tx, companyId)
+      await lockTable(tx, table.id) // só a MESA (v30): pedir a conta não espera as outras mesas; quem cobra também trava esta mesa
       const active = await activeTab(tx, companyId, table.id)
       const dev = active ? await deviceOn(tx, companyId, active.id, token) : null
       if (!active || !dev) throw new HttpError(409, 'Sua comanda mudou. Atualize a página.', 'TAB_CHANGED')
@@ -693,6 +695,7 @@ export function tenantOrderRoutes({ db, cfg, events, cache }: Ctx) {
 
     const out = await db.$transaction(async (tx) => {
       await lockCompany(tx, companyId)
+      await lockTableOfTab(tx, companyId, dev.tabId) // e a mesa (v30)
       return joinCustomer(tx, companyId, { tabId: dev.tabId, name: body.name, phone: body.phone, token: readCustomerToken(req), features: req.tenant!.features, device: dev })
     })
     if (out.token) res.cookie(CUSTOMER_COOKIE, out.token, customerCookieOpts)
@@ -714,6 +717,7 @@ export function tenantOrderRoutes({ db, cfg, events, cache }: Ctx) {
     const dev = await loyaltyDevice(req, table)
     const out = await db.$transaction(async (tx) => {
       await lockCompany(tx, companyId)
+      await lockTableOfTab(tx, companyId, dev.tabId) // e a mesa (v30)
       return useMyCard(tx, companyId, { tabId: dev.tabId, token: readCustomerToken(req), features: req.tenant!.features, device: dev })
     })
     events.publish(companyId, { type: 'loyalty.updated', tabId: dev.tabId })

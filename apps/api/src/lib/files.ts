@@ -9,6 +9,7 @@
  *  3. Cada empresa tem a própria pasta: <uploadDir>/<id da empresa>/<arquivo>. O id vem do cadastro, não do cliente.
  *  4. Limite de tamanho por foto (5 MB). A cota total da empresa é conferida em outro lugar (storageUsage.ts).
  */
+import { removeThumbs } from './thumbs.js'
 import { randomBytes } from 'node:crypto'
 import { mkdir, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -53,5 +54,6 @@ export async function removeFiles(cfg: Config, companyId: string, names: string[
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') console.error('[arquivos] não consegui apagar', name, err)
     }
+    await removeThumbs(companyDir(cfg, companyId), name) // as versões menores saem junto
   }
 }

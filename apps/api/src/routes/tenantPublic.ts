@@ -1,5 +1,6 @@
 /** O que o CLIENTE do restaurante vê, sem login: cardápio, mesa (pelo QR/NFC) e as fotos (/api/tenant/menu, /table, /media). */
 import { videoUrl } from '../lib/video.js'
+import { ensureThumb, parseThumbWidth } from '../lib/thumbs.js'
 import { Router, type Request } from 'express'
 import { HttpError } from '../lib/errors.js'
 import { loadBrand } from '../lib/brand.js'
@@ -137,6 +138,27 @@ export function tenantPublicRoutes({ db, cfg, cache }: Ctx) {
     // Arquivos públicos (o cliente da mesa vê todos). O painel da UPVO (outro endereço) também precisa exibir o logo, e o helmet
     // manda "same-origin" por padrão, o que faria o navegador esconder a imagem.
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin')
+    // ?w=320: versão menor da FOTO, em WebP (lib/thumbs.ts). Largura fora da lista ou vídeo: ignora e manda o original.
+    const w = parseThumbWidth(req.query.w)
+    if (w && !file.endsWith('.mp4')) {
+      const dir = companyDir(cfg, req.tenant!.id)
+      ensureThumb(dir, file, w).then(
+        (path) => {
+          res.type('image/webp')
+          res.sendFile(path, { dotfiles: 'allow', maxAge: '365d', immutable: true }, (err) => {
+            if (err && !res.headersSent) next(new HttpError(404, 'Não encontrado.', 'NOT_FOUND'))
+          })
+        },
+        (err) => {
+          if ((err as NodeJS.ErrnoException).code === 'ENOENT') return next(new HttpError(404, 'Não encontrado.', 'NOT_FOUND'))
+          console.error('[miniatura] falhou, mandando a original', file, err)
+          res.sendFile(file, { root: dir, dotfiles: 'deny', maxAge: '365d', immutable: true }, (e) => {
+            if (e && !res.headersSent) next(new HttpError(404, 'Não encontrado.', 'NOT_FOUND'))
+          })
+        },
+      )
+      return
+    }
     res.sendFile(file, { root: companyDir(cfg, req.tenant!.id), dotfiles: 'deny', maxAge: '365d', immutable: true }, (err) => {
       if (err && !res.headersSent) {
         res.removeHeader('Cache-Control')

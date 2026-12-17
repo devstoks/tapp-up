@@ -4,6 +4,7 @@
  * inclusive a barra fixa que aparece ao rolar (lá vira só o nome).
  */
 import { Camera, ImagePlus, Search, Shapes, Trash2, UtensilsCrossed } from 'lucide-react'
+import { mediaAt } from '../../lib/media'
 import { useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { api, apiUpload, errMsg } from '../../lib/api'
 import { useObjectUrl } from '../../lib/hooks'
@@ -18,7 +19,7 @@ const PREVIEW_VARS = { '--menu-accent': 'var(--color-accent)', '--c-accent-ink':
 
 export function CategoryArt({ imageUrl, iconKey, iconTone, size = 64, className }: { imageUrl?: string | null; iconKey?: string | null; iconTone?: string | null; size?: number; className?: string }) {
   const ic = foodIcon(iconKey)
-  if (imageUrl) return <img src={imageUrl} alt="" className={cx('shrink-0 rounded-2xl object-cover', className)} style={{ width: size, height: size }} />
+  if (imageUrl) return <img src={mediaAt(imageUrl, 320)} alt="" className={cx('shrink-0 rounded-2xl object-cover', className)} style={{ width: size, height: size }} />
   const Icon = ic?.Icon ?? UtensilsCrossed
   return (
     <span className={cx('grid shrink-0 place-items-center rounded-2xl', className)} style={{ width: size, height: size, ...PREVIEW_VARS, ...toneStyle(iconTone) }} aria-hidden>

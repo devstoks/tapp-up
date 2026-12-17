@@ -80,3 +80,13 @@ export function startUsageRefresh(db: Db, everyMs = 10 * 60_000) {
   t.unref()
   return () => clearInterval(t)
 }
+
+/**
+ * Trava a MESA de uma comanda (v30). Toda mudança numa comanda pega esta trava, sempre DEPOIS de `lockCompany` quando as duas são
+ * necessárias (ordem fixa: empresa → mesa, nunca o contrário). Assim o celular pedindo a conta (que só trava a mesa) e o caixa
+ * cobrando (empresa + mesa) nunca passam um por cima do outro, e mesas diferentes não esperam umas pelas outras.
+ */
+export async function lockTableOfTab(tx: Tx, companyId: string, tabId: string): Promise<void> {
+  const tab = await tx.tab.findFirst({ where: { id: tabId, companyId }, select: { tableId: true } })
+  if (tab) await lockTable(tx, tab.tableId)
+}

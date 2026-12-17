@@ -24,7 +24,7 @@ import { HttpError, parse, uuidParam } from '../lib/errors.js'
 import { FailLimiter } from '../lib/limiter.js'
 import { MercadoPago, MpError, interpretOrder, verifyMpSignature, type MpFetch } from '../lib/mercadopago.js'
 import { decryptSecret, encryptSecret } from '../lib/secrets.js'
-import { lockCompany } from '../lib/storageUsage.js'
+import { lockCompany, lockTableOfTab } from '../lib/storageUsage.js'
 import { loadTabTotals, settleIfPaid } from '../lib/tabs.js'
 import { brl } from '../lib/placeOrder.js'
 import type { Ctx, Deps } from '../app.js'
@@ -152,6 +152,7 @@ export function tenantPaymentRoutes({ db, cfg, events }: Ctx, deps: Deps = {}) {
     const id = uuidParam(req.params.id)
     const out = await db.$transaction(async (tx) => {
       await lockCompany(tx, companyId)
+      await lockTableOfTab(tx, companyId, id) // e a mesa (v30)
       const t = await loadTabTotals(tx, companyId, id)
       if (!t) throw new HttpError(404, 'Comanda não encontrada.', 'NOT_FOUND')
       if (t.tab.status === 'PAID' || t.tab.status === 'CANCELED') throw new HttpError(409, 'A comanda já foi encerrada.', 'TAB_CLOSED')
@@ -180,6 +181,7 @@ export function tenantPaymentRoutes({ db, cfg, events }: Ctx, deps: Deps = {}) {
 
     const out = await db.$transaction(async (tx) => {
       await lockCompany(tx, companyId)
+      await lockTableOfTab(tx, companyId, tabId) // e a mesa (v30)
       const prev = await tx.payment.findUnique({ where: { companyId_idempotencyKey: { companyId, idempotencyKey: body.idempotencyKey } } })
       if (prev) {
         if (prev.tabId !== tabId || prev.method !== body.method || prev.amountCents !== body.amountCents) {
@@ -229,6 +231,7 @@ export function tenantPaymentRoutes({ db, cfg, events }: Ctx, deps: Deps = {}) {
     // 1) Cria (ou reencontra) o registro PENDENTE. É este registro que impede cobrar duas vezes.
     const made = await db.$transaction(async (tx) => {
       await lockCompany(tx, companyId)
+      await lockTableOfTab(tx, companyId, tabId) // e a mesa (v30)
       const prev = await tx.payment.findUnique({ where: { companyId_idempotencyKey: { companyId, idempotencyKey: body.idempotencyKey } } })
       if (prev) {
         if (prev.tabId !== tabId || prev.method !== 'MP_POINT' || prev.amountCents !== body.amountCents) {
@@ -314,6 +317,7 @@ export function tenantPaymentRoutes({ db, cfg, events }: Ctx, deps: Deps = {}) {
 
     const out = await db.$transaction(async (tx) => {
       await lockCompany(tx, companyId)
+      await lockTableOfTab(tx, companyId, tabId) // e a mesa (v30)
       const p = await tx.payment.findFirst({ where: { id: pid, companyId, tabId }, include: { tab: { select: { status: true } } } })
       if (!p) throw new HttpError(404, 'Pagamento não encontrado.', 'NOT_FOUND')
       if (p.status === 'CANCELED' || p.status === 'REJECTED') return { changed: false, payment: p }
@@ -390,6 +394,7 @@ export function mercadoPagoWebhookRoutes({ db, cfg, events }: Ctx, deps: Deps = 
 
     const done = await db.$transaction(async (tx) => {
       await lockCompany(tx, companyId)
+      await lockTableOfTab(tx, companyId, payment.tabId) // e a mesa (v30)
       const p = await tx.payment.findFirst({ where: { id: payment.id, companyId }, include: { tab: { select: { status: true } } } })
       if (!p) return { changed: false, settled: false, attention: null as string | null, tabId: payment.tabId }
       const tabId = p.tabId

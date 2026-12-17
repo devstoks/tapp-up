@@ -1,3 +1,4 @@
+import { mediaAt } from '../../lib/media'
 /**
  * Vitrine: o que o cliente vê no Início e no Cardápio do celular, numa LISTA na mesma ordem do app (cada tipo com a sua cor) e,
  * ao lado, a prévia do celular montada com as telas reais do app, que muda na hora.
@@ -216,7 +217,7 @@ function BannerList({ data, place, reload, onClose, onEdit }: { data: Data; plac
         : 'Carrossel de promoções, combos e lançamentos logo abaixo do cabeçalho do Cardápio. Com mais de um, vira carrossel.'}</p>
       {place === 'HOME' && (
         <div className="mb-3 flex items-center gap-3 rounded-2xl border border-dashed border-line bg-soft/60 p-2.5">
-          <div className={cx('w-28 shrink-0 overflow-hidden rounded-lg bg-soft', RATIO.HOME)}>{data.storeBannerUrl ? <img src={data.storeBannerUrl} alt="" className="size-full object-cover" /> : <span className="grid size-full place-items-center text-muted"><Home className="size-5" aria-hidden /></span>}</div>
+          <div className={cx('w-28 shrink-0 overflow-hidden rounded-lg bg-soft', RATIO.HOME)}>{data.storeBannerUrl ? <img src={mediaAt(data.storeBannerUrl, 320)} alt="" className="size-full object-cover" /> : <span className="grid size-full place-items-center text-muted"><Home className="size-5" aria-hidden /></span>}</div>
           <div className="min-w-0 flex-1"><p className="font-semibold">Foto da loja</p><p className="text-sm text-muted">{data.storeBannerUrl ? 'Sempre a primeira. Troque em Ajustes → Marca da loja.' : 'Ainda sem foto. Envie em Ajustes → Marca da loja.'}</p></div>
           <Lock className="size-4 shrink-0 text-muted" aria-hidden />
         </div>
@@ -228,7 +229,7 @@ function BannerList({ data, place, reload, onClose, onEdit }: { data: Data; plac
             return (
               <li key={b.id} className="flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-card p-2.5">
                 <button type="button" onClick={() => onEdit(b)} className={cx('w-28 shrink-0 overflow-hidden rounded-lg bg-soft', RATIO[place])} aria-label={`Editar ${b.title}`}>
-                  {b.imageUrl ? <img src={b.imageUrl} alt="" loading="lazy" className={cx('size-full object-cover', !b.live && 'opacity-60')} /> : <span className="grid size-full place-items-center text-muted"><ImagePlus className="size-5" aria-hidden /></span>}
+                  {b.imageUrl ? <img src={mediaAt(b.imageUrl, 480)} alt="" loading="lazy" className={cx('size-full object-cover', !b.live && 'opacity-60')} /> : <span className="grid size-full place-items-center text-muted"><ImagePlus className="size-5" aria-hidden /></span>}
                 </button>
                 <div className="min-w-0 flex-1 basis-32"><p className="truncate font-semibold">{b.title}</p><Badge tone={st.tone}>{st.label}</Badge></div>
                 <div className="flex items-center gap-1">
@@ -262,7 +263,7 @@ function ProductPicker({ data, ids, setIds }: { data: Data; ids: string[]; setId
     ;[next[i], next[j]] = [next[j]!, next[i]!]
     setIds(next)
   }
-  const thumb = (p: PickProduct) => (p.imageUrl ? <img src={p.imageUrl} alt="" className="size-10 shrink-0 rounded-lg object-cover" /> : <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-soft text-muted"><ImagePlus className="size-4" aria-hidden /></span>)
+  const thumb = (p: PickProduct) => (p.imageUrl ? <img src={mediaAt(p.imageUrl, 160)} alt="" className="size-10 shrink-0 rounded-lg object-cover" /> : <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-soft text-muted"><ImagePlus className="size-4" aria-hidden /></span>)
 
   return (
     <div className="space-y-3">
@@ -365,7 +366,7 @@ function ShowcaseForm({ data, initial, reload, onClose, onSaved }: { data: Data;
           <ul className="flex gap-2.5 overflow-x-auto pb-1" aria-label="Produtos agora">
             {initial.preview.map((p) => (
               <li key={p.id} className="w-20 shrink-0">
-                {p.imageUrl ? <img src={p.imageUrl} alt="" className="aspect-square w-full rounded-xl object-cover" /> : <span className="grid aspect-square w-full place-items-center rounded-xl bg-soft text-muted"><ImagePlus className="size-4" aria-hidden /></span>}
+                {p.imageUrl ? <img src={mediaAt(p.imageUrl, 320)} alt="" className="aspect-square w-full rounded-xl object-cover" /> : <span className="grid aspect-square w-full place-items-center rounded-xl bg-soft text-muted"><ImagePlus className="size-4" aria-hidden /></span>}
                 <span className="mt-1 line-clamp-2 block text-xs leading-tight">{p.name}</span>
                 {p.sold !== null && <span className="block text-[11px] text-muted">{p.sold} {p.sold === 1 ? 'vendido' : 'vendidos'}</span>}
               </li>
@@ -520,7 +521,7 @@ function Row(p: RowProps) {
 }
 
 const thumb = (url: string | null | undefined, ratio = 'h-10 w-12 sm:h-[46px] sm:w-16') => (
-  <span className={cx('shrink-0 overflow-hidden rounded-xl bg-soft', ratio)}>{url ? <img src={url} alt="" loading="lazy" className="size-full object-cover" /> : <span className="grid size-full place-items-center text-muted"><ImagePlus className="size-4" aria-hidden /></span>}</span>
+  <span className={cx('shrink-0 overflow-hidden rounded-xl bg-soft', ratio)}>{url ? <img src={mediaAt(url, 480)} alt="" loading="lazy" className="size-full object-cover" /> : <span className="grid size-full place-items-center text-muted"><ImagePlus className="size-4" aria-hidden /></span>}</span>
 )
 
 // ───────────────────────────── Página ─────────────────────────────

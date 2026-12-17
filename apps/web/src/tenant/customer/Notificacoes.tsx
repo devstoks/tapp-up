@@ -1,4 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion'
+import { mediaAt } from '../../lib/media'
 import { ArrowLeft, Bell, BellRing, CheckCircle2, ChefHat, ConciergeBell, Tag, X, XCircle } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { askPhoneNotify, phoneNotifyState } from '../../lib/phoneNotify'
@@ -38,7 +39,7 @@ export function Notificacoes({ list, onClose, onMarkAll, onOpenPromo }: { list: 
                 ? <button type="button" onClick={() => onOpenPromo(n.bannerId!)} className="mt-1.5 text-[14px] font-bold text-c-accent-ink">Ver no cardápio</button>
                 : <p className={cn('mt-1 text-[12.5px]', NIGHT.faint)}>{ago(n.at)}</p>}
             </div>
-            {n.kind === 'promo' && n.imageUrl && <img src={n.imageUrl} alt="" className="size-[60px] shrink-0 rounded-[14px] object-cover" />}
+            {n.kind === 'promo' && n.imageUrl && <img src={mediaAt(n.imageUrl, 160)} alt="" className="size-[60px] shrink-0 rounded-[14px] object-cover" />}
             {!n.read && n.kind !== 'promo' && <span aria-label="Não lida" className="mt-1.5 size-2.5 shrink-0 rounded-full bg-[#C2410C]" />}
           </div>
         ))}

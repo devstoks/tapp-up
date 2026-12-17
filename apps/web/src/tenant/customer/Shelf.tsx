@@ -1,4 +1,5 @@
 import { Plus } from 'lucide-react'
+import { mediaAt } from '../../lib/media'
 import { brl } from '../../lib/format'
 import type { MenuProduct } from '../types'
 import { cn } from './ui/cn'
@@ -17,7 +18,7 @@ export function ProductBox({ product, onOpen, onAdd, canAdd, rank }: { product: 
     <div className="flex w-[152px] shrink-0 snap-start flex-col gap-2 rounded-[20px] border border-c-line bg-c-card p-2" data-testid="product-card">
       <button type="button" onClick={onOpen} aria-label={label} className="relative block h-[112px] w-full overflow-hidden rounded-[14px] bg-c-card2 active:scale-[0.985] transition-transform">
         {product.images[0]
-          ? <img src={product.images[0]} alt="" loading="lazy" draggable={false} className={cn('h-full w-full object-cover', product.soldOut && 'opacity-45 grayscale')} />
+          ? <img src={mediaAt(product.images[0], 480)} alt="" loading="lazy" draggable={false} className={cn('h-full w-full object-cover', product.soldOut && 'opacity-45 grayscale')} />
           : <Thumb src={null} name={product.name} className={cn('h-full w-full text-[40px]', product.soldOut && 'opacity-50')} />}
         {rank != null && !product.soldOut && <span className="absolute left-2 top-2 rounded-full bg-white/95 px-2 py-0.5 text-[11px] font-bold text-[#1c1f1d]">{rank}º</span>}
         {product.soldOut && <span className="absolute left-2 top-2 rounded-full bg-c-bg/85 px-2 py-0.5 text-[10.5px] font-semibold text-c-bad">Esgotado</span>}
@@ -62,7 +63,7 @@ export function ProductRow({ product, onOpen, onAdd, canAdd }: { product: MenuPr
     <div className="flex gap-3.5 rounded-[20px] border border-c-line bg-c-card p-3" data-testid="product-row">
       <button type="button" onClick={onOpen} aria-label={label} className="relative size-24 shrink-0 overflow-hidden rounded-[15px] bg-c-card2 active:scale-[0.98] transition-transform">
         {product.images[0]
-          ? <img src={product.images[0]} alt="" loading="lazy" draggable={false} className={cn('h-full w-full object-cover', product.soldOut && 'opacity-45 grayscale')} />
+          ? <img src={mediaAt(product.images[0], 480)} alt="" loading="lazy" draggable={false} className={cn('h-full w-full object-cover', product.soldOut && 'opacity-45 grayscale')} />
           : <Thumb src={null} name={product.name} className={cn('h-full w-full text-[34px]', product.soldOut && 'opacity-50')} />}
       </button>
       <div className="flex min-w-0 flex-1 flex-col">

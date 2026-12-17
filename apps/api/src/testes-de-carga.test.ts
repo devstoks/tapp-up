@@ -219,6 +219,49 @@ describe('testes de carga (robô)', { skip: !adminUrl && 'defina TEST_DATABASE_U
     assert.equal(hist.companies.length, 2)
   })
 
+  it('robô no computador: chave de uso único, IP simulado só na cópia, números chegam ao painel, parar funciona', async () => {
+    const { rodarRemoto } = await import('./lib/loadtest/remoteClient.js')
+    const r = await panel('POST', '', { companyId: C.id, config: rapido, remoto: true })
+    assert.equal(r.status, 201, JSON.stringify(r.body))
+    const chave: string = r.body.chave
+    assert.ok(chave && chave.length >= 30)
+    const remoto = (caminho: string, body: unknown, k = chave, host?: string) => h.call('POST', `/api/loadtest-remote/${r.body.id}/${caminho}`, { body, headers: { 'x-loadtest-key': k }, ...(host ? { host } : {}) })
+    // Esperando o computador: o painel mostra que ainda não conectou.
+    let live = (await panel('GET', `/${r.body.id}`)).body.run
+    assert.equal(live.remoto.conectado, false)
+    assert.equal((await remoto('connect', {}, 'x'.repeat(32))).status, 403) // chave errada
+    assert.equal((await remoto('connect', {}, chave, `carga-segunda.localhost:${h.port}`)).status, 404) // só no endereço do painel
+    assert.equal((await remoto('ingest', { lotes: [] })).status, 409) // antes de conectar
+    // O computador (aqui, este mesmo processo) conecta e roda.
+    const falar = async (caminho: string, corpo: unknown) => {
+      const x = await remoto(caminho, corpo)
+      if (x.status !== 200) throw new Error(`${x.status} ${JSON.stringify(x.body)}`)
+      return x.body
+    }
+    const robo = rodarRemoto(falar as never, { alvo: h.ctx.loadTests.target!, intervaloMs: 500 })
+    await new Promise((ok) => setTimeout(ok, 1500))
+    assert.equal((await remoto('connect', {})).status, 409) // um computador por teste
+    live = (await panel('GET', `/${r.body.id}`)).body.run
+    assert.equal(live.remoto.conectado, true)
+    await robo.fim
+    await h.ctx.loadTests.waitIdle()
+    const d = (await panel('GET', `/${r.body.id}`)).body.run
+    assert.equal(d.status, 'DONE', d.endReason)
+    assert.ok(d.summary.req > 20, `poucas chamadas: ${d.summary.req}`)
+    assert.equal(d.summary.errosGraves, 0, JSON.stringify(d.failures.slice(0, 5)))
+    assert.ok(d.series.length >= 2)
+    // Acabou: a chave não vale mais para nada.
+    assert.equal((await remoto('ingest', { lotes: [] })).status, 404)
+  })
+
+  it('robô no computador que nunca conecta: parar encerra na hora', async () => {
+    const r = await panel('POST', '', { companyId: C.id, config: rapido, remoto: true })
+    assert.equal(r.status, 201)
+    assert.equal((await panel('POST', `/${r.body.id}/stop`)).status, 200)
+    await h.ctx.loadTests.waitIdle()
+    assert.equal((await panel('GET', `/${r.body.id}`)).body.run.status, 'STOPPED')
+  })
+
   it('valida a configuração e exige a permissão', async () => {
     assert.equal((await panel('POST', '', { targets: [{ companyId: A.id }, { companyId: A.id }], config: rapido })).status, 400)
     assert.equal((await panel('POST', '', { targets: [], config: rapido })).status, 400)

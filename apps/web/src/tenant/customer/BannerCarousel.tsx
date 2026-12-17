@@ -1,4 +1,5 @@
 import { ChevronRight } from 'lucide-react'
+import { mediaAt } from '../../lib/media'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { MenuBanner } from '../types'
 import { cn } from './ui/cn'
@@ -11,7 +12,7 @@ function Slide({ b, size, onAction }: { b: MenuBanner; size: 'hero' | 'strip'; o
   const body = (
     <>
       {b.imageUrl
-        ? <img src={b.imageUrl} alt="" loading="lazy" draggable={false} className="absolute inset-0 h-full w-full object-cover" />
+        ? <img src={mediaAt(b.imageUrl, 1080)} alt="" loading="lazy" draggable={false} className="absolute inset-0 h-full w-full object-cover" />
         : <span aria-hidden className="absolute inset-0 bg-[var(--menu-accent)]" />}
       {b.imageUrl && <span aria-hidden className="absolute inset-0 bg-[linear-gradient(90deg,rgba(10,9,8,0.72)_0%,rgba(10,9,8,0.38)_58%,rgba(10,9,8,0.08)_100%)]" />}
       <span className={cn('relative flex h-full flex-col justify-center gap-1.5', hero ? 'max-w-[78%] p-5' : 'max-w-[82%] px-4 py-3', b.imageUrl ? 'text-white' : 'text-c-on-accent')}>

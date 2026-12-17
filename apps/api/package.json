@@ -16,6 +16,7 @@
     "db:deploy": "prisma migrate deploy",
     "db:status": "prisma migrate status",
     "user:create": "tsx src/cli/create-user.ts",
+    "robo": "tsx src/cli/robo-remoto.ts",
     "seed:demo": "tsx src/cli/seed-demo.ts",
     "log:update": "tsx src/cli/log-update.ts"
   },
@@ -31,6 +32,7 @@
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.3",
     "pg": "^8.23.1",
+    "sharp": "^0.34.5",
     "zod": "^4.6.7"
   },
   "devDependencies": {

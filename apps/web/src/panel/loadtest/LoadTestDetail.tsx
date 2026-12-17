@@ -191,6 +191,32 @@ function Casa({ t, e, live, varias }: { t: Target; e: EmpresaResumo | undefined;
   )
 }
 
+/** Teste com o robô no computador, ainda sem o computador conectado: o comando para colar no terminal. */
+function EsperandoComputador({ id }: { id: string }) {
+  const toast = useToast()
+  const chave = useMemo(() => { try { return sessionStorage.getItem(`robo-chave:${id}`) } catch { return null } }, [id])
+  const cmd = chave ? `cd upvo-plataforma/apps/api && npx tsx src/cli/robo-remoto.ts --painel ${window.location.origin} --teste ${id} --chave ${chave}` : null
+  async function copiar() {
+    if (!cmd) return
+    try { await navigator.clipboard.writeText(cmd); toast('Comando copiado.') } catch { toast('Não deu para copiar: selecione o texto e copie à mão.') }
+  }
+  return (
+    <div className="mt-4 rounded-2xl bg-info-soft/60 p-4 text-[14px]">
+      <p className="font-semibold">Esperando o robô no seu computador</p>
+      {cmd ? (
+        <>
+          <p className="mt-1 text-muted">Abra o terminal na pasta onde fica a upvo-plataforma (a mesma do <code>npm run dev</code>) e cole o comando. O teste começa quando ele conectar; se ninguém conectar em 15 min, ele se encerra sozinho.</p>
+          <pre className="mt-3 overflow-x-auto whitespace-pre-wrap break-all rounded-xl bg-card p-3 text-[12.5px]">{cmd}</pre>
+          <Button className="mt-3" variant="ghost" small onClick={() => void copiar()}><ClipboardCopy className="size-4" aria-hidden /> Copiar comando</Button>
+          <p className="mt-2 text-[13px] text-muted">A chave vale só para este teste e some quando ele termina. Não mande para ninguém.</p>
+        </>
+      ) : (
+        <p className="mt-1 text-muted">A chave deste teste só aparece na aba em que ele foi ligado. Pare este teste e ligue de novo por aqui.</p>
+      )}
+    </div>
+  )
+}
+
 export default function LoadTestDetail() {
   const { id } = useParams()
   const toast = useToast()
@@ -215,7 +241,9 @@ export default function LoadTestDetail() {
   const tempos = s.map((p) => p.t)
   const c = run.config
   const total = run.summary?.totais ?? run.totais
-  const decorrido = run.endedAt ? (new Date(run.endedAt).getTime() - new Date(run.startedAt).getTime()) / 1000 : (agora - new Date(run.startedAt).getTime()) / 1000
+  const inicio = new Date(run.remoto?.desde ?? run.startedAt).getTime()
+  const decorrido = run.endedAt ? (new Date(run.endedAt).getTime() - new Date(run.startedAt).getTime()) / 1000 : (agora - inicio) / 1000
+  const esperandoComputador = run.live && run.remoto != null && !run.remoto.conectado
   const previsto = c.duracaoMin * 60
   const terminando = run.live && decorrido > previsto
   const acoes = run.actions
@@ -297,7 +325,8 @@ export default function LoadTestDetail() {
             {!run.live && <Button variant="ghost" onClick={() => setApagar(true)}><Trash2 className="size-4" aria-hidden /> Apagar</Button>}
           </div>
         </header>
-        {run.live && (
+        {esperandoComputador && <EsperandoComputador id={run.id} />}
+        {run.live && !esperandoComputador && (
           <div className="mt-4">
             <div className="h-2 overflow-hidden rounded-full bg-soft" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, Math.round((100 * decorrido) / previsto))} aria-label="Andamento do teste">
               <div className="h-full rounded-full bg-brand transition-all" style={{ width: `${Math.min(100, (100 * decorrido) / previsto)}%` }} />
@@ -343,7 +372,7 @@ export default function LoadTestDetail() {
         {total && (
           <p className="text-[13px] text-muted">
             Também: {num(total.chamados)} chamados do garçom, {num(total.fidelidade)} cartões de fidelidade, {num(total.avaliacoes)} avaliações, {num(total.visitasCompletas)} visitas completas,
-            {' '}{num(total.aoVivoAbertas)} conexões ao vivo abertas ({num(total.aoVivoFalhas)} recusadas, {num(total.aoVivoQuedas)} quedas) e {num(total.avisosRecebidos)} avisos ao vivo recebidos{total.estadosRecebidos ? ` (${num(total.estadosRecebidos)} já com o estado da mesa, sem precisar perguntar)` : ''}.
+            {' '}{num(total.aoVivoAbertas)} conexões ao vivo abertas ({num(total.aoVivoFalhas)} recusadas, {num(total.aoVivoQuedas)} quedas) e {num(total.avisosRecebidos)} avisos ao vivo recebidos{total.avisosCelular ? `; nos celulares, ${num(total.estadosRecebidos ?? 0)} de ${num(total.avisosCelular)} já vieram com o estado da mesa, sem precisar perguntar` : total.estadosRecebidos ? ` (${num(total.estadosRecebidos)} já com o estado da mesa, sem precisar perguntar)` : ''}.
           </p>
         )}
       </Secao>

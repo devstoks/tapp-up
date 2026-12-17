@@ -1,4 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog'
+import { mediaAt } from '../../lib/media'
 import { Check, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { brl } from '../../lib/format'
@@ -61,8 +62,8 @@ export function ListProductSheet({ product, onClose, onConfirm, canAdd }: Props)
                   {images.map((src, i) => (
                     <div key={src} className="min-w-full snap-center aspect-[16/11] bg-[#1c1c18]">
                       {isVideo(src)
-                        ? <video src={src} poster={product?.images[0]} aria-label={product ? `Vídeo: ${product.name}` : undefined} muted loop playsInline autoPlay={i === slide} preload={i === slide ? 'auto' : 'metadata'} className="w-full h-full object-cover" />
-                        : <img src={src} alt={i === 0 && product ? product.name : ''} draggable={false} className="w-full h-full object-cover" />}
+                        ? <video src={src} poster={mediaAt(product?.images[0], 1080)} aria-label={product ? `Vídeo: ${product.name}` : undefined} muted loop playsInline autoPlay={i === slide} preload={i === slide ? 'auto' : 'none'} className="w-full h-full object-cover" />
+                        : <img src={mediaAt(src, 1080)} alt={i === 0 && product ? product.name : ''} draggable={false} className="w-full h-full object-cover" />}
                     </div>
                   ))}
                 </div>

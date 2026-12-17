@@ -98,7 +98,8 @@ export function buildReport(run: Run): string {
     ['Conexões no banco (pico)', n(sum.bancoConexoesPico)], ['Telas ao vivo abertas no servidor (pico)', n(sum.aoVivoPico)],
     ['Pessoas / grupos / sem mesa', `${n(t.pessoas)} / ${n(t.grupos)} / ${n(t.semMesa)}`], ['Pedidos / comandas pagas / conta não fechou', `${n(t.pedidos)} / ${n(t.comandasPagas)} / ${n(t.contaNaoFechou)}`],
     ['Cozinha viu o pedido (p50 / p95)', `${n(t.cozinhaViuP50, ' ms')} / ${n(t.cozinhaViuP95, ' ms')}`], ['Conexões ao vivo abertas / falhas / quedas simuladas', `${n(t.aoVivoAbertas)} / ${n(t.aoVivoFalhas)} / ${n(t.aoVivoQuedas)}`],
-    ['Avisos ao vivo recebidos / já com o estado da mesa', `${n(t.avisosRecebidos)} / ${n(t.estadosRecebidos)}`],
+    ['Avisos ao vivo recebidos (tablets + celulares)', n(t.avisosRecebidos)],
+    ['Avisos nos celulares / já com o estado da mesa', t.avisosCelular != null ? `${n(t.avisosCelular)} / ${n(t.estadosRecebidos)}` : n(t.estadosRecebidos)],
   ]))
   if (Array.isArray(sum.veredito) && sum.veredito.length) {
     L.push('\nVeredito automático do sistema:')

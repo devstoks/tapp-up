@@ -1,4 +1,5 @@
 import { AnimatePresence, motion, type PanInfo } from 'framer-motion'
+import { mediaAt } from '../../lib/media'
 import { Coffee, Plus, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -99,7 +100,7 @@ export function ProductStory({ product, businessName, logoUrl, categoryName, can
       >
         <AnimatePresence initial={false}>
           <motion.div key={i} className="absolute inset-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.35 }}>
-            <MediaSlide src={images[i] ?? null} name={product.name} eager poster={product.images[0]} onDuration={setVideoMs} />
+            <MediaSlide src={images[i] ?? null} name={product.name} eager poster={mediaAt(product.images[0], 1080)} onDuration={setVideoMs} />
           </motion.div>
         </AnimatePresence>
         <div aria-hidden className="absolute inset-0 pointer-events-none bg-[linear-gradient(180deg,rgba(0,0,0,0.55)_0%,rgba(0,0,0,0)_22%,rgba(0,0,0,0)_40%,rgba(10,8,7,0.92)_76%,#0A0807_100%)]" />
@@ -124,7 +125,7 @@ export function ProductStory({ product, businessName, logoUrl, categoryName, can
 
         <div className="absolute left-3.5 right-3.5 top-[calc(env(safe-area-inset-top)+30px)] flex items-center gap-2.5">
           {logoUrl
-            ? <img src={logoUrl} alt="" className="w-9 h-9 rounded-full object-cover bg-[var(--menu-accent)] flex-shrink-0" />
+            ? <img src={mediaAt(logoUrl, 160)} alt="" className="w-9 h-9 rounded-full object-cover bg-[var(--menu-accent)] flex-shrink-0" />
             : <span aria-hidden className="w-9 h-9 rounded-full grid place-items-center bg-[var(--menu-accent)] text-[#1A120C] flex-shrink-0"><Coffee className="w-[18px] h-[18px]" strokeWidth={2} /></span>}
           <span className="flex-1 min-w-0 flex flex-col leading-tight">
             <span className="text-[14px] font-bold truncate">{businessName}</span>

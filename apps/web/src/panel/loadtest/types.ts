@@ -56,7 +56,7 @@ export type Marco = { s: number; texto: string; tipo: 'info' | 'atencao' | 'ruim
 export type Totais = {
   pessoas: number; grupos: number; semMesa: number; visitasCompletas: number; pedidos: number; comandas: number; comandasPagas: number
   contaNaoFechou: number; chamados: number; fidelidade: number; avaliacoes: number; pagamentos: number; recebidoCentavos: number
-  aoVivoAbertas: number; aoVivoFalhas: number; aoVivoQuedas: number; avisosRecebidos: number; estadosRecebidos?: number
+  aoVivoAbertas: number; aoVivoFalhas: number; aoVivoQuedas: number; avisosRecebidos: number; estadosRecebidos?: number; avisosCelular?: number; pingsRecebidos?: number
   cozinhaViuP50: number | null; cozinhaViuP95: number | null; req: number; erros: number; errosGraves: number
 }
 export type Summary = {
@@ -75,6 +75,8 @@ export type RunDetail = {
   summary: Summary | null
   series: Point[]; actions: ActionStat[]; failures: Failure[]; timeline: Marco[]; totais: Totais | null
   live: boolean
+  /** Robô rodando no computador de alguém (só enquanto o teste está no ar): já conectou? desde quando conta o relógio. */
+  remoto?: { conectado: boolean; desde: string } | null
   target: { host: string | null }
   targets: Target[]
   server: Machine | null

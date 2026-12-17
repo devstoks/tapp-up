@@ -126,6 +126,7 @@ function NovoTeste({ meta, companies, running, onStarted, reloadCompanies }: { m
   const [preset, setPreset] = useState('dia-cheio')
   const [cfg, setCfg] = useState<LoadConfig>(() => aplicar(meta.defaults, meta.presets.find((p) => p.id === 'dia-cheio')?.config ?? {}))
   const [recreate, setRecreate] = useState(false)
+  const [remoto, setRemoto] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const set = <K extends keyof LoadConfig>(k: K, v: LoadConfig[K]) => { setCfg((c) => ({ ...c, [k]: v })); setPreset('') }
@@ -149,11 +150,13 @@ function NovoTeste({ meta, companies, running, onStarted, reloadCompanies }: { m
     if (!sel.length) { setError('Escolha pelo menos uma empresa.'); return }
     setBusy(true); setError(null)
     try {
-      const r = await api<{ id: string }>('/platform/load-tests', {
+      const r = await api<{ id: string; chave?: string }>('/platform/load-tests', {
         method: 'POST',
-        body: { targets: sel.map((x) => ({ companyId: x.id, clientesPico: x.clientes })), config: { ...cfg, clientesPico: Math.max(...sel.map((x) => x.clientes)) }, recreate },
+        body: { targets: sel.map((x) => ({ companyId: x.id, clientesPico: x.clientes })), config: { ...cfg, clientesPico: Math.max(...sel.map((x) => x.clientes)) }, recreate, remoto },
       })
-      toast('Robô ligado.')
+      // A chave só vem agora: fica guardada nesta aba para a tela do teste montar o comando.
+      if (r.chave) { try { sessionStorage.setItem(`robo-chave:${r.id}`, r.chave) } catch { /* sem armazenamento: a tela avisa */ } }
+      toast(remoto ? 'Cópias prontas. Agora rode o comando no seu computador.' : 'Robô ligado.')
       onStarted(r.id)
     } catch (err) {
       setError(errMsg(err)); setBusy(false)
@@ -228,6 +231,10 @@ function NovoTeste({ meta, companies, running, onStarted, reloadCompanies }: { m
             </ul>
           )}
           <label className="flex items-center gap-2 text-[14px]"><input type="checkbox" checked={recreate} onChange={(e) => setRecreate(e.target.checked)} className="size-4 accent-[var(--color-brand)]" /> Recriar as cópias com o cardápio e as fotos de agora</label>
+          <label className="flex items-start gap-2 text-[14px]">
+            <input type="checkbox" checked={remoto} onChange={(e) => setRemoto(e.target.checked)} className="mt-0.5 size-4 accent-[var(--color-brand)]" />
+            <span>Rodar o robô no meu computador<span className="block text-[13px] text-muted">Os celulares e tablets simulados ficam no seu processador e na sua internet; o servidor só atende, como num dia de verdade. Depois de ligar, a tela mostra o comando para colar no terminal.</span></span>
+          </label>
           <div className="flex gap-3 rounded-2xl bg-ok-soft/70 p-3 text-[14px] text-ok">
             <ShieldCheck className="mt-0.5 size-5 shrink-0" aria-hidden />
             <p>

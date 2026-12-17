@@ -80,12 +80,22 @@ export function useTable(code: string | undefined, name = '', diners: string[] =
     void (holdRef.current ? refresh() : enter())
   }, [enter]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Última vez que o aviso ao vivo deu sinal de vida (qualquer aviso, inclusive o "ping" de 25 em 25 s). Enquanto ele fala, a
+  // pergunta de segurança não precisa acontecer (v30): antes, todo celular perguntava a comanda a cada 60 s mesmo com o aviso
+  // funcionando, e isso era um terço de todas as requisições nos testes de carga.
+  const lastSignal = useRef(0)
   useEffect(() => {
     if (!base) return
-    const tick = () => { if (document.visibilityState === 'visible') void refresh() }
+    const tick = () => {
+      if (document.visibilityState !== 'visible') return
+      if (live && Date.now() - lastSignal.current < POLL_LIVE_MS + 10_000) return // o aviso está vivo: nada a perguntar
+      void refresh()
+    }
     const id = setInterval(tick, live ? POLL_LIVE_MS : POLL_MS)
-    document.addEventListener('visibilitychange', tick)
-    return () => { clearInterval(id); document.removeEventListener('visibilitychange', tick) }
+    // Sem aviso ao vivo, quem cuida da volta à tela é esta consulta; com ele, o próprio aviso reconecta e busca (efeito abaixo).
+    const onVis = () => { if (typeof EventSource === 'undefined') tick() }
+    document.addEventListener('visibilitychange', onVis)
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', onVis) }
   }, [base, refresh, live])
 
   // Aviso ao vivo: quando outro celular da mesa (ou o atendente) mexe em algo, este celular se atualiza na hora em vez de esperar a consulta.
@@ -102,11 +112,14 @@ export function useTable(code: string | undefined, name = '', diners: string[] =
     const connect = () => {
       if (stopped || document.visibilityState !== 'visible') return
       es = new EventSource(`/api${base}/stream`)
-      es.addEventListener('hello', () => { setLive(true); poke() }) // (re)conectou: pode ter perdido algum aviso, então busca de novo
-      es.addEventListener('sync', poke)
+      const alive = () => { lastSignal.current = Date.now() }
+      es.addEventListener('ping', alive)
+      es.addEventListener('hello', () => { alive(); setLive(true); poke() }) // (re)conectou: pode ter perdido algum aviso, então busca de novo
+      es.addEventListener('sync', () => { alive(); poke() })
       // O aviso que já traz o estado (v28): aplica direto, sem perguntar ao servidor. Se este celular precisa "entrar" de novo,
       // o servidor manda "sync" no lugar e o caminho normal (refresh → enter) resolve.
       es.addEventListener('state', (m) => {
+        alive()
         try {
           const next = JSON.parse((m as MessageEvent<string>).data) as TableState
           if (next.phase === 'JOIN_REQUIRED') { poke(); return }

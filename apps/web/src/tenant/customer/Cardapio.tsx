@@ -1,4 +1,5 @@
 import { Bell, Flame, Info, ShoppingBag, UtensilsCrossed } from 'lucide-react'
+import { mediaAt } from '../../lib/media'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { foodIcon, toneStyle } from '../../lib/foodIcons'
 import type { Menu, MenuBanner, MenuCategory, MenuLayoutItem, MenuProduct, MenuShowcase } from '../types'
@@ -70,14 +71,14 @@ function HeaderButtons({ p }: { p: Props }) {
 /** A figurinha do atalho: foto recortada da categoria, ou o ícone pronto, ou a foto do 1º produto, ou um ícone neutro. */
 function CategoryArt({ cat, size }: { cat: MenuCategory; size: number }) {
   const box = { width: size, height: size }
-  if (cat.imageUrl) return <img src={cat.imageUrl} alt="" style={box} className="rounded-[22px] object-cover" />
+  if (cat.imageUrl) return <img src={mediaAt(cat.imageUrl, 320)} alt="" style={box} className="rounded-[22px] object-cover" />
   const icon = foodIcon(cat.iconKey)
   if (icon) {
     const t = toneStyle(cat.iconTone)
     return <span aria-hidden style={{ ...box, background: t.background, color: t.color }} className="grid place-items-center rounded-[22px]"><icon.Icon style={{ width: size * 0.4, height: size * 0.4 }} strokeWidth={1.8} /></span>
   }
   const first = cat.products.find((x) => x.images[0])?.images[0]
-  if (first) return <img src={first} alt="" style={box} className="rounded-[22px] object-cover" />
+  if (first) return <img src={mediaAt(first, 320)} alt="" style={box} className="rounded-[22px] object-cover" />
   const t = toneStyle('brand')
   return <span aria-hidden style={{ ...box, background: t.background, color: t.color }} className="grid place-items-center rounded-[22px]"><UtensilsCrossed style={{ width: size * 0.4, height: size * 0.4 }} strokeWidth={1.8} /></span>
 }

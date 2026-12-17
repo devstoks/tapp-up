@@ -357,3 +357,16 @@ input, select, textarea { font-size: 16px; }
 .tour-hl { outline: 3px solid var(--color-accent-ink); outline-offset: 3px; animation: tour-pulse 1.5s ease-in-out infinite; }
 @keyframes tour-pulse { 0%, 100% { outline-color: var(--color-accent-ink); } 50% { outline-color: color-mix(in srgb, var(--color-accent-ink) 25%, transparent); } }
 @media (prefers-reduced-motion: reduce) { .tour-hl { animation: none; } }
+
+/*
+ * Celular simples (v30): o desfoque de fundo (backdrop-filter) é dos efeitos mais caros para o processador gráfico, e por cima de
+ * foto, vídeo e lista rolando ele é refeito a cada quadro. Em aparelhos com pouca memória ou poucos núcleos (classe "lite", posta
+ * por lib/device.ts) o desfoque sai e o fundo fica um pouco mais escuro, para o texto continuar legível. iPhone e Android bons seguem
+ * com o vidro. Quem pede "menos transparência" no sistema também fica sem desfoque.
+ */
+html.lite [class*="backdrop-blur"] { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+html.lite [class*="backdrop-blur"][class*="bg-black/"] { background-color: rgb(0 0 0 / 0.55) !important; }
+html.lite [class*="backdrop-blur"][class*="bg-white/"] { background-color: rgb(255 255 255 / 0.22) !important; }
+@media (prefers-reduced-transparency: reduce) {
+  [class*="backdrop-blur"] { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+}

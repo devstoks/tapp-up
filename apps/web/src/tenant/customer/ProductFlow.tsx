@@ -1,4 +1,5 @@
 import { motion } from 'framer-motion'
+import { mediaAt } from '../../lib/media'
 import { Check, ChevronLeft, FileText, Info, Minus, Plus, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -118,7 +119,7 @@ export function ProductFlow({ product, tableLabel, onClose, onConfirm }: Props) 
                 {picked.map(({ group, choice }) => (
                   <div key={choice.id} className="flex items-center gap-3 border-t border-dashed border-c-line pt-3.5">
                     {choice.imageUrl
-                      ? <img src={choice.imageUrl} alt="" className="w-11 h-11 rounded-xl object-cover flex-shrink-0" />
+                      ? <img src={mediaAt(choice.imageUrl, 160)} alt="" className="w-11 h-11 rounded-xl object-cover flex-shrink-0" />
                       : <span aria-hidden className={cn('w-11 h-11 rounded-xl grid place-items-center flex-shrink-0 text-[color:var(--menu-accent)]', 'bg-c-chip')}><Check className="w-[18px] h-[18px]" strokeWidth={2.4} /></span>}
                     <span className="flex-1 min-w-0">
                       <span className="block text-[14px] font-semibold leading-tight break-words">{choice.name}</span>

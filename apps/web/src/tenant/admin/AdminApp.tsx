@@ -1,5 +1,5 @@
 import { Banknote, Boxes, ChartColumn, ChefHat, ConciergeBell, GalleryHorizontal, HeartHandshake, History as HistoryIcon, LayoutDashboard, LayoutGrid, QrCode, ReceiptText, Settings, Star, Store, UsersRound, UtensilsCrossed } from 'lucide-react'
-import { useEffect, useLayoutEffect } from 'react'
+import { Suspense, lazy, useEffect, useLayoutEffect } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import ChangePassword from '../../panel/ChangePassword'
 import { api } from '../../lib/api'
@@ -7,19 +7,11 @@ import { Card, Spinner, ToastProvider } from '../../panel/ui'
 import type { Area, TenantInfo } from '../types'
 import { Activate, Login } from './Access'
 import { AuthShell } from './AuthShell'
-import Account from './Account'
-import MenuAdmin from './MenuAdmin'
-import PrintTables from './PrintTables'
-import Tables from './Tables'
-import Team from './Team'
-import Vitrine from './Vitrine'
 import { CompanyBrandProvider } from './brandTheme'
 import { FirstRunProvider } from './setup/FirstRun'
 import { CompanyAuthProvider, useCompanyAuth } from './auth'
 import { AccessLock } from './AccessLock'
-import Terminals from './staff/Terminals'
 import { MobileBar, MorePage, Sidebar, type NavGroup, type NavItem } from './Sidebar'
-import Cash from './staff/Cash'
 import Counter from './staff/Counter'
 import Deliveries from './staff/Deliveries'
 import Kitchen from './staff/Kitchen'
@@ -28,16 +20,27 @@ import { DeliveryAlert } from './staff/DeliveryAlert'
 import { PrintProvider } from './staff/print'
 import { FlowProvider, useFlow } from './staff/flow'
 import { LiveProvider, useLive, useLiveLoad } from './staff/live'
-import Loyalty from './staff/Loyalty'
-import Reports from './staff/Reports'
-import Reviews from './staff/Reviews'
 import Salon from './staff/Salon'
-import SettingsPage from './staff/Settings'
-import Stock from './staff/Stock'
 import Tabs from './staff/Tabs'
 import Today from './staff/Today'
 import { SoundButton } from './staff/parts'
 import type { StaffOrder, StockList, WaiterCall } from './staff/types'
+
+// Áreas de gestão carregam só quando abertas (v30): o tablet da cozinha, do balcão e do garçom não baixa cardápio, relatórios,
+// estoque, equipe e ajustes que nunca vai abrir. As telas do dia a dia (cozinha, balcão, salão, comandas, hoje) continuam no pacote principal.
+const Account = lazy(() => import('./Account'))
+const MenuAdmin = lazy(() => import('./MenuAdmin'))
+const PrintTables = lazy(() => import('./PrintTables'))
+const Tables = lazy(() => import('./Tables'))
+const Team = lazy(() => import('./Team'))
+const Vitrine = lazy(() => import('./Vitrine'))
+const Terminals = lazy(() => import('./staff/Terminals'))
+const Cash = lazy(() => import('./staff/Cash'))
+const Loyalty = lazy(() => import('./staff/Loyalty'))
+const Reports = lazy(() => import('./staff/Reports'))
+const Reviews = lazy(() => import('./staff/Reviews'))
+const SettingsPage = lazy(() => import('./staff/Settings'))
+const Stock = lazy(() => import('./staff/Stock'))
 
 /**
  * Os números nos ícones do menu (e no título da aba). Cada cargo só pergunta ao servidor o que pode ver:
@@ -149,11 +152,13 @@ function ShellInner({ tenant }: { tenant: TenantInfo }) {
       <div className="panel-legible min-h-dvh">
         <DemoBanner tenant={tenant} />
         <main className="mx-auto max-w-[1600px] px-4 pb-10 pt-4 md:px-8 md:pt-6">
-          <Routes>
-            <Route path="cozinha" element={<Kitchen kiosk={tenant} />} />
-            <Route path="conta" element={<Account />} />
-            <Route path="*" element={<Navigate to="/admin/cozinha" replace />} />
-          </Routes>
+          <Suspense fallback={<div className="grid min-h-[40vh] place-items-center"><Spinner /></div>}>
+            <Routes>
+              <Route path="cozinha" element={<Kitchen kiosk={tenant} />} />
+              <Route path="conta" element={<Account />} />
+              <Route path="*" element={<Navigate to="/admin/cozinha" replace />} />
+            </Routes>
+          </Suspense>
         </main>
       </div>
     )
@@ -168,29 +173,31 @@ function ShellInner({ tenant }: { tenant: TenantInfo }) {
         <main className="mx-auto max-w-7xl px-4 pb-28 pt-5 md:px-8 md:pb-10 md:pt-8 print:max-w-none print:p-0">
           {isWaiter && <div className="mb-4 flex items-center justify-end gap-3"><SoundButton /></div>}
           {showDeliveryAlert && <DeliveryAlert ready={badges.ready} loaded={badges.ordersLoaded} hasListPage={isWaiter} />}
-          <Routes>
-            <Route path="hoje" element={show.today ? <Today tenant={tenant} /> : go} />
-            <Route path="cozinha" element={can('cozinha') && !isCounter && !isWaiter ? <Kitchen /> : go} />
-            <Route path="balcao" element={can('balcao') ? <Counter /> : go} />
-            <Route path="levar" element={isWaiter ? <Deliveries /> : go} />
-            <Route path="comandas" element={show.tabs ? <Tabs tenant={tenant} /> : go} />
-            <Route path="salao" element={hasSalon ? (show.salon ? <Salon /> : go) : <Navigate to="/admin/comandas" replace />} />
-            <Route path="cardapio" element={show.menu ? <MenuAdmin tenant={tenant} /> : go} />
-            <Route path="vitrine" element={show.vitrine ? <Vitrine tenant={tenant} /> : go} />
-            <Route path="mesas" element={show.tables ? <Tables tenant={tenant} /> : go} />
-            <Route path="mesas/imprimir" element={show.tables ? <PrintTables tenant={tenant} /> : go} />
-            <Route path="caixa" element={show.cash ? <Cash /> : go} />
-            <Route path="estoque" element={show.stock ? <Stock /> : go} />
-            <Route path="clientes" element={show.loyalty ? <Loyalty /> : go} />
-            <Route path="relatorios" element={show.reports ? <Reports /> : go} />
-            <Route path="avaliacoes" element={show.reviews ? <Reviews /> : go} />
-            <Route path="ajustes" element={show.settings ? <AccessLock area="ajustes"><SettingsPage /></AccessLock> : go} />
-            <Route path="ajustes/maquininhas" element={show.settings ? <AccessLock area="ajustes"><Terminals /></AccessLock> : go} />
-            <Route path="equipe" element={show.team ? <AccessLock area="equipe"><Team /></AccessLock> : go} />
-            <Route path="conta" element={<Account />} />
-            <Route path="mais" element={<MorePage groups={groups} hidden={mobilePrimary} />} />
-            <Route path="*" element={go} />
-          </Routes>
+          <Suspense fallback={<div className="grid min-h-[40vh] place-items-center"><Spinner /></div>}>
+            <Routes>
+              <Route path="hoje" element={show.today ? <Today tenant={tenant} /> : go} />
+              <Route path="cozinha" element={can('cozinha') && !isCounter && !isWaiter ? <Kitchen /> : go} />
+              <Route path="balcao" element={can('balcao') ? <Counter /> : go} />
+              <Route path="levar" element={isWaiter ? <Deliveries /> : go} />
+              <Route path="comandas" element={show.tabs ? <Tabs tenant={tenant} /> : go} />
+              <Route path="salao" element={hasSalon ? (show.salon ? <Salon /> : go) : <Navigate to="/admin/comandas" replace />} />
+              <Route path="cardapio" element={show.menu ? <MenuAdmin tenant={tenant} /> : go} />
+              <Route path="vitrine" element={show.vitrine ? <Vitrine tenant={tenant} /> : go} />
+              <Route path="mesas" element={show.tables ? <Tables tenant={tenant} /> : go} />
+              <Route path="mesas/imprimir" element={show.tables ? <PrintTables tenant={tenant} /> : go} />
+              <Route path="caixa" element={show.cash ? <Cash /> : go} />
+              <Route path="estoque" element={show.stock ? <Stock /> : go} />
+              <Route path="clientes" element={show.loyalty ? <Loyalty /> : go} />
+              <Route path="relatorios" element={show.reports ? <Reports /> : go} />
+              <Route path="avaliacoes" element={show.reviews ? <Reviews /> : go} />
+              <Route path="ajustes" element={show.settings ? <AccessLock area="ajustes"><SettingsPage /></AccessLock> : go} />
+              <Route path="ajustes/maquininhas" element={show.settings ? <AccessLock area="ajustes"><Terminals /></AccessLock> : go} />
+              <Route path="equipe" element={show.team ? <AccessLock area="equipe"><Team /></AccessLock> : go} />
+              <Route path="conta" element={<Account />} />
+              <Route path="mais" element={<MorePage groups={groups} hidden={mobilePrimary} />} />
+              <Route path="*" element={go} />
+            </Routes>
+          </Suspense>
         </main>
       </div>
 

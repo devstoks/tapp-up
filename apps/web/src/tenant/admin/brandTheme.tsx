@@ -7,6 +7,7 @@
  * Ajustes > Marca avisa este contexto quando a empresa troca a cor ou o logo, então o painel muda na hora, sem recarregar.
  */
 import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
+import { mediaAt } from '../../lib/media'
 import { cx } from '../../panel/ui'
 import type { TenantIdentity, TenantInfo } from '../types'
 
@@ -42,7 +43,7 @@ export function CompanyBrandProvider({ tenant, children }: { tenant: TenantInfo;
 export function BrandMark({ name, className }: { name: string; className?: string }) {
   const { logoUrl } = useCompanyBrand()
   const base = cx('shrink-0 rounded-[14px]', className ?? 'size-11')
-  if (logoUrl) return <img src={logoUrl} alt={`Logo de ${name}`} className={cx(base, 'bg-white object-cover shadow-[0_6px_16px_rgba(23,21,31,0.16)]')} />
+  if (logoUrl) return <img src={mediaAt(logoUrl, 320)} alt={`Logo de ${name}`} className={cx(base, 'bg-white object-cover shadow-[0_6px_16px_rgba(23,21,31,0.16)]')} />
   return (
     <span aria-hidden className={cx(base, 'grid place-items-center bg-accent-ink text-xl font-bold text-white shadow-[0_6px_16px_rgba(23,21,31,0.16)]')}>
       {(name.trim().match(/\p{L}/u)?.[0] ?? '?').toUpperCase()}

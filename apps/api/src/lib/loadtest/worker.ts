@@ -13,6 +13,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import http from 'node:http'
+import https from 'node:https'
 import { parentPort, workerData } from 'node:worker_threads'
 import { curva, explicarFalha, histAdd, histNew, sorteador, type Hist, type LoadTestConfig } from '../../shared/loadtest.js'
 
@@ -25,6 +26,12 @@ export type WorkerInput = {
   features: string[]
   ordersViaCounter: boolean
   tokens: { caixa: string; cozinha: string; garcom: string }
+  /**
+   * Robô rodando no computador de alguém (v30), chamando a API pela internet (https://<cópia>.dominio, passando pela Cloudflare
+   * e pelo Nginx). A chave do teste vai em cada chamada: é ela que deixa a API aceitar o "endereço de internet" simulado de cada
+   * celular (x-loadtest-ip), só para as cópias de teste deste teste.
+   */
+  remoto?: { chave: string }
 }
 
 /** Números de uma ação até agora (o histograma permite somar empresas diferentes). */
@@ -52,6 +59,9 @@ export type Totais = {
   aoVivoAbertas: number; aoVivoFalhas: number; aoVivoQuedas: number; avisosRecebidos: number
   /** avisos que já chegaram com o estado da mesa (o celular não precisou perguntar) */
   estadosRecebidos: number
+  /** Só dos celulares (os tablets da equipe ficam de fora) e sem o "ping": é a conta que diz quanto do aviso já chega com o estado. */
+  avisosCelular: number
+  pingsRecebidos: number
   cozinhaViuP50: number | null; cozinhaViuP95: number | null; req: number; erros: number; errosGraves: number
   /** tempo até a cozinha ver cada pedido, em faixas (para somar várias empresas) */
   cozinhaViuHist: Hist
@@ -70,12 +80,19 @@ const dormir = (ms: number) => new Promise<void>((r) => setTimeout(r, Math.max(0
 /** Tempo do restaurante (minutos) → milissegundos de relógio. */
 const minutos = ([a, b]: [number, number]) => (acaso(a, b) * 60_000) / VEL
 
-const [alvoHost, alvoPortaTxt] = new URL(input.target).host.split(':')
-const alvoPorta = Number(alvoPortaTxt || 80)
+const alvoUrl = new URL(input.target)
+const seguro = alvoUrl.protocol === 'https:'
+const net = seguro ? https : http
+const alvoHost = alvoUrl.hostname
+const alvoPorta = Number(alvoUrl.port || (seguro ? 443 : 80))
+/** Cabeçalhos do "celular": o endereço de internet simulado e, no robô remoto, a chave do teste. */
+const ipHeaders = (ip?: string): Record<string, string> => input.remoto
+  ? { 'x-loadtest-key': input.remoto.chave, ...(ip ? { 'x-loadtest-ip': ip } : {}) }
+  : (ip ? { 'x-forwarded-for': ip } : {})
 // A API fecha uma conexão parada depois de 5 s (padrão do Node). Se o robô reaproveitar a conexão bem nesse instante, ela
 // cai (ECONNRESET) sem o servidor ter culpa. Por isso o robô larga as conexões paradas antes (4 s) e, numa leitura (GET)
 // que cai assim, tenta de novo uma vez, como o navegador faz.
-const agente = new http.Agent({ keepAlive: true, maxSockets: 2048, timeout: 4000 })
+const agente = seguro ? new https.Agent({ keepAlive: true, maxSockets: 2048, timeout: 4000 }) : new http.Agent({ keepAlive: true, maxSockets: 2048, timeout: 4000 })
 const inicio = performance.now()
 const agoraS = () => (performance.now() - inicio) / 1000
 
@@ -90,7 +107,7 @@ const porAcao = new Map<string, Acum>()
 let janela = { req: 0, erros: 0, errosGraves: 0, hist: histNew(), max: 0, chegadas: 0, semMesa: 0, pedidos: 0, pagos: 0 }
 const totais: Totais = {
   pessoas: 0, grupos: 0, semMesa: 0, visitasCompletas: 0, pedidos: 0, comandas: 0, comandasPagas: 0, contaNaoFechou: 0, chamados: 0, fidelidade: 0,
-  avaliacoes: 0, pagamentos: 0, recebidoCentavos: 0, aoVivoAbertas: 0, aoVivoFalhas: 0, aoVivoQuedas: 0, avisosRecebidos: 0, estadosRecebidos: 0,
+  avaliacoes: 0, pagamentos: 0, recebidoCentavos: 0, aoVivoAbertas: 0, aoVivoFalhas: 0, aoVivoQuedas: 0, avisosRecebidos: 0, estadosRecebidos: 0, avisosCelular: 0, pingsRecebidos: 0,
   cozinhaViuP50: null, cozinhaViuP95: null, req: 0, erros: 0, errosGraves: 0, cozinhaViuHist: histNew(),
 }
 let falhasEnviadas = 0
@@ -168,11 +185,11 @@ function chamar1(metodo: string, caminho: string, o: { corpo?: unknown; cookie?:
   return new Promise((resolve) => {
     const t0 = performance.now()
     const dados = o.corpo === undefined ? undefined : JSON.stringify(o.corpo)
-    const req = http.request({
-      host: alvoHost, port: alvoPorta, method: metodo, path: caminho, agent: agente,
+    const req = net.request({
+      host: alvoHost, port: alvoPorta, method: metodo, path: caminho, agent: agente, ...(seguro ? { servername: input.host } : {}),
       headers: {
         host: input.host, accept: 'application/json', 'user-agent': 'TappUp-RoboCarga/2',
-        ...(o.ip ? { 'x-forwarded-for': o.ip } : {}),
+        ...ipHeaders(o.ip),
         ...(dados ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(dados) } : {}),
         ...(o.cookie ? { cookie: o.cookie } : {}),
         // Como o navegador: se já tem a versão, pergunta "mudou?" (o servidor responde 304 sem corpo).
@@ -234,9 +251,9 @@ function aoVivo(nome: string, caminho: string, cookie: () => string | undefined,
   agendarQueda()
   const conectar = () => {
     if (fechado || !enquanto() || !vivo()) return
-    req = http.request({
-      host: alvoHost, port: alvoPorta, method: 'GET', path: caminho, agent: false,
-      headers: { host: input.host, accept: 'text/event-stream', 'user-agent': 'TappUp-RoboCarga/2', ...(ip ? { 'x-forwarded-for': ip } : {}), ...(cookie() ? { cookie: cookie()! } : {}) },
+    req = net.request({
+      host: alvoHost, port: alvoPorta, method: 'GET', path: caminho, agent: false, ...(seguro ? { servername: input.host } : {}),
+      headers: { host: input.host, accept: 'text/event-stream', 'user-agent': 'TappUp-RoboCarga/2', ...ipHeaders(ip), ...(cookie() ? { cookie: cookie()! } : {}) },
     }, (res) => {
       if (res.statusCode !== 200) {
         totais.aoVivoFalhas++
@@ -269,7 +286,7 @@ function aoVivo(nome: string, caminho: string, cookie: () => string | undefined,
             if (l.startsWith('event:')) tipo = l.slice(6).trim()
             else if (l.startsWith('data:')) { try { data = JSON.parse(l.slice(5).trim()) } catch { data = null } }
           }
-          totais.avisosRecebidos++
+          if (tipo !== 'ping') totais.avisosRecebidos++
           try { aoEvento(tipo, data) } catch { /* aviso estranho não derruba o robô */ }
         }
       })
@@ -365,8 +382,13 @@ async function pessoa(mesa: Mesa, lider: boolean, tamanhoGrupo: number): Promise
   }
   let espera: NodeJS.Timeout | null = null
   const avisou = () => { if (espera) clearTimeout(espera); espera = setTimeout(() => { espera = null; void olharComanda() }, 120) }
-  const seguranca = setInterval(() => { if (!fim && vivo()) void olharComanda() }, 60_000)
+  // Igual ao app (v30): a pergunta de segurança só acontece se o aviso ao vivo ficou mudo (o "ping" chega a cada 25 s).
+  let sinal = 0
+  const seguranca = setInterval(() => { if (!fim && vivo() && Date.now() - sinal > 70_000) void olharComanda() }, 60_000)
   const aviso = (tipo: string, data: any) => {
+    sinal = Date.now()
+    if (tipo === 'ping') { totais.pingsRecebidos++; return }
+    totais.avisosCelular++
     if (tipo === 'state') { totais.estadosRecebidos++; if (data?.phase === 'PAID') pago = true; return }
     avisou()
   }

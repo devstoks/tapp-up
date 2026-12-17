@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { mediaAt } from '../../lib/media'
 import type { MenuProduct } from '../types'
 import { cn } from './ui/cn'
 
@@ -31,7 +32,7 @@ export function MediaSlide({ src, name, eager, active = true, poster, onDuration
   return (
     <div className="relative min-w-full h-full overflow-hidden bg-[#1c1c18]">
       <img
-        src={src}
+        src={mediaAt(src, 1080)}
         alt={name}
         className={cn('relative w-full h-full object-cover select-none pointer-events-none')}
         loading={eager ? 'eager' : 'lazy'}
@@ -60,11 +61,11 @@ function VideoSlide({ src, name, active, poster, onDuration }: { src: string; na
       <video
         ref={ref}
         src={src}
-        poster={poster ?? undefined}
+        poster={mediaAt(poster, 1080) ?? undefined}
         aria-label={`Vídeo: ${name}`}
         className="relative w-full h-full object-cover select-none pointer-events-none"
         muted loop playsInline autoPlay={active}
-        preload={active ? 'auto' : 'metadata'}
+        preload={active ? 'auto' : 'none'}
         disablePictureInPicture
         onLoadedMetadata={(e) => onDuration?.(Math.round(e.currentTarget.duration * 1000))}
       />

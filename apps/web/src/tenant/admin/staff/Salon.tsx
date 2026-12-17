@@ -1,5 +1,5 @@
 import { BellRing, ChefHat, MousePointerClick, Plus } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, memo } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../../../lib/api'
 import { brl } from '../../../lib/format'
@@ -54,6 +54,45 @@ function FreePanel({ number, onOpen }: { number: string; onOpen: () => void }) {
  * Em tela larga, tocar numa mesa mostra a comanda no painel à direita (sem janela por cima). Quem chamou o garçom
  * (recurso "waiter_bell") sobe para o topo e a mesa pulsa até alguém tocar em "Já atendi".
  */
+type TileProps = { t: SalonTable; now: number; wide: boolean; on: boolean; onTap: (t: SalonTable) => void }
+
+/** O que muda o desenho da mesa (o relógio do chamado conta em minutos; o resto vem da comanda). */
+const tileKey = ({ t, now, wide, on }: TileProps) => JSON.stringify([t.id, t.number, t.tab, t.call?.id, t.call ? minutesSince(t.call.since, now) : null, wide, on])
+
+/**
+ * Uma mesa do Salão. Com `memo` (v30): quando uma mesa muda, só ela é redesenhada, não as outras 30 — o tablet do garçom fica liso
+ * mesmo com o salão cheio. `onTap` muda a cada desenho da tela, mas sempre abre a mesma mesa, então não entra na comparação.
+ */
+const TableTile = memo(function TableTile({ t, now, wide, on, onTap }: TileProps) {
+  const st = uiState(t.tab?.status)
+  return (
+        <li>
+          <button
+            onClick={() => onTap(t)} aria-pressed={wide ? on : undefined}
+            className={cx('relative flex min-h-[150px] w-full flex-col justify-between rounded-[20px] p-3.5 text-left transition hover:brightness-[0.98]', SURFACE[st], on && 'ring-2 ring-ink')}
+            aria-label={t.tab ? `Mesa ${t.number}, ${STATE[st].label}${t.tab.partySize ? `, ${t.tab.partySize} ${t.tab.partySize === 1 ? 'pessoa' : 'pessoas'}` : ''}, ${t.tab.orders === 0 ? 'sem pedidos' : brl(t.tab.totalCents)}${t.tab.pendingOrders > 0 ? `, ${t.tab.pendingOrders} na cozinha` : ''}${t.call ? ', chamando o garçom' : ''}${(t.tab.individualBills?.length ?? 0) > 0 ? ', alguém quer pagar a própria parte' : ''}` : `Mesa ${t.number}, livre${wide ? '' : '. Abrir comanda'}`}
+          >
+            <span className="flex items-start justify-between gap-1">
+              <span className={cx('text-[28px] font-bold leading-none tabular-nums', t.tab ? 'text-ink' : 'text-muted')}>{pad(t.number)}</span>
+              {t.call ? (
+                <span className="inline-flex animate-pulse items-center gap-1 rounded-full bg-dot-warn px-2 py-0.5 text-xs font-bold text-ink motion-reduce:animate-none"><BellRing className="size-3.5" aria-hidden /> {waitLabel(minutesSince(t.call.since, now))}</span>
+              ) : t.tab ? (
+                <span className="flex items-center gap-1.5">
+                  {t.tab.pendingOrders > 0 && <span className="inline-flex items-center gap-0.5 text-xs font-bold text-muted" title="Pedidos na cozinha"><ChefHat className="size-3.5" aria-hidden />{t.tab.pendingOrders}</span>}
+                  <StateDot state={st} className="size-3" />
+                </span>
+              ) : null}
+            </span>
+            <span className="block">
+              <span className={cx('block text-[13px] font-semibold', STATE[st].ink)}>{STATE[st].label}</span>
+              {(t.tab?.individualBills?.length ?? 0) > 0 && <span className="block text-[12px] font-bold text-warn">{t.tab!.individualBills!.length === 1 ? `${t.tab!.individualBills![0]!.name} quer pagar` : `${t.tab!.individualBills!.length} querem pagar a parte`}</span>}
+              {t.tab && <span className="block text-[17px] font-bold tabular-nums">{t.tab.orders === 0 ? 'Sem pedidos' : brl(t.tab.totalCents)}</span>}
+            </span>
+          </button>
+        </li>
+  )
+}, (a, b) => tileKey(a) === tileKey(b))
+
 export default function Salon() {
   const [only, setOnly] = useState<'all' | 'busy' | 'calling'>('all')
   const [sel, setSel] = useState<string | null>(null)
@@ -122,36 +161,7 @@ export default function Salon() {
           <>
             {shown.length === 0 ? <Empty><p>Nenhuma mesa neste filtro.</p></Empty> : (
               <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-                {shown.map((t) => {
-                  const st = uiState(t.tab?.status)
-                  const on = wide && sel === t.id
-                  return (
-                    <li key={t.id}>
-                      <button
-                        onClick={() => tap(t)} aria-pressed={wide ? on : undefined}
-                        className={cx('relative flex min-h-[150px] w-full flex-col justify-between rounded-[20px] p-3.5 text-left transition hover:brightness-[0.98]', SURFACE[st], on && 'ring-2 ring-ink')}
-                        aria-label={t.tab ? `Mesa ${t.number}, ${STATE[st].label}${t.tab.partySize ? `, ${t.tab.partySize} ${t.tab.partySize === 1 ? 'pessoa' : 'pessoas'}` : ''}, ${t.tab.orders === 0 ? 'sem pedidos' : brl(t.tab.totalCents)}${t.tab.pendingOrders > 0 ? `, ${t.tab.pendingOrders} na cozinha` : ''}${t.call ? ', chamando o garçom' : ''}${(t.tab.individualBills?.length ?? 0) > 0 ? ', alguém quer pagar a própria parte' : ''}` : `Mesa ${t.number}, livre${wide ? '' : '. Abrir comanda'}`}
-                      >
-                        <span className="flex items-start justify-between gap-1">
-                          <span className={cx('text-[28px] font-bold leading-none tabular-nums', t.tab ? 'text-ink' : 'text-muted')}>{pad(t.number)}</span>
-                          {t.call ? (
-                            <span className="inline-flex animate-pulse items-center gap-1 rounded-full bg-dot-warn px-2 py-0.5 text-xs font-bold text-ink motion-reduce:animate-none"><BellRing className="size-3.5" aria-hidden /> {waitLabel(minutesSince(t.call.since, now))}</span>
-                          ) : t.tab ? (
-                            <span className="flex items-center gap-1.5">
-                              {t.tab.pendingOrders > 0 && <span className="inline-flex items-center gap-0.5 text-xs font-bold text-muted" title="Pedidos na cozinha"><ChefHat className="size-3.5" aria-hidden />{t.tab.pendingOrders}</span>}
-                              <StateDot state={st} className="size-3" />
-                            </span>
-                          ) : null}
-                        </span>
-                        <span className="block">
-                          <span className={cx('block text-[13px] font-semibold', STATE[st].ink)}>{STATE[st].label}</span>
-                          {(t.tab?.individualBills?.length ?? 0) > 0 && <span className="block text-[12px] font-bold text-warn">{t.tab!.individualBills!.length === 1 ? `${t.tab!.individualBills![0]!.name} quer pagar` : `${t.tab!.individualBills!.length} querem pagar a parte`}</span>}
-                          {t.tab && <span className="block text-[17px] font-bold tabular-nums">{t.tab.orders === 0 ? 'Sem pedidos' : brl(t.tab.totalCents)}</span>}
-                        </span>
-                      </button>
-                    </li>
-                  )
-                })}
+                {shown.map((t) => <TableTile key={t.id} t={t} now={now} wide={wide} on={wide && sel === t.id} onTap={tap} />)}
               </ul>
             )}
           </>

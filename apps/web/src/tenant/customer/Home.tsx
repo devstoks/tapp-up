@@ -1,4 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion'
+import { mediaAt } from '../../lib/media'
 import { BellRing, Check, ChevronRight, Coffee, Copy, Star, UtensilsCrossed, Wifi, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Menu, MenuBanner } from '../types'
@@ -85,7 +86,7 @@ function WifiSheet({ wifi, onClose }: { wifi: TableState['wifi'] | null; onClose
 export function BrandMark({ company, size = 44, className }: { company: Company; size?: number; className?: string }) {
   const style = { width: size, height: size }
   return company.logoUrl
-    ? <img src={company.logoUrl} alt={`Logo de ${company.name}`} style={style} className={cn('shrink-0 rounded-[14px] object-cover bg-c-card2', className)} />
+    ? <img src={mediaAt(company.logoUrl, 320)} alt={`Logo de ${company.name}`} style={style} className={cn('shrink-0 rounded-[14px] object-cover bg-c-card2', className)} />
     : <span aria-hidden style={style} className={cn('grid shrink-0 place-items-center rounded-[14px] bg-[var(--menu-accent)] text-c-on-accent', className)}><Coffee style={{ width: size * 0.5, height: size * 0.5 }} strokeWidth={1.9} /></span>
 }
 
@@ -130,7 +131,7 @@ function HomeHero({ company, banners, paused, onBannerAction }: { company: Compa
       >
         {slides.map((sl) => {
           const img = sl.url
-            ? <img src={sl.url} alt="" draggable={false} className="h-full w-full object-cover" />
+            ? <img src={mediaAt(sl.url, 1080)} alt="" draggable={false} className="h-full w-full object-cover" />
             : <span aria-hidden className="block h-full w-full bg-[var(--menu-accent)]" />
           const clickable = !!sl.banner && sl.banner.action !== 'NONE'
           return clickable

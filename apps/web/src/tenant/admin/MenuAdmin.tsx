@@ -1,4 +1,5 @@
 import { ImageOff, Pencil, Plus, Trash2 } from 'lucide-react'
+import { mediaAt } from '../../lib/media'
 import { useCallback, useState, type FormEvent } from 'react'
 import { api, errMsg } from '../../lib/api'
 import { brl } from '../../lib/format'
@@ -131,7 +132,7 @@ export default function MenuAdmin({ tenant }: { tenant: TenantInfo }) {
                         <button onClick={() => setProdForm(p)} className="flex w-full min-w-0 flex-col text-left focus-visible:outline-offset-[-3px]" aria-label={`Editar ${p.name}`}>
                           <span className="relative block">
                             {p.images[0]
-                              ? <img src={p.images[0].url} alt="" loading="lazy" className={cx('aspect-[4/3] w-full object-cover', !p.active && 'opacity-60 grayscale-[40%]')} />
+                              ? <img src={mediaAt(p.images[0].url, 480)} alt="" loading="lazy" className={cx('aspect-[4/3] w-full object-cover', !p.active && 'opacity-60 grayscale-[40%]')} />
                               : <span className="grid aspect-[4/3] w-full place-items-center bg-soft text-muted"><span className="flex flex-col items-center gap-1 text-xs"><ImageOff className="size-6" aria-hidden />Sem foto</span></span>}
                             {!p.active && <span className="absolute bottom-1.5 left-1.5"><Badge tone="warn">Fora do cardápio</Badge></span>}
                           </span>

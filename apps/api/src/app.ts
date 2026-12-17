@@ -15,6 +15,7 @@ import { LoginGuard } from './lib/limiter.js'
 import { TenantCache, localTenantLoader, remoteTenantLoader, requireActiveTenant, tenantMiddleware } from './lib/tenant.js'
 import { auditRoutes } from './routes/audit.js'
 import { loadTestRoutes } from './routes/loadTests.js'
+import { loadTestRemoteRoutes } from './routes/loadTestRemote.js'
 import { LoadTestRunner } from './lib/loadtest/runner.js'
 import { authRoutes } from './routes/auth.js'
 import { chargeRoutes } from './routes/charges.js'
@@ -80,7 +81,25 @@ export function createApp(db: Db, cfg: Config, deps: Deps = {}) {
   const app = express()
   app.set('trust proxy', cfg.trustProxy)
   app.use(helmet())
+  // Robô de carga no computador de alguém: rotas próprias (lotes maiores que 100 kb), só no principal e no endereço do painel.
+  if (cfg.role === 'main') {
+    app.use('/api/loadtest-remote', (req, _res, next) => {
+      if (resolveHost(req.get('host'), cfg).kind !== 'panel') throw new HttpError(404, 'Não encontrado.', 'NOT_FOUND')
+      next()
+    }, loadTestRemoteRoutes(ctx))
+  }
   app.use(express.json({ limit: '100kb' }))
+  // Chamada de um robô no computador (com a chave do teste que está rodando, numa cópia de teste daquele teste): vale o
+  // endereço de internet simulado do "celular", senão os limites por endereço (login, entrar na mesa) achariam que é uma pessoa só.
+  // Em qualquer outro caso o cabeçalho é ignorado: ninguém consegue trocar o próprio endereço numa empresa de verdade.
+  app.use((req, _res, next) => {
+    const k = req.get('x-loadtest-key')
+    if (k) {
+      const ip = req.get('x-loadtest-ip')
+      if (ip && /^[0-9a-f.:]{3,45}$/i.test(ip) && ctx.loadTests.remoteIpOk(req.get('host'), k)) Object.defineProperty(req, 'ip', { value: ip, configurable: true, enumerable: true })
+    }
+    next()
+  })
   app.use(cookieParser())
   // O Postgres não aceita o caractere nulo (\u0000) em texto: sem esta barreira, qualquer campo livre (observação, nome, comentário...)
   // com esse caractere virava erro 500 e entrava no log. Aqui vira 400 com mensagem clara, para TODAS as rotas de uma vez.

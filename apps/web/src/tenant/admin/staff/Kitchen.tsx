@@ -1,5 +1,5 @@
 import { ChefHat, FileText, Undo2, Utensils } from 'lucide-react'
-import { useState } from 'react'
+import { useState, memo } from 'react'
 import { api, errMsg } from '../../../lib/api'
 import { brl } from '../../../lib/format'
 import { Button, Empty, ErrorBox, Spinner, cx, useToast } from '../../../panel/ui'
@@ -35,7 +35,23 @@ const waitTone = (min: number) => (min >= 15 ? 'bg-bad-soft text-bad' : min >= 8
 const pad = (n: string) => (/^\d$/.test(n) ? `0${n}` : n)
 
 /** `tag`: texto curto ao lado do número do pedido (ex.: "Preparando · 2º da fila"). `printLabel`: de onde sai o papel (Cozinha ou Balcão). */
-export function OrderCard({ o, now, busy, onMove, onCancel, tag, printLabel = 'Cozinha' }: { o: StaffOrder; now: number; busy: boolean; onMove: (to: OrderStatus) => void; onCancel?: () => void; tag?: string; printLabel?: string }) {
+type OrderCardProps = { o: StaffOrder; now: number; busy: boolean; onMove: (to: OrderStatus) => void; onCancel?: () => void; tag?: string; printLabel?: string }
+
+/** O que muda o desenho do cartão: estado, horários, itens e o minuto mostrado (o relógio anda a cada 30 s, mas o cartão só redesenha quando o minuto muda). */
+const cardKey = (p: OrderCardProps) => {
+  const o = p.o
+  const min = minutesSince(o.status === 'READY' && o.readyAt ? o.readyAt : o.createdAt, p.now)
+  return [o.id, o.status, o.preparingAt, o.readyAt, o.sentToKitchenAt, o.canceledAt, o.tabStatus, o.note, o.items.map((i) => `${i.id}:${i.quantity}`).join(','), min, p.busy, p.tag, p.printLabel, !!p.onCancel].join('|')
+}
+
+/**
+ * Cartão de pedido da cozinha e do balcão. Com `memo` (v30): quando um pedido muda, só o cartão dele é redesenhado, não a coluna
+ * inteira — num tablet simples, com 20 pedidos na tela, isso deixa a lista lisa. As funções (onMove/onCancel) mudam a cada desenho
+ * da tela, mas sempre fazem a mesma coisa para o mesmo pedido, então não entram na comparação.
+ */
+export const OrderCard = memo(OrderCardView, (a, b) => cardKey(a) === cardKey(b))
+
+function OrderCardView({ o, now, busy, onMove, onCancel, tag, printLabel = 'Cozinha' }: OrderCardProps) {
   const waiting = o.status === 'RECEIVED' || o.status === 'PREPARING'
   // Esperando: tempo desde que o pedido chegou. Pronto: tempo desde que ficou pronto (quanto ele já está esperando o garçom).
   const min = minutesSince(o.status === 'READY' && o.readyAt ? o.readyAt : o.createdAt, now)

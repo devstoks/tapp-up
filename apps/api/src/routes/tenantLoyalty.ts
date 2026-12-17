@@ -17,7 +17,7 @@ import { CLAIM_WINDOW_MS, CONSENT_VERSION, MAX_ADJUST_QTY, anonymizeCustomer, fo
 import { loadMembers } from '../lib/members.js'
 import { nameKey } from '../lib/memberKeys.js'
 import { redeemReward, undoReward } from '../lib/loyaltyRedeem.js'
-import { lockCompany } from '../lib/storageUsage.js'
+import { lockCompany, lockTableOfTab } from '../lib/storageUsage.js'
 import { requireFeature } from '../lib/tenant.js'
 import type { Ctx } from '../app.js'
 
@@ -204,6 +204,7 @@ export function tenantLoyaltyRoutes({ db, events }: Ctx) {
     const user = req.companyUser!
     const out = await db.$transaction(async (tx) => {
       await lockCompany(tx, companyId)
+      await lockTableOfTab(tx, companyId, tabId) // e a mesa (v30)
       await blockIfRewardOrClosed(tx, companyId, tabId)
 
       let member: { key: string; name: string } | null = null
@@ -256,6 +257,7 @@ export function tenantLoyaltyRoutes({ db, events }: Ctx) {
     const { memberKey } = parse(z.object({ memberKey: z.string().trim().min(1).max(80).optional() }), req.query)
     await db.$transaction(async (tx) => {
       await lockCompany(tx, companyId)
+      await lockTableOfTab(tx, companyId, tabId) // e a mesa (v30)
       const tab = await blockIfRewardOrClosed(tx, companyId, tabId)
       if (!memberKey) {
         await tx.tab.update({ where: { id_companyId: { id: tabId, companyId } }, data: { customerId: null } })
@@ -278,6 +280,7 @@ export function tenantLoyaltyRoutes({ db, events }: Ctx) {
     const user = req.companyUser!
     const out = await db.$transaction(async (tx) => {
       await lockCompany(tx, companyId)
+      await lockTableOfTab(tx, companyId, tabId) // e a mesa (v30)
       return redeemReward(tx, companyId, { tabId, idempotencyKey, customerId, actor: { id: user.id, name: user.name }, features: req.tenant!.features })
     })
     if (!out.replay) {
@@ -295,6 +298,7 @@ export function tenantLoyaltyRoutes({ db, events }: Ctx) {
     const user = req.companyUser!
     const out = await db.$transaction(async (tx) => {
       await lockCompany(tx, companyId)
+      await lockTableOfTab(tx, companyId, tabId) // e a mesa (v30)
       return undoReward(tx, companyId, { tabId, actor: { id: user.id, name: user.name }, reason: reason || null })
     })
     events.publish(companyId, { type: 'payment.updated', tabId, status: 'CANCELED' })

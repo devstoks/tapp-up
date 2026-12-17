@@ -5,7 +5,8 @@
  *   GET    /load-tests/machine        a máquina onde a API roda (é ela que o teste mede)
  *   GET    /load-tests/companies      empresas que podem ser testadas (e se já têm cópia de teste)
  *   GET    /load-tests                histórico de testes
- *   POST   /load-tests                liga um teste { targets: [{ companyId, clientesPico? }], config, recreate }
+ *   POST   /load-tests                liga um teste { targets: [{ companyId, clientesPico? }], config, recreate, remoto? }
+ *                                      remoto: o robô roda no computador de alguém (routes/loadTestRemote.ts); devolve a chave uma vez
  *   GET    /load-tests/:id            tudo de um teste (ao vivo enquanto roda)
  *   GET    /load-tests/:id/report.md  relatório em Markdown para mandar a um agente de IA
  *   POST   /load-tests/sandboxes/:id/enter     código de uso único para abrir o painel da cópia ("ver como a casa")
@@ -78,10 +79,12 @@ export function loadTestRoutes(ctx: Ctx) {
     // "companyId" sozinho ainda vale (uma empresa, como na versão anterior da tela).
     const body = parse(z.object({
       companyId: z.string().uuid().optional(), targets: targetsSchema.optional(), config: loadTestConfigSchema, recreate: z.boolean().default(false),
+      remoto: z.boolean().default(false),
     }).refine((b) => b.targets || b.companyId, { message: 'Escolha pelo menos uma empresa.', path: ['targets'] }), req.body)
     const targets = body.targets ?? [{ companyId: body.companyId! }]
-    const id = await loadTests.start({ targets, config: body.config, recreate: body.recreate, actor: actorOf(req), ip: req.ip })
-    res.status(201).json({ id })
+    const { id, chave } = await loadTests.start({ targets, config: body.config, recreate: body.recreate, actor: actorOf(req), ip: req.ip, remoto: body.remoto })
+    // A chave do robô no computador só aparece aqui, uma vez (o servidor guarda só o resumo dela).
+    res.status(201).json({ id, ...(chave ? { chave } : {}) })
   })
 
   r.get('/:id', async (req, res) => {
@@ -108,6 +111,7 @@ export function loadTestRoutes(ctx: Ctx) {
         series: live?.series ?? x.series, actions: live?.actions ?? x.actions, failures: live?.failures ?? x.failures, timeline: live?.timeline ?? x.timeline,
         totais: live?.totais ?? sum?.totais ?? null,
         live: live != null,
+        remoto: live?.remoto ?? null,
         target: { host: x.sandbox ? `${x.sandbox.slug}.${ctx.cfg.baseDomain}` : null },
         targets: (targets as { sandboxId: string }[]).map((t) => ({ ...t, sandboxAlive: vivas.has(t.sandboxId) })),
         server: live?.server ?? x.server ?? null,
