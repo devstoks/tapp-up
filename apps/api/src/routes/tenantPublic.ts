@@ -45,11 +45,13 @@ export function tenantPublicRoutes({ db, cfg, cache }: Ctx) {
         },
       },
     })
-    const [brand, settings, bannerRows, showcaseRows] = await Promise.all([
+    const [brand, settings, bannerRows, showcaseRows, clubRows] = await Promise.all([
       loadBrand(db, t.id),
       loadSettings(db, t.id),
       db.banner.findMany({ where: { companyId: t.id, active: true }, orderBy: [{ placement: 'asc' }, { position: 'asc' }, { createdAt: 'asc' }], include: { files: { where: { kind: 'PROMO_BANNER' }, select: { fileName: true }, take: 1 } } }),
       loadShowcaseRows(db, t.id),
+      // Carrossel do Clube (Perfil): só quando o recurso de fidelidade está ligado.
+      t.features.includes('loyalty') ? db.loyaltyClubImage.findMany({ where: { companyId: t.id }, orderBy: [{ position: 'asc' }, { createdAt: 'asc' }], select: { file: { select: { fileName: true } } } }) : Promise.resolve([]),
     ])
     // "Esgotado": só com o módulo de estoque ligado e só para produto com ficha técnica cujo insumo livre acabou.
     const left = t.features.includes('stock') ? await productsLeft(db, t.id) : new Map<string, number>()
@@ -87,6 +89,7 @@ export function tenantPublicRoutes({ db, cfg, cache }: Ctx) {
         googleReviewUrl: t.features.includes('reviews') ? settings.googleReviewUrl : null,
         // Só o que muda a tela do CLIENTE (a tela inicial com atalhos aparece quando algum deles está ligado).
         features: t.features.filter((f) => f === 'waiter_bell' || f === 'wifi' || f === 'reviews'),
+        clubImages: clubRows.map((x) => mediaUrl(x.file.fileName)),
       },
       categories: cats.map((c) => ({
         id: c.id, name: c.name, featured: c.featured,

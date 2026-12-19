@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errMsg } from '../../lib/api'
 import { useLoad } from '../../lib/hooks'
 import { Button, ErrorBox, Field, Input, PageHeader, Spinner, cx } from '../../panel/ui'
-import { ROLE_LABEL } from './access'
+import { ROLE_LABEL } from './areaAccess'
 import { Initial } from './kit'
 
 type Person = { id: string; name: string; who: keyof typeof ROLE_LABEL; hasPin: boolean; locked: boolean }

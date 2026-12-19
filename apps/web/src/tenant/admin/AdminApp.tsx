@@ -1,6 +1,7 @@
 import { Banknote, Boxes, ChartColumn, ChefHat, ConciergeBell, GalleryHorizontal, HeartHandshake, History as HistoryIcon, LayoutDashboard, LayoutGrid, QrCode, ReceiptText, Settings, Star, Store, UsersRound, UtensilsCrossed } from 'lucide-react'
-import { Suspense, lazy, useEffect, useLayoutEffect } from 'react'
-import { Navigate, Route, Routes } from 'react-router-dom'
+import '@fontsource-variable/inter'
+import { Suspense, lazy, useEffect } from 'react'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import ChangePassword from '../../panel/ChangePassword'
 import { api } from '../../lib/api'
 import { Card, Spinner, ToastProvider } from '../../panel/ui'
@@ -11,7 +12,9 @@ import { CompanyBrandProvider } from './brandTheme'
 import { FirstRunProvider } from './setup/FirstRun'
 import { CompanyAuthProvider, useCompanyAuth } from './auth'
 import { AccessLock } from './AccessLock'
-import { MobileBar, MorePage, Sidebar, type NavGroup, type NavItem } from './Sidebar'
+import { MobileBar, MorePage, type NavGroup, type NavItem } from './Sidebar'
+import { AppShell, type ShellVariant } from './shell/AppShell'
+import { AdminThemeProvider } from './shell/theme'
 import Counter from './staff/Counter'
 import Deliveries from './staff/Deliveries'
 import Kitchen from './staff/Kitchen'
@@ -62,8 +65,22 @@ function useBadges(tenant: TenantInfo) {
   return { ready, ordersLoaded: orders.data !== null && orders.data !== undefined, kitchen: fresh, counter: atCounter, deliver: toDeliver, calls: calls.data?.calls.length ?? 0, stock: stock.data ? stock.data.summary.attention + stock.data.summary.soon : 0 }
 }
 
+/**
+ * Quais telas levam as barras globais da imagem 1 (menu esquerdo + barra superior + painel direito). As outras (Vitrine, Equipe, Ajustes,
+ * Cardápio, Salão, Balcão, Cozinha...) ficam só com o menu da esquerda e desenham a própria tela.
+ */
+const FULL_SHELL = new Set(['hoje', 'clientes', 'mesas', 'relatorios', 'avaliacoes', 'caixa', 'comandas', 'conta'])
+function useShellVariant(): ShellVariant {
+  const { pathname } = useLocation()
+  const area = pathname.replace(/^\/admin\/?/, '').split('/')[0] ?? ''
+  const sub = pathname.replace(/^\/admin\/?/, '').split('/')[1]
+  // A impressão das placas e as telas de ajustes com sub-rota nunca levam as barras.
+  return FULL_SHELL.has(area) && !(area === 'mesas' && sub === 'imprimir') ? 'full' : 'lite'
+}
+
 function ShellInner({ tenant }: { tenant: TenantInfo }) {
   const { position, can, refresh } = useCompanyAuth()
+  const variant = useShellVariant()
   const { viaCounter, ready: flowReady } = useFlow()
   const badges = useBadges(tenant)
   const { settings: houseSettings, subscribe } = useLive()
@@ -165,11 +182,8 @@ function ShellInner({ tenant }: { tenant: TenantInfo }) {
   }
 
   return (
-    <div className="panel-legible min-h-dvh md:flex print:block">
-      <Sidebar tenant={tenant} groups={groups} />
-
-      <div className="min-w-0 flex-1">
-        <DemoBanner tenant={tenant} />
+    <>
+      <AppShell variant={variant} tenant={tenant} groups={groups}>
         <main className="mx-auto max-w-7xl px-4 pb-28 pt-5 md:px-8 md:pb-10 md:pt-8 print:max-w-none print:p-0">
           {isWaiter && <div className="mb-4 flex items-center justify-end gap-3"><SoundButton /></div>}
           {showDeliveryAlert && <DeliveryAlert ready={badges.ready} loaded={badges.ordersLoaded} hasListPage={isWaiter} />}
@@ -199,10 +213,10 @@ function ShellInner({ tenant }: { tenant: TenantInfo }) {
             </Routes>
           </Suspense>
         </main>
-      </div>
+      </AppShell>
 
       <MobileBar primary={mobilePrimary} more={more} />
-    </div>
+    </>
   )
 }
 
@@ -226,21 +240,9 @@ function Gate({ tenant }: { tenant: TenantInfo }) {
   return <Shell tenant={tenant} />
 }
 
-/**
- * Liga o visual "claro premium" só enquanto o /admin está aberto (ver `html.adm` no index.css). Fica no <html> para valer também
- * nas janelas e avisos, que o React desenha fora da página. Ao sair do /admin a classe sai junto: o cardápio do cliente e o
- * /panel nunca a veem.
- */
-function useAdminTheme() {
-  useLayoutEffect(() => {
-    document.documentElement.classList.add('adm')
-    return () => document.documentElement.classList.remove('adm')
-  }, [])
-}
-
 export default function AdminApp({ tenant }: { tenant: TenantInfo }) {
-  useAdminTheme()
   return (
+    <AdminThemeProvider>
     <ToastProvider>
       <CompanyBrandProvider tenant={tenant}>
         <CompanyAuthProvider>
@@ -251,5 +253,6 @@ export default function AdminApp({ tenant }: { tenant: TenantInfo }) {
         </CompanyAuthProvider>
       </CompanyBrandProvider>
     </ToastProvider>
+    </AdminThemeProvider>
   )
 }

@@ -74,7 +74,7 @@ export default function VitrinePreview({ data, tenant, focus, screen, setScreen,
   const midBanners = useMemo(() => live.filter((b) => b.placement === 'MENU_MID').map(toMenu), [live])
 
   const categories = useMemo<MenuCategory[]>(() => {
-    const mk = (p: VitrineData['products'][number]): MenuProduct => ({ id: p.id, name: p.name, description: null, priceCents: p.priceCents, prep: null, serves: null, images: p.imageUrl ? [p.imageUrl] : [], options: [] })
+    const mk = (p: VitrineData['products'][number]): MenuProduct => ({ id: p.id, name: p.name, description: p.description ?? null, priceCents: p.priceCents, prep: p.prep ?? null, serves: p.serves ?? null, images: p.imageUrl ? [p.imageUrl] : [], options: [] })
     return data.categories
       .map((c) => ({ id: c.id, name: c.name, imageUrl: c.imageUrl ?? null, iconKey: c.iconKey ?? null, iconTone: c.iconTone ?? null, products: data.products.filter((p) => p.active && p.categoryId === c.id).map(mk) }))
       .filter((c) => c.products.length > 0)
@@ -189,21 +189,21 @@ export default function VitrinePreview({ data, tenant, focus, screen, setScreen,
         </div>
       </div>
 
-      <div className="mt-3 min-h-[76px] rounded-2xl border-2 px-3.5 py-2.5 text-sm" style={tone ? { borderColor: `${tone.main}66`, background: tone.soft } : { borderColor: 'var(--color-line)' }} aria-live="polite">
+      <div className={cx('mt-3 min-h-[76px] rounded-2xl border px-3.5 py-2.5 text-sm', tone ? 'border-warn/40 bg-warn-soft' : 'border-line bg-soft/50')} aria-live="polite" data-testid="vitrine-legend">
         {!info || !tone ? (
           <p className="text-muted">Passe o mouse em uma seção ao lado: a prévia rola até ela e pinta o lugar onde ela aparece.</p>
         ) : focus === 'theme' ? (
-          <p><b style={{ color: tone.ink }}>{info.n} · {info.name}</b><br /><span className="text-muted">Alterne Escuro/Claro acima para ver os dois. A escolha da casa é a marcada em “Aparência”.</span></p>
+          <p><b className="text-warn">{info.n} · {info.name}</b><br /><span className="text-muted">Alterne Escuro/Claro acima para ver os dois. A escolha da casa é a marcada em “Aparência”.</span></p>
         ) : (
           <>
-            <p className="flex items-center gap-2 font-semibold" style={{ color: tone.ink }}>
-              <span className="grid size-6 place-items-center rounded-lg text-[13px] font-bold text-white" style={{ background: tone.main }}>{info.n}</span>{info.name}
+            <p className="flex items-center gap-2 font-semibold text-warn">
+              <span className="grid size-6 place-items-center rounded-lg bg-warn text-[13px] font-bold text-[#1a1305]">{info.n}</span>{info.name}
             </p>
             {place && count === 0 ? (
               <p className="mt-1 text-muted">
                 Nenhum banner no ar aqui.{' '}
                 {place === 'HOME' ? 'O Início mostra a foto da loja.' : 'Este espaço não aparece para o cliente.'}{' '}
-                <button type="button" onClick={() => onCreate(place)} className="font-semibold underline" style={{ color: tone.ink }}>Criar banner</button>
+                <button type="button" onClick={() => onCreate(place)} className="font-semibold text-warn underline">Criar banner</button>
               </p>
             ) : place ? (
               <p className="mt-1 text-muted">{count} {count === 1 ? 'banner no ar' : 'banners no ar'} neste lugar. Só os que estão no ar aparecem para o cliente.</p>

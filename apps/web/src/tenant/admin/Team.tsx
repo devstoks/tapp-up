@@ -9,7 +9,7 @@ import { dateTime } from '../../lib/format'
 import { useLoad } from '../../lib/hooks'
 import { Badge, Button, CancelButton, Card, Empty, ErrorBox, Field, Input, Modal, PageHeader, Spinner, Switch, cx, useToast } from '../../panel/ui'
 import type { Area, StaffPosition, TeamMember } from '../types'
-import { AREAS, DEFAULT_ROLE_PERMS, ROLE_LABEL, areaLabel } from './access'
+import { AREAS, DEFAULT_ROLE_PERMS, ROLE_LABEL, areaLabel } from './areaAccess'
 import { SectionCard, SectionIndex, UnsavedBar, type SectionDef } from './sections'
 import { Devices } from './Devices'
 import { useCompanyAuth } from './auth'
@@ -179,7 +179,7 @@ function accessSummary(u: TeamMember, roles: Record<RoleKey, Area[]>): string {
 function Cell({ on, locked, label, onToggle }: { on: boolean; locked?: boolean; label: string; onToggle?: () => void }) {
   return (
     <button type="button" aria-pressed={on} aria-label={`${label}: ${on ? 'Pode' : 'Não pode'}`} disabled={locked} onClick={onToggle}
-      className={cx('mx-auto grid size-10 place-items-center rounded-xl border-2 transition', on ? 'border-[#1F9D55] bg-[#1F9D55] text-white' : 'border-line bg-card text-muted', locked ? 'cursor-not-allowed opacity-70' : 'hover:scale-105')}>
+      className={cx('mx-auto grid size-10 place-items-center rounded-xl border-2 transition', on ? 'border-dot-ok bg-dot-ok text-[#06210f]' : 'border-line bg-card text-muted', locked ? 'cursor-not-allowed opacity-70' : 'hover:scale-105')}>
       {on ? <Check className="size-5" aria-hidden strokeWidth={3} /> : <Minus className="size-4" aria-hidden />}
     </button>
   )

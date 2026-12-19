@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { ApiError, PASSWORD_REQUIRED, SESSION_EXPIRED, api } from '../../lib/api'
 import { Button, Modal } from '../../panel/ui'
 import type { Area, CompanyMe, StaffPosition } from '../types'
-import { areasOf } from './access'
+import { areasOf } from './areaAccess'
 
 /** O que a tela de entrada deve mostrar ao reaparecer: ir direto para e-mail e senha, ou um aviso ("bloqueado por falta de uso"). */
 export type LoginHint = { toPassword?: boolean; notice?: string }

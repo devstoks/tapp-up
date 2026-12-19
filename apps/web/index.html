@@ -6,6 +6,17 @@
     <meta name="robots" content="noindex" />
     <meta name="theme-color" content="#f7f2ea" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%278%27 fill=%27%23b95b3b%27/%3E%3C/svg%3E" />
+    <script>
+      // Painel da empresa: já nasce no tema escolhido (sem piscar o claro antes do painel carregar). O React assume depois (shell/theme.tsx).
+      try {
+        if (/^\/admin(\/|$)/.test(location.pathname)) {
+          var m = localStorage.getItem('tappup:adm-tema') === 'light' ? 'light' : 'dark'
+          document.documentElement.classList.add('adm')
+          document.documentElement.dataset.tp = m
+          document.querySelector('meta[name=theme-color]').setAttribute('content', m === 'light' ? '#f3f4f8' : '#09090d')
+        }
+      } catch (e) {}
+    </script>
     <title>Carregando…</title>
   </head>
   <body>

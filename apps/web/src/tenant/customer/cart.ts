@@ -105,13 +105,28 @@ export function useCart(storageKey: string, menu: Menu | null) {
   }, [])
 
   // A chave da tentativa de envio (idempotência) vale enquanto o pedido for o mesmo: se a internet cair e a pessoa tocar de novo, o servidor reconhece.
-  const attempt = useRef<{ sig: string; key: string } | null>(null)
+  // Fica guardada no aparelho junto com o carrinho (v30b): se a internet cair no meio do envio e a pessoa recarregar a página, o
+  // reenvio ainda usa a mesma chave e o servidor devolve o pedido que já chegou, em vez de mandar outro igual para a cozinha.
+  const attemptStore = `${storageKey}:envio`
+  const attempt = useRef<{ sig: string; key: string } | null | undefined>(undefined)
+  if (attempt.current === undefined) {
+    try {
+      const raw = JSON.parse(localStorage.getItem(attemptStore) ?? 'null')
+      attempt.current = raw && typeof raw.sig === 'string' && typeof raw.key === 'string' ? raw : null
+    } catch { attempt.current = null }
+  }
   const attemptKey = () => {
     const sig = JSON.stringify(lines.map((l) => [l.key, l.quantity]))
-    if (!attempt.current || attempt.current.sig !== sig) attempt.current = { sig, key: uuid() }
+    if (!attempt.current || attempt.current.sig !== sig) {
+      attempt.current = { sig, key: uuid() }
+      try { localStorage.setItem(attemptStore, JSON.stringify(attempt.current)) } catch { /* navegação privada */ }
+    }
     return attempt.current.key
   }
-  const resetAttempt = () => { attempt.current = null }
+  const resetAttempt = () => {
+    attempt.current = null
+    try { localStorage.removeItem(attemptStore) } catch { /* navegação privada */ }
+  }
 
   /** Troca para quem é uma linha. Se ficar igual a outra (mesmo produto, opções, observação e pessoa), as duas viram uma só. */
   const setDiner = useCallback((key: string, dinerName: string) => {

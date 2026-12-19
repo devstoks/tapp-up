@@ -767,6 +767,9 @@ describe('fidelidade por carimbos (Postgres real)', { skip }, () => {
       assert.equal((await get(st, '/loyalty/customers?q=zzz')).body.total, 0)
       assert.equal((await get(st, '/loyalty/customers?limit=2&offset=2')).body.customers.length, 1)
       assert.equal((await get(st, '/loyalty/customers?limit=1000')).status, 400)
+      // ?sort=recent: os cadastrados por último primeiro (o painel da Visão geral mostra os mais recentes); o padrão continua sendo por nome
+      assert.deepEqual((await get(st, '/loyalty/customers?sort=recent')).body.customers.map((c: any) => c.name), ['Carla Nunes', 'Bruno Dias', 'Beatriz Lima'], 'o mais novo primeiro')
+      assert.equal((await get(st, '/loyalty/customers?sort=zzz')).status, 400, 'ordem desconhecida é recusada')
     })
 
     it('resumo: clientes, carimbos e prêmios dos últimos 30 dias e quantos já podem trocar', async () => {

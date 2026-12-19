@@ -26,6 +26,8 @@ type Live = {
   toggleKind: (k: SoundKind) => void
   /** Os ajustes da casa (nulo até a primeira resposta). Uma busca só para o painel inteiro; quem precisa lê daqui. */
   settings: Settings | null
+  /** Botão "Atualizar" da barra superior: manda todas as telas ao vivo buscarem de novo (o mesmo aviso de quando a conexão volta). */
+  refresh: () => void
 }
 const Ctx = createContext<Live | null>(null)
 export const useLive = () => {
@@ -197,7 +199,8 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     if (soundRef.current && !next.includes(k)) playDing(k === 'call' || k === 'bill') // ao ligar um tipo, toca para a pessoa ouvir como é
   }, [])
 
-  const value = useMemo<Live>(() => ({ connected, subscribe, soundOn, toggleSound, kindsOff, toggleKind, settings }), [connected, subscribe, soundOn, toggleSound, kindsOff, toggleKind, settings])
+  const refresh = useCallback(() => { void loadSettings(); emit({ type: 'resync' }) }, [emit, loadSettings])
+  const value = useMemo<Live>(() => ({ connected, subscribe, soundOn, toggleSound, kindsOff, toggleKind, settings, refresh }), [connected, subscribe, soundOn, toggleSound, kindsOff, toggleKind, settings, refresh])
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
 
@@ -231,5 +234,17 @@ export function useLiveLoad<T>(loader: () => Promise<T>, deps: unknown[] = [], r
     return () => window.clearInterval(t)
   }, [connected, reload])
 
+  return base
+}
+
+/**
+ * Como `useLoad`, mas também busca de novo no "Atualizar" da barra superior e quando a conexão ao vivo volta.
+ * Sem busca periódica: serve para telas de consulta (Mesas, Relatórios) que não precisam acompanhar cada pedido.
+ */
+export function useResyncLoad<T>(loader: () => Promise<T>, deps: unknown[] = []) {
+  const base = useLoad(loader, deps)
+  const { subscribe } = useLive()
+  const { reload } = base
+  useEffect(() => subscribe((e) => { if (e.type === 'resync') void reload() }), [subscribe, reload])
   return base
 }

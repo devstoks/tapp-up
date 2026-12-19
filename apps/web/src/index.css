@@ -121,50 +121,148 @@ html.cust-light, .cust-scope-light {
 html.cust-dark, html.cust-light { background: var(--c-bg); }
 .cust-scope-dark, .cust-scope-light { background: var(--c-bg); color: var(--c-text); }
 
-/* ===== Tema "claro premium" do painel do restaurante (/admin) =====
-   A classe `adm` fica na tag <html> enquanto o /admin está aberto (ver AdminApp). Tem que ser no <html> e não num <div>:
-   as janelas (Radix) e os avisos saem para o <body>, fora da página, e só herdam as cores se elas estiverem no topo.
-   Ela só TROCA O VALOR das variáveis que o painel já usa: nenhuma tela precisou mudar de classe para ganhar o visual novo.
-   "brand" vira o preto da tinta (botão principal preto); o laranja da marca é o token --color-accent, só para detalhes. */
+/* ===== Tema Tappup do painel do restaurante (/admin) =====
+   A classe `adm` fica na tag <html> enquanto o /admin está aberto (ver AdminApp) e o atributo data-tp ("dark" ou "light") diz qual dos
+   dois temas vale (ver admin/shell/theme.tsx). Tem que ser no <html> e não num <div>: as janelas (Radix) e os avisos saem para o <body>,
+   fora da página, e só herdam as cores se elas estiverem no topo. Só TROCA O VALOR das variáveis que o painel já usava (page, card, ink,
+   muted, line, brand...), então toda tela ganha o tema sem mudar de classe; o que é novo (gradiente, destaque do menu, campo) são
+   tokens --tp-*. O visual vem da imagem 1 da diretriz de redesign: fundo quase preto, cartões grafite, bordas discretas, azul e violeta.
+   O cardápio do cliente (cust-*) e o /panel (upvo) não leem nada daqui.
+   "brand" é o azul-lavanda de ação; a cor da loja NÃO pinta mais o painel (só o logo, a prévia do app e Ajustes > Marca). */
 html.adm {
-  --color-page: #f2f2f5;
+  /* ── Escuro (padrão) ── */
+  --color-page: #09090d;
+  --color-card: #111117;
+  --color-ink: #f4f4f7;
+  --color-muted: #a1a1b0;
+  --color-line: #23232d;
+  --color-edge: #3a3a48;
+  --color-soft: #17171f;
+  --color-brand: #8aa4ff;
+  --color-brand-dark: #b4c4ff;
+  --color-brand-soft: #1a2142;
+  --color-ok: #5fd9a0;
+  --color-ok-soft: #0f2b22;
+  --color-warn: #f5b84b;
+  --color-warn-soft: #2c2310;
+  --color-bad: #ff8585;
+  --color-bad-soft: #341719;
+  --color-bad-solid: #d93c43;
+  --color-info: #7aaeff;
+  --color-info-soft: #13233f;
+  --color-accent: #7c9bff;
+  --color-accent-ink: #9db4ff;
+  --color-accent-soft: #172145;
+  --color-on-accent: #0a0a14;
+  --color-house: #3fbf86;
+  --color-dot-free: #55556a;
+  --color-dot-ok: #34d399;
+  --color-dot-warn: #fbbf24;
+  --color-dot-info: #60a5fa;
+  --color-dot-bad: #f87171;
+  --tp-field: #0c0c11;
+  --tp-grad: linear-gradient(100deg, #bdb6ff 0%, #a9bcff 52%, #9fd8ff 100%);
+  --tp-grad-ink: #0c1022;
+  --tp-nav-on: linear-gradient(90deg, #f6f6f8 0%, #cfcfd6 100%);
+  --tp-nav-on-ink: #0b0b10;
+  --tp-btn-dark: #f4f4f7;
+  --tp-btn-dark-ink: #0b0b10;
+  --tp-glow: radial-gradient(1100px 520px at 72% -12%, rgba(96, 110, 255, 0.10), rgba(96, 110, 255, 0) 62%);
+  --adm-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 10px 28px rgba(0, 0, 0, 0.32);
+  --adm-shadow-lg: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 22px 56px rgba(0, 0, 0, 0.5);
+  color-scheme: dark;
+
+  /* Inter no painel (a da imagem 1); o cardápio do cliente segue com a dele. Títulos usam a mesma família. */
+  --font-sans: 'Inter Variable', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Inter Variable', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  /* cantos: campos 12px, cartões 16px, painéis grandes 20px */
+  --radius-xl: 0.75rem;
+  --radius-2xl: 1rem;
+  --radius-3xl: 1.25rem;
+  scrollbar-color: #2e2e3a transparent;
+}
+/* ── Claro: a mesma linguagem, com superfícies claras e os destaques azul e violeta ── */
+/* O passeio guiado desenha telas de mentira em branco: ele sempre usa a paleta clara (classe tp-light), em qualquer tema. */
+html.adm[data-tp="light"],
+html.adm .tp-light {
+  --color-page: #f3f4f8;
   --color-card: #ffffff;
-  --color-ink: #1d1d1f;
-  --color-muted: #6e6e73;
-  --color-line: #e7e7ec;
-  --color-edge: #8e8e93;
-  --color-soft: #f2f2f5;
-  --color-brand: #1d1d1f;
-  --color-brand-dark: #000000;
-  --color-brand-soft: #ececf0;
-  --color-ok: #1a7f37;
-  --color-ok-soft: #e3f3e8;
-  --color-warn: #a35c00;
-  --color-warn-soft: #fff1db;
+  --color-ink: #12131a;
+  --color-muted: #5d6275;
+  --color-line: #e2e4ed;
+  --color-edge: #b9bdcd;
+  --color-soft: #eef0f6;
+  --color-brand: #3b5bff;
+  --color-brand-dark: #2640c7;
+  --color-brand-soft: #e6ebff;
+  --color-ok: #137a4b;
+  --color-ok-soft: #e0f4ea;
+  --color-warn: #8a5a00;
+  --color-warn-soft: #fff1d6;
   --color-bad: #c4271c;
   --color-bad-soft: #fde4e4;
-  /* sem serifa no painel: os títulos usam a mesma família do resto */
-  --font-display: 'DM Sans Variable', 'DM Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  /* cantos: cartões 22px, botões e campos 14px */
-  --radius-xl: 0.875rem;
-  --radius-2xl: 1.375rem;
-  --radius-3xl: 1.625rem;
-  --adm-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 10px 30px rgba(0, 0, 0, 0.05);
-  --adm-shadow-lg: 0 2px 6px rgba(0, 0, 0, 0.05), 0 24px 60px rgba(0, 0, 0, 0.12);
+  --color-bad-solid: #c4271c;
+  --color-info: #1e5fd6;
+  --color-info-soft: #e3ecff;
+  --color-accent: #3b5bff;
+  --color-accent-ink: #2640c7;
+  --color-accent-soft: #e6ebff;
+  --color-on-accent: #ffffff;
+  --color-house: #137a4b;
+  --color-dot-free: #c2c5d3;
+  --color-dot-ok: #22b573;
+  --color-dot-warn: #f59e0b;
+  --color-dot-info: #3b82f6;
+  --color-dot-bad: #e5484d;
+  --tp-field: #f7f8fc;
+  --tp-grad: linear-gradient(100deg, #5b4dff 0%, #3d5bff 55%, #2563e0 100%);
+  --tp-grad-ink: #ffffff;
+  --tp-nav-on: linear-gradient(90deg, #e3e8ff 0%, #eef1ff 100%);
+  --tp-nav-on-ink: #1b2a86;
+  --tp-btn-dark: #12131a;
+  --tp-btn-dark-ink: #ffffff;
+  --tp-glow: radial-gradient(1100px 520px at 72% -12%, rgba(90, 100, 255, 0.07), rgba(90, 100, 255, 0) 62%);
+  --adm-shadow: 0 1px 2px rgba(18, 19, 26, 0.04), 0 8px 24px rgba(18, 19, 26, 0.05);
+  --adm-shadow-lg: 0 2px 6px rgba(18, 19, 26, 0.05), 0 22px 56px rgba(18, 19, 26, 0.12);
+  color-scheme: light;
+  scrollbar-color: #c9ccda transparent;
 }
-html.adm h1, html.adm h2, html.adm h3 { letter-spacing: -0.015em; }
-/* Cartões: branco, sem borda grossa, com a sombra do padrão. (O gancho .ui-card vem do componente Card e não faz nada fora do /admin.) */
-html.adm .ui-card { border-color: transparent; box-shadow: var(--adm-shadow); }
-/* Botões: o principal e o escuro são pretos; o secundário é cinza-claro sem borda; altura mínima 46px (toque confortável). */
-html.adm .ui-btn { min-height: 46px; }
+html.adm body { background: var(--tp-glow), var(--color-page); background-attachment: fixed; min-height: 100dvh; }
+html.adm h1, html.adm h2, html.adm h3 { letter-spacing: -0.02em; }
+/* Cartões: grafite com um brilho muito leve no topo, contorno fino e sombra discreta. (O gancho .ui-card vem do componente Card.) */
+html.adm .ui-card { background-color: var(--color-card); border: 1px solid var(--color-line); box-shadow: var(--adm-shadow); }
+html.adm[data-tp="dark"] .ui-card { background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.025), rgba(255, 255, 255, 0) 60%); }
+/* Botões: pílula. Principal = gradiente azul-violeta; escuro = o contraste do tema; secundário = só contorno. */
+html.adm .ui-btn { min-height: 46px; border-radius: 9999px; font-weight: 600; }
 html.adm .ui-btn-small { min-height: 44px; }
-html.adm .ui-btn-secondary { background: var(--color-soft); border-color: transparent; }
-html.adm .ui-btn-secondary:hover:not(:disabled) { background: #e8e8ed; }
-html.adm .ui-btn-primary:hover:not(:disabled), html.adm .ui-btn-dark:hover:not(:disabled) { background: #3a3a3c; opacity: 1; }
+html.adm .ui-btn-primary { background: var(--tp-grad); color: var(--tp-grad-ink); border: 0; }
+html.adm .ui-btn-primary:hover:not(:disabled) { filter: brightness(1.07); }
+html.adm .ui-btn-dark { background: var(--tp-btn-dark); color: var(--tp-btn-dark-ink); }
+html.adm .ui-btn-dark:hover:not(:disabled) { opacity: 0.88; }
+html.adm .ui-btn-secondary { background: transparent; border: 1px solid var(--color-edge); color: var(--color-ink); }
+html.adm .ui-btn-secondary:hover:not(:disabled) { background: var(--color-soft); }
+html.adm .ui-btn-danger { background: var(--color-bad-solid); color: #fff; }
 html.adm .ui-btn-primary:disabled, html.adm .ui-btn-dark:disabled { opacity: 0.4; }
+/* Campos: fundo mais escuro que o cartão, contorno discreto, foco bem visível. */
+html.adm .ui-field { background-color: var(--tp-field); border-color: var(--color-edge); }
+html.adm .ui-field:focus { border-color: var(--color-brand); }
+html.adm .ui-field:disabled { background-color: var(--color-soft); }
 /* Campos "soltos" dentro de um cartão (tela de entrada): o anel de foco é do cartão inteiro, não do campo. */
 html.adm .bare-input:focus-visible { outline: none; }
-html.adm ::selection { background: var(--color-accent-soft); }
+html.adm ::selection { background: color-mix(in srgb, var(--color-brand) 38%, transparent); }
+/* O que usava "tinta no fundo + letra branca" (bolinha de inicial, abas) vira o contrário no escuro; o que usava a cor de destaque como fundo lê a tinta certa. */
+html.adm[data-tp="dark"] .bg-ink.text-white { color: var(--color-page); }
+html.adm .bg-accent { color: var(--color-on-accent); }
+
+html.adm .tp-light { color: var(--color-ink); }
+
+/* Item do menu da página aberta: a pílula clara da imagem 1 (no claro, azul suave). */
+html.adm .tp-nav-on { background: var(--tp-nav-on); color: var(--tp-nav-on-ink); }
+
+/* Gaveta lateral (notificações e registro): abre deslizando ao lado do painel direito. */
+@keyframes tp-drawer-in { from { opacity: 0; translate: 24px 0 } to { opacity: 1; translate: 0 0 } }
+.tp-drawer { animation: tp-drawer-in 0.26s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+@media (prefers-reduced-motion: reduce) { .tp-drawer { animation: none; } }
 
 /* ===== Tema "vidro" do painel da UPVO (/panel) =====
    Mesmo mecanismo do `adm`: a classe `upvo` fica na tag <html> e só TROCA o valor das variáveis que o painel já usa,
@@ -253,6 +351,8 @@ input, select, textarea { font-size: 16px; }
    Os modais usam o atributo data-state do Radix: "open" ao abrir, "closed" ao fechar. Para a saída aparecer,
    o Radix espera a animação terminar antes de tirar o modal da tela.
    Só `scale`/`opacity` nos modais centralizados, porque o `translate` deles já é usado para centralizar. */
+/* Carrossel do Clube: o segmento da foto atual se enche no tempo da foto */
+@keyframes club-fill { from { transform: scaleX(0) } to { transform: scaleX(1) } }
 @keyframes dlg-fade-in { from { opacity: 0 } to { opacity: 1 } }
 @keyframes dlg-fade-out { from { opacity: 1 } to { opacity: 0 } }
 @keyframes dlg-pop-in { from { opacity: 0; scale: 0.94 } to { opacity: 1; scale: 1 } }
@@ -369,4 +469,12 @@ html.lite [class*="backdrop-blur"][class*="bg-black/"] { background-color: rgb(0
 html.lite [class*="backdrop-blur"][class*="bg-white/"] { background-color: rgb(255 255 255 / 0.22) !important; }
 @media (prefers-reduced-transparency: reduce) {
   [class*="backdrop-blur"] { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+}
+
+/* Painel no computador: desenhado como se estivesse com 80% de zoom do navegador (mais respiro, menos tudo colado).
+   Só a partir de 1100 px: tablet e celular mantêm o tamanho de toque. As alturas "de tela inteira" compensam o zoom. */
+@media (min-width: 1100px) {
+  html.adm { --tp-zoom: 0.8; zoom: var(--tp-zoom); }
+  html.adm .h-dvh, html.adm .xl\:h-dvh { height: calc(100dvh / var(--tp-zoom)); }
+  html.adm .min-h-dvh { min-height: calc(100dvh / var(--tp-zoom)); }
 }

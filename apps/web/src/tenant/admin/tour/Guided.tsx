@@ -9,7 +9,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { api } from '../../../lib/api'
 import { Button, cx } from '../../../panel/ui'
 import type { Area, StaffPosition } from '../../types'
-import { ROLE_LABEL } from '../access'
+import { ROLE_LABEL } from '../areaAccess'
 import { chaptersFor, markDone } from './chapters'
 
 // ───────────── Telas de exemplo (o que fica atrás da máscara) ─────────────
@@ -228,7 +228,7 @@ export default function Guided({ userId, name, who, areas, position, only, onClo
   const pad = 8
   const coachBelow = box ? box.bottom + 220 < window.innerHeight : true
   return (
-    <div className="fixed inset-0 z-[70] flex flex-col bg-[#F3F4F2]" role="dialog" aria-modal="true" aria-label="Tutorial guiado" data-testid="guided-tour">
+    <div className="tp-light fixed inset-0 z-[70] flex flex-col bg-[#F3F4F2]" role="dialog" aria-modal="true" aria-label="Tutorial guiado" data-testid="guided-tour">
       <header className="relative z-[72] flex items-center gap-3 border-b border-line bg-white px-4 py-3">
         <span className="grid size-9 place-items-center rounded-xl bg-accent-soft text-accent-ink" aria-hidden><Sparkles className="size-5" /></span>
         <div className="min-w-0 flex-1">

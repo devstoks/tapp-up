@@ -197,7 +197,7 @@ describe('v20: Vitrine (banners, mais vendidos, novidades, aparência) — Postg
 
   describe('banners', () => {
     it('criar, validar, editar e listar (ordem por lugar)', async () => {
-      assert.equal((await h.adm(A, 'POST', '/vitrine/banners', { body: { title: '' } })).status, 400)
+      assert.equal((await h.adm(A, 'POST', '/vitrine/banners', { body: { title: 'x'.repeat(61) } })).status, 400) // título pode ficar vazio (banner só com imagem), mas não passar de 60
       assert.equal((await h.adm(A, 'POST', '/vitrine/banners', { body: { title: 'x', placement: 'RODAPE' } })).status, 400)
       assert.equal((await h.adm(A, 'POST', '/vitrine/banners', { body: { title: 'x', action: 'PRODUCT' } })).status, 400) // botão sem produto
       assert.equal((await h.adm(A, 'POST', '/vitrine/banners', { body: { title: 'x', action: 'CATEGORY' } })).status, 400)

@@ -74,8 +74,17 @@ export type MpAccount = {
 export type MpTerminal = { id: string; operatingMode: string | null }
 
 export type ReviewsData = {
-  summary: { count: number; average: number | null; distribution: Record<string, number> }
-  reviews: { id: string; rating: number; comment: string | null; createdAt: string; tableNumber: string | null; partySize: number | null }[]
+  summary: { count: number; average: number | null; distribution: Record<string, number>; withComment: number }
+  page: { number: number; size: number; total: number; pages: number }
+  reviews: { id: string; rating: number; comment: string | null; createdAt: string; tableNumber: string | null; partySize: number | null; items: string[] }[]
+}
+
+/** Indicadores extras dos Relatórios (só o que o sistema registra). `restocks: null` = a casa não tem o recurso de estoque. */
+export type ReportExtras = {
+  loyalty: { total: number; newInPeriod: number }
+  products: { totalUnits: number; distinct: number }
+  restocks: { count: number } | null
+  reviews: { distribution: Record<string, number>; byDay: { date: string; count: number; average: number | null }[] }
 }
 
 export type LiveEvent = { id: number; type: string } & Record<string, unknown>

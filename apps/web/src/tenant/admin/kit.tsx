@@ -91,11 +91,11 @@ export function SegTabs<T extends string>({ value, onChange, options, label, cla
   className?: string
 }) {
   return (
-    <div role="tablist" aria-label={label} className={cx('inline-flex max-w-full gap-1 overflow-x-auto rounded-full bg-[#e8e8ed] p-1', className)}>
+    <div role="tablist" aria-label={label} className={cx('inline-flex max-w-full gap-1 overflow-x-auto rounded-full bg-soft p-1', className)}>
       {options.map(([v, l, n]) => (
         <button
           key={v} role="tab" type="button" aria-selected={value === v} onClick={() => onChange(v)}
-          className={cx('inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full px-4 text-[15px] font-semibold transition', value === v ? 'bg-card text-ink shadow-[0_1px_3px_rgba(0,0,0,0.12)]' : 'text-muted hover:text-ink')}
+          className={cx('inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full px-4 text-[15px] font-semibold transition', value === v ? 'bg-card text-ink shadow-[0_1px_3px_rgba(0,0,0,0.18)] ring-1 ring-edge' : 'text-muted hover:text-ink')}
         >
           {l}{n !== undefined && <span className={cx('tabular-nums', value === v ? 'text-muted' : 'text-muted/80')}>{n}</span>}
         </button>

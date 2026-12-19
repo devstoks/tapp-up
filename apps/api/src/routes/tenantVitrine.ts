@@ -15,7 +15,7 @@ import {
   AUTO_LIMIT, BEST_SELLERS_DAYS, MAX_BANNERS_PER_PLACEMENT, MAX_CUSTOM_SHOWCASES, MAX_MANUAL_PRODUCTS, NEWS_DAYS,
   bannerLive, bannerToday, ensureBuiltIns, layoutKey, loadShowcaseRows, resolveLayout, resolveShowcases,
 } from '../lib/showcases.js'
-import { assertQuota, lockCompany, refreshLocalUsage } from '../lib/storageUsage.js'
+import { MB, assertQuota, companyUsage, lockCompany, refreshLocalUsage } from '../lib/storageUsage.js'
 import { loadSettings } from '../lib/tabs.js'
 import type { Ctx } from '../app.js'
 import { loadBrand } from '../lib/brand.js'
@@ -35,24 +35,33 @@ const url = z
 
 const placement = z.enum(['HOME', 'MENU', 'MENU_MID'], { message: 'Escolha onde o banner aparece.' })
 const action = z.enum(['NONE', 'MENU', 'PRODUCT', 'CATEGORY', 'LINK'], { message: 'Escolha o que o botão faz.' })
-const title = z.string().trim().min(1, 'Dê um título para o banner.').max(60, 'Título: no máximo 60 caracteres.')
+/** O banner pode ser só a imagem: título, texto e botão são opcionais. Sem título, o nome fica vazio e o painel mostra "Banner sem título". */
+const title = z.string().trim().max(60, 'Título: no máximo 60 caracteres.')
 
-const createBannerSchema = z.object({
-  placement: placement.default('MENU'),
+/** Campos do banner SEM valor padrão: é a base da edição. (No zod 4 o `.partial()` aplicaria os padrões e uma edição parcial voltaria o botão para "nada" e religaria o banner.) */
+const bannerFields = z.object({
+  placement,
   title,
-  text: optionalText(140, 'Texto').optional(),
-  ctaLabel: optionalText(24, 'Botão').optional(),
-  action: action.default('NONE'),
-  productId: z.union([z.string().uuid(), z.null()]).optional(),
-  categoryId: z.union([z.string().uuid(), z.null()]).optional(),
-  url: url.optional(),
-  active: z.boolean().default(true),
-  startsOn: day.optional(),
-  endsOn: day.optional(),
+  text: optionalText(140, 'Texto'),
+  ctaLabel: optionalText(24, 'Botão'),
+  action,
+  productId: z.union([z.string().uuid(), z.null()]),
+  categoryId: z.union([z.string().uuid(), z.null()]),
+  url,
+  active: z.boolean(),
+  startsOn: day,
+  endsOn: day,
   /** Só "Entre as vitrines": a categoria logo abaixo do banner. Nulo = entre as fileiras. */
-  aboveCategoryId: z.union([z.string().uuid(), z.null()]).optional(),
+  aboveCategoryId: z.union([z.string().uuid(), z.null()]),
 })
-const patchBannerSchema = createBannerSchema.partial().omit({ placement: true })
+/** Criar: só o lugar tem padrão (Cardápio); título, texto e botão podem faltar (banner só com a imagem). */
+const createBannerSchema = bannerFields.partial().extend({
+  placement: placement.default('MENU'),
+  title: title.default(''),
+  action: action.default('NONE'),
+  active: z.boolean().default(true),
+})
+const patchBannerSchema = bannerFields.partial().omit({ placement: true })
 
 const idList = (max: number) => z.array(z.string().uuid()).max(max, `No máximo ${max} itens.`)
 
@@ -129,7 +138,7 @@ export function tenantVitrineRoutes({ db, cfg }: Ctx) {
       loadShowcaseRows(db, companyId),
       db.product.findMany({
         where: { companyId }, orderBy: { name: 'asc' },
-        select: { id: true, name: true, categoryId: true, priceCents: true, active: true, createdAt: true, files: { where: { kind: 'PRODUCT_IMAGE' }, orderBy: { position: 'asc' }, take: 1, select: { fileName: true } } },
+        select: { id: true, name: true, description: true, prepMinMinutes: true, prepMaxMinutes: true, servesMin: true, servesMax: true, categoryId: true, priceCents: true, active: true, createdAt: true, files: { where: { kind: 'PRODUCT_IMAGE' }, orderBy: { position: 'asc' }, take: 1, select: { fileName: true } } },
       }),
       db.category.findMany({
         where: { companyId }, orderBy: [{ position: 'asc' }, { name: 'asc' }],
@@ -152,11 +161,120 @@ export function tenantVitrineRoutes({ db, cfg }: Ctx) {
         // O que o cliente vê agora nesta fileira (já na ordem). Vazio = a fileira não aparece.
         preview: productIds.map((id) => ({ id, name: info.get(id)!.name, imageUrl: info.get(id)!.files[0] ? mediaUrl(info.get(id)!.files[0]!.fileName) : null, sold: sales.get(id) ?? null })),
       })),
-      products: products.map((p) => ({ id: p.id, name: p.name, categoryId: p.categoryId, priceCents: p.priceCents, active: p.active, imageUrl: p.files[0] ? mediaUrl(p.files[0].fileName) : null })),
+      products: products.map((p) => ({
+        id: p.id, name: p.name, categoryId: p.categoryId,
+        // O que o cliente lê no cartão do produto: a prévia do painel precisa dos mesmos textos.
+        description: p.description,
+        prep: p.prepMinMinutes != null && p.prepMaxMinutes != null ? { min: p.prepMinMinutes, max: p.prepMaxMinutes } : null,
+        serves: p.servesMin != null && p.servesMax != null ? { min: p.servesMin, max: p.servesMax } : null, priceCents: p.priceCents, active: p.active, imageUrl: p.files[0] ? mediaUrl(p.files[0].fileName) : null })),
       categories: categories.map((c) => ({ id: c.id, name: c.name, position: c.position, iconKey: c.iconKey, iconTone: c.iconTone, imageUrl: c.files[0] ? mediaUrl(c.files[0].fileName) : null, activeProducts: c._count.products })),
       // A ordem dos blocos do Cardápio (fileiras e categorias), já com o que existe hoje.
       layout: resolveLayout(settings.menuLayout, resolved.map((x) => x.row.id), categories.map((c) => c.id)).map(layoutKey),
     })
+  })
+
+  // ───────────── Clube de fidelidade: imagens do carrossel (aparecem no Perfil do app do cliente) ─────────────
+  /** Quantas imagens cabem no carrossel. */
+  const CLUB_MAX = 8
+  const clubInclude = { file: { select: { id: true, kind: true, fileName: true, bytes: true, product: { select: { name: true } }, banner: { select: { title: true } }, category: { select: { name: true } } } } } as const
+  const fileLabel = (f: { kind: string; product: { name: string } | null; banner: { title: string } | null; category: { name: string } | null }) =>
+    f.kind === 'PRODUCT_IMAGE' ? f.product?.name ?? 'Produto' : f.kind === 'PROMO_BANNER' ? (f.banner?.title || 'Banner') : f.kind === 'CATEGORY_IMAGE' ? f.category?.name ?? 'Categoria' : f.kind === 'BRAND_BANNER' ? 'Foto da loja' : f.kind === 'LOYALTY_IMAGE' ? 'Enviada para o Clube' : 'Imagem'
+  const clubDto = async (companyId: string, quotaMb: number) => {
+    const [rows, used] = await Promise.all([
+      db.loyaltyClubImage.findMany({ where: { companyId }, orderBy: [{ position: 'asc' }, { createdAt: 'asc' }], include: clubInclude }),
+      companyUsage(db, companyId),
+    ])
+    const taken = new Set(rows.map((x) => x.fileId))
+    // O que a casa já tem e dá para reaproveitar SEM gastar espaço novo: fotos de produto (a primeira de cada), banners, fotos de categoria e a foto da loja.
+    const files = await db.storedFile.findMany({
+      where: { companyId, kind: { in: ['PRODUCT_IMAGE', 'PROMO_BANNER', 'CATEGORY_IMAGE', 'BRAND_BANNER'] }, id: { notIn: [...taken] } },
+      orderBy: [{ kind: 'asc' }, { position: 'asc' }, { createdAt: 'desc' }], take: 120, select: clubInclude.file.select,
+    })
+    return {
+      max: CLUB_MAX,
+      images: rows.map((x) => ({ id: x.id, url: mediaUrl(x.file.fileName), bytes: x.file.bytes, owned: x.file.kind === 'LOYALTY_IMAGE', label: fileLabel(x.file) })),
+      library: files.map((f) => ({ fileId: f.id, url: mediaUrl(f.fileName), bytes: f.bytes, label: fileLabel(f), kind: f.kind })),
+      storage: { usedBytes: used.usedBytes, quotaBytes: quotaMb * MB },
+    }
+  }
+  const clubCount = (tx: Tx, companyId: string) => tx.loyaltyClubImage.count({ where: { companyId } })
+
+  r.get('/vitrine/club', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store')
+    res.json(await clubDto(req.tenant!.id, req.tenant!.storageQuotaMb))
+  })
+
+  /** Põe no carrossel uma imagem que a casa JÁ tem (produto, banner, categoria, foto da loja). Não gasta espaço novo. */
+  r.post('/vitrine/club/pick', async (req, res) => {
+    const tenant = req.tenant!
+    const { fileId } = parse(z.object({ fileId: z.string().uuid() }), req.body)
+    await db.$transaction(async (tx: Tx) => {
+      await lockCompany(tx, tenant.id)
+      const f = await tx.storedFile.findFirst({ where: { id: fileId, companyId: tenant.id, kind: { in: ['PRODUCT_IMAGE', 'PROMO_BANNER', 'CATEGORY_IMAGE', 'BRAND_BANNER'] } }, select: { id: true } })
+      if (!f) throw new HttpError(404, 'Essa imagem não existe mais.', 'NOT_FOUND')
+      if (await tx.loyaltyClubImage.findFirst({ where: { companyId: tenant.id, fileId }, select: { id: true } })) throw new HttpError(409, 'Essa imagem já está no carrossel.', 'CONFLICT')
+      const n = await clubCount(tx, tenant.id)
+      if (n >= CLUB_MAX) throw new HttpError(400, `O carrossel aceita até ${CLUB_MAX} imagens. Tire uma para pôr outra.`, 'LIMIT')
+      const last = await tx.loyaltyClubImage.aggregate({ where: { companyId: tenant.id }, _max: { position: true } })
+      await tx.loyaltyClubImage.create({ data: { companyId: tenant.id, fileId, position: (last._max.position ?? -1) + 1 } })
+    })
+    res.status(201).json(await clubDto(tenant.id, tenant.storageQuotaMb))
+  })
+
+  /** Envia uma imagem nova para o carrossel. Gasta espaço da casa (a tela avisa o tamanho antes de enviar). */
+  r.put('/vitrine/club/image', express.raw({ type: IMAGE_TYPES, limit: MAX_IMAGE_BYTES }), async (req, res) => {
+    const tenant = req.tenant!
+    const data = req.body
+    if (!Buffer.isBuffer(data) || data.length === 0) throw new HttpError(415, 'Envie a imagem como JPEG, PNG ou WebP.', 'UNSUPPORTED_MEDIA')
+    const kind = sniffImage(data)
+    if (!kind) throw new HttpError(415, 'Esse arquivo não parece ser uma imagem JPEG, PNG ou WebP.', 'UNSUPPORTED_MEDIA')
+    let written: string | null = null
+    try {
+      await db.$transaction(async (tx: Tx) => {
+        await lockCompany(tx, tenant.id)
+        if ((await clubCount(tx, tenant.id)) >= CLUB_MAX) throw new HttpError(400, `O carrossel aceita até ${CLUB_MAX} imagens. Tire uma para pôr outra.`, 'LIMIT')
+        await assertQuota(tx, tenant.id, tenant.storageQuotaMb, data.length)
+        written = await writeImage(cfg, tenant.id, data, kind.ext)
+        const file = await tx.storedFile.create({ data: { companyId: tenant.id, kind: 'LOYALTY_IMAGE', fileName: written, mime: kind.mime, bytes: data.length, productId: null, position: 0 } })
+        const last = await tx.loyaltyClubImage.aggregate({ where: { companyId: tenant.id }, _max: { position: true } })
+        await tx.loyaltyClubImage.create({ data: { companyId: tenant.id, fileId: file.id, position: (last._max.position ?? -1) + 1 } })
+      }, { timeout: 15_000 })
+    } catch (err) {
+      if (written) await removeFiles(cfg, tenant.id, [written])
+      throw err
+    }
+    await syncUsage(tenant.id)
+    res.status(201).json(await clubDto(tenant.id, tenant.storageQuotaMb))
+  })
+
+  /** Ordem do carrossel: precisa vir a lista COMPLETA (nada some nem sobra). */
+  r.put('/vitrine/club/order', async (req, res) => {
+    const tenant = req.tenant!
+    const { ids } = parse(z.object({ ids: z.array(z.string().uuid()).max(CLUB_MAX) }), req.body)
+    await db.$transaction(async (tx: Tx) => {
+      await lockCompany(tx, tenant.id)
+      const cur = await tx.loyaltyClubImage.findMany({ where: { companyId: tenant.id }, select: { id: true } })
+      if (ids.length !== cur.length || new Set(ids).size !== ids.length || !ids.every((id) => cur.some((c) => c.id === id))) throw new HttpError(400, 'O carrossel mudou enquanto você arrumava. Recarregue a tela e tente de novo.', 'VALIDATION')
+      let i = 0
+      for (const id of ids) await tx.loyaltyClubImage.updateMany({ where: { id, companyId: tenant.id }, data: { position: i++ } })
+    })
+    res.json(await clubDto(tenant.id, tenant.storageQuotaMb))
+  })
+
+  /** Tira do carrossel. Se a imagem foi enviada para o Clube, o arquivo some e o espaço volta; se era uma que a casa já tinha, só sai do carrossel. */
+  r.delete('/vitrine/club/:id', async (req, res) => {
+    const tenant = req.tenant!
+    const id = uuidParam(req.params.id)
+    const name = await db.$transaction(async (tx: Tx) => {
+      await lockCompany(tx, tenant.id)
+      const row = await tx.loyaltyClubImage.findFirst({ where: { id, companyId: tenant.id }, include: { file: { select: { id: true, kind: true, fileName: true } } } })
+      if (!row) throw new HttpError(404, 'Imagem não encontrada.', 'NOT_FOUND')
+      if (row.file.kind === 'LOYALTY_IMAGE') { await tx.storedFile.delete({ where: { id: row.file.id } }); return row.file.fileName } // a linha cai junto (cascata)
+      await tx.loyaltyClubImage.delete({ where: { id } })
+      return null
+    })
+    if (name) { await removeFiles(cfg, tenant.id, [name]); await syncUsage(tenant.id) }
+    res.json(await clubDto(tenant.id, tenant.storageQuotaMb))
   })
 
   // ───────────── Banners ─────────────

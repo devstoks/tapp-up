@@ -45,6 +45,8 @@ export type Menu = {
     googleReviewUrl: string | null
     /** Só os recursos que mudam a tela do cliente (waiter_bell, wifi, reviews). */
     features: string[]
+    /** Fotos do carrossel do Clube (Perfil). Vazio ou ausente (servidor antigo) = o Perfil não mostra carrossel. */
+    clubImages?: string[]
   }
   categories: MenuCategory[]
 }

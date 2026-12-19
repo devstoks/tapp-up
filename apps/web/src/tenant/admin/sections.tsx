@@ -83,8 +83,8 @@ export function ToggleRow({ title, help, children }: { title: string; help: stri
 /** Barra "Falta salvar" de uma seção com campos de texto. */
 export function UnsavedBar({ text, onUndo, onSave, busy }: { text: string; onUndo: () => void; onSave: () => void; busy?: boolean }) {
   return (
-    <div role="status" className="sticky bottom-3 z-10 flex flex-wrap items-center gap-3 rounded-2xl border border-[#E8B04A] bg-[#FFF6E5] px-4 py-3 shadow-[0_8px_24px_rgba(0,0,0,0.12)]">
-      <p className="min-w-0 flex-1 text-[15px] font-medium text-[#6B4300]">{text}</p>
+    <div role="status" className="sticky bottom-3 z-10 flex flex-wrap items-center gap-3 rounded-2xl border border-warn/40 bg-warn-soft px-4 py-3 shadow-[0_8px_24px_rgba(0,0,0,0.12)]">
+      <p className="min-w-0 flex-1 text-[15px] font-medium text-warn">{text}</p>
       <Button small type="button" onClick={onUndo}><Undo2 className="size-4" aria-hidden /> Desfazer</Button>
       <Button small type="button" variant="primary" loading={busy} onClick={onSave}>Salvar</Button>
     </div>

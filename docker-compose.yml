@@ -74,6 +74,9 @@ services:
       R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
       R2_BUCKET: ${R2_BUCKET:-}
       R2_PUBLIC_URL: ${R2_PUBLIC_URL:-}
+    # Uma conexão por tela ao vivo aberta, mais as do banco e as das fotos: folga para dezenas de milhares.
+    ulimits:
+      nofile: { soft: 65535, hard: 65535 }
     volumes:
       # Fotos do cardápio. Fica numa pasta normal da VPS (não num volume escondido do Docker) para o backup conseguir copiar.
       # Crie antes do primeiro uso:  mkdir -p data/uploads && chown 1000:1000 data/uploads   (1000 = usuário "node" do container)
@@ -98,6 +101,9 @@ services:
     volumes:
       # Certificado de origem (HTTPS entre a Cloudflare e a VPS): certs/origin.pem e certs/origin.key. O instalar.sh cria um provisório.
       - ./certs:/etc/nginx/certs:ro
+    # Cada tela ao vivo é um arquivo aberto (duas no Nginx). O padrão do Docker (1.024) estoura com ~500 aparelhos. infra/nginx/nginx.conf.
+    ulimits:
+      nofile: { soft: 65535, hard: 65535 }
     depends_on:
       api: { condition: service_healthy }
     logging: *logging

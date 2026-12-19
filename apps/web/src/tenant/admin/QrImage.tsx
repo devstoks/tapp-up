@@ -1,6 +1,9 @@
 import QRCode from 'qrcode'
 import { useEffect, useState } from 'react'
 
+/** O QR como imagem PNG (para baixar), grande e com margem de silêncio. */
+export const qrPng = (value: string, width = 1024) => QRCode.toDataURL(value, { margin: 2, width, errorCorrectionLevel: 'M', color: { dark: '#2a1b14', light: '#ffffff' } })
+
 /** QR code desenhado no próprio navegador (nada de enviar o endereço a um site de terceiros). */
 export default function QrImage({ value, size = 160, label }: { value: string; size?: number; label: string }) {
   const [src, setSrc] = useState<string | null>(null)

@@ -10,6 +10,7 @@ COPY apps/web/ ./
 RUN npm run build
 
 FROM nginx:1.27-alpine AS runtime
+COPY infra/nginx/nginx.conf /etc/nginx/nginx.conf
 COPY infra/nginx/default.conf /etc/nginx/conf.d/default.conf
 COPY infra/nginx/upvo-app.inc /etc/nginx/upvo-app.inc
 COPY --from=build /app/dist /usr/share/nginx/html

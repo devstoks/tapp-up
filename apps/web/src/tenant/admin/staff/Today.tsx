@@ -166,7 +166,7 @@ function NeedsCard({ needs, ready, className }: { needs: Need[]; ready: boolean;
         <ul className="space-y-2.5">
           {needs.map((n) => (
             <li key={n.key}>
-              <Link to={n.to} className="flex min-h-16 items-center gap-3.5 rounded-2xl bg-soft px-3.5 py-3 transition-colors hover:bg-[#e8e8ed]">
+              <Link to={n.to} className="flex min-h-16 items-center gap-3.5 rounded-2xl bg-soft px-3.5 py-3 transition-colors hover:bg-edge">
                 <span aria-hidden className={cx('grid size-11 shrink-0 place-items-center rounded-xl', NEED_TILE[n.tone])}><n.icon className="size-5" strokeWidth={1.9} /></span>
                 <span className="min-w-0 flex-1 leading-snug">
                   <span className="line-clamp-2 block text-base font-semibold">{n.title}</span>
@@ -267,7 +267,7 @@ export default function Today({ tenant }: { tenant: TenantInfo }) {
         </div>
         <div className="flex flex-wrap gap-2.5">
           <Link to={tabsRoute} className="ui-btn inline-flex min-h-[50px] items-center gap-2 rounded-2xl bg-card px-5 text-base font-semibold shadow-[var(--adm-shadow)] hover:bg-soft"><LayoutGrid className="size-[18px]" aria-hidden /> {hasSalon ? 'Abrir Salão' : 'Ver comandas'}</Link>
-          <Link to="/admin/relatorios" className="inline-flex min-h-[50px] items-center gap-2 rounded-2xl bg-ink px-5 text-base font-semibold text-white hover:bg-[#3a3a3c]"><ChartColumn className="size-[18px]" aria-hidden /> Relatórios</Link>
+          <Link to="/admin/relatorios" className="inline-flex min-h-[50px] items-center gap-2 rounded-2xl bg-ink px-5 text-base font-semibold text-white hover:opacity-85"><ChartColumn className="size-[18px]" aria-hidden /> Relatórios</Link>
         </div>
       </header>
 
@@ -280,7 +280,7 @@ export default function Today({ tenant }: { tenant: TenantInfo }) {
         </Stat>
         <Stat
           to={tabsRoute} icon={LayoutGrid} tone="ok" label="Mesas ocupadas"
-          sub={<span className="block h-2 overflow-hidden rounded-full bg-[#e8e8ed]" role="img" aria-label={`${occupied} de ${totalTables} mesas ocupadas`}><span className="block h-full rounded-full bg-dot-ok transition-[width]" style={{ width: totalTables > 0 ? `${Math.min(100, (occupied / totalTables) * 100)}%` : '0%' }} /></span>}
+          sub={<span className="block h-2 overflow-hidden rounded-full bg-edge" role="img" aria-label={`${occupied} de ${totalTables} mesas ocupadas`}><span className="block h-full rounded-full bg-dot-ok transition-[width]" style={{ width: totalTables > 0 ? `${Math.min(100, (occupied / totalTables) * 100)}%` : '0%' }} /></span>}
         >
           {occupied} <span className="text-lg font-semibold text-muted">de {totalTables}</span>
         </Stat>

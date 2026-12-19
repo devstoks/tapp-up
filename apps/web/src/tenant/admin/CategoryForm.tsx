@@ -15,7 +15,7 @@ import type { Category } from '../types'
 
 type Mode = 'photo' | 'icon'
 /** As variáveis do tema do cliente que o ícone usa, apontando para a cor da loja do painel. */
-const PREVIEW_VARS = { '--menu-accent': 'var(--color-accent)', '--c-accent-ink': 'var(--color-accent-ink)', '--c-card': '#ffffff' } as CSSProperties
+const PREVIEW_VARS = { '--menu-accent': 'var(--co-accent, #f08a24)', '--c-accent-ink': 'var(--co-accent-ink, #b05409)', '--c-card': '#ffffff' } as CSSProperties
 
 export function CategoryArt({ imageUrl, iconKey, iconTone, size = 64, className }: { imageUrl?: string | null; iconKey?: string | null; iconTone?: string | null; size?: number; className?: string }) {
   const ic = foodIcon(iconKey)
@@ -79,7 +79,7 @@ export function CategoryForm({ initial, onClose, onSaved }: { initial?: Category
 
         <fieldset>
           <legend className="mb-2 text-[15px] font-semibold">Imagem da categoria</legend>
-          <div role="tablist" aria-label="Imagem da categoria" className="mb-3 inline-flex gap-1 rounded-full bg-[#e8e8ed] p-1">
+          <div role="tablist" aria-label="Imagem da categoria" className="mb-3 inline-flex gap-1 rounded-full bg-soft p-1">
             {([['photo', 'Foto do aparelho', Camera], ['icon', 'Ícone pronto', Shapes]] as const).map(([m, label, Icon]) => (
               <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => setMode(m)} className={cx('inline-flex min-h-10 items-center gap-2 rounded-full px-4 text-[15px] font-semibold transition', mode === m ? 'bg-card text-ink shadow-[0_1px_3px_rgba(0,0,0,0.12)]' : 'text-muted hover:text-ink')}>
                 <Icon className="size-4" aria-hidden /> {label}
@@ -136,7 +136,7 @@ export function CategoryForm({ initial, onClose, onSaved }: { initial?: Category
             <span className="flex w-20 flex-col items-center gap-1.5 text-center text-xs font-medium">{art(64)}<span className="line-clamp-2">{name || 'Nome'}</span></span>
             <span className="min-w-0 flex-1">
               <span className="mb-1 block text-xs text-muted">Ao rolar, vira só o nome:</span>
-              <span className="inline-flex h-9 items-center rounded-full px-4 text-sm font-semibold text-white" style={{ background: 'var(--color-accent-ink)' }}>{name || 'Nome'}</span>
+              <span className="inline-flex h-9 items-center rounded-full px-4 text-sm font-semibold text-white" style={{ background: 'var(--co-accent-ink, #b05409)' }}>{name || 'Nome'}</span>
             </span>
           </div>
         </div>

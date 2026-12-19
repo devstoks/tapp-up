@@ -2,6 +2,7 @@ import { Check, Gift, MonitorSmartphone, Moon, Sun, UserRound } from 'lucide-rea
 import { useState, type ReactNode } from 'react'
 import type { Menu } from '../types'
 import { BrandMark } from './Home'
+import { ClubCarousel } from './ClubCarousel'
 import { JoinSheet, StampCard } from './Loyalty'
 import type { TableState } from './types'
 import { cn } from './ui/cn'
@@ -57,6 +58,9 @@ export function Perfil({ company, tableNumber, customerName, state, hasTable, on
       </header>
 
       <div className="mt-6 flex flex-col gap-4 px-5">
+        {/* Fotos do clube (o dono escolhe na Vitrine): só aparecem com o clube ativo */}
+        {loyalty && (company.clubImages?.length ?? 0) > 0 && <ClubCarousel images={company.clubImages!} label={`Fotos de ${company.name}`} />}
+
         {/* Clube de fidelidade */}
         {loyalty && card && (
           <div data-testid="perfil-club">

@@ -102,7 +102,7 @@ function MercadoPagoCard() {
   return (
     <div className="rounded-2xl border border-line bg-card p-4" data-testid="mp-card">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <p className="flex items-center gap-2 text-[15px] font-semibold"><span className="grid size-9 place-items-center rounded-xl bg-[#E7F0FF] font-bold text-[#1D4FB0]" aria-hidden>M</span> Mercado Pago · Point</p>
+        <p className="flex items-center gap-2 text-[15px] font-semibold"><span className="grid size-9 place-items-center rounded-xl bg-info-soft font-bold text-info" aria-hidden>M</span> Mercado Pago · Point</p>
         {a && <Badge tone={a.connected ? (a.pointReady ? 'ok' : 'warn') : 'neutral'}>{a.connected ? (a.pointReady ? 'Pronta para cobrar' : 'Conectada, falta escolher a maquininha') : 'Não conectada'}</Badge>}
       </div>
       {acc.loading && !a ? <Spinner /> : acc.error && !a ? <ErrorBox message={acc.error} onRetry={() => void acc.reload()} /> : a && (
@@ -192,8 +192,8 @@ function ModeSection({ mode, allowed, onSaved }: { mode: CardMode; allowed: stri
           const free = allowed.includes(m.key)
           return (
             <button key={m.key} type="button" role="radio" aria-checked={on} aria-disabled={!free} onClick={() => void pick(m.key)} data-testid={`mode-${m.key}`}
-              className={cx('flex flex-col items-start gap-1.5 rounded-2xl border-2 p-4 text-left transition', on ? 'border-[#1F9D55] bg-[#E3F6EA]' : free ? 'border-line bg-card hover:bg-soft' : 'cursor-not-allowed border-dashed border-line bg-soft/60')}>
-              <span className="flex w-full items-center gap-2 text-[15px] font-semibold">{m.title}{on && <span className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[#1F9D55] px-2 py-0.5 text-xs font-bold text-white"><Check className="size-3" aria-hidden /> Em uso</span>}{busy === m.key && <span className="ml-auto text-xs text-muted">Salvando…</span>}</span>
+              className={cx('flex flex-col items-start gap-1.5 rounded-2xl border-2 p-4 text-left transition', on ? 'border-dot-ok bg-ok-soft' : free ? 'border-line bg-card hover:bg-soft' : 'cursor-not-allowed border-dashed border-line bg-soft/60')}>
+              <span className="flex w-full items-center gap-2 text-[15px] font-semibold">{m.title}{on && <span className="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-dot-ok px-2 py-0.5 text-xs font-bold text-[#06210f]"><Check className="size-3" aria-hidden /> Em uso</span>}{busy === m.key && <span className="ml-auto text-xs text-muted">Salvando…</span>}</span>
               <span className="text-sm text-muted">{m.help}</span>
               {!free && <span className="mt-1 flex flex-wrap gap-1.5"><Badge tone="warn">Em breve</Badge><Badge>Liberado pela UPVO</Badge></span>}
             </button>

@@ -54,3 +54,23 @@ do robô nas costas. Com o robô no computador, a VPS faz só o que faria num s�
   (492 KB → 208 KB no primeiro carregamento). Os cartões da cozinha e as mesas do salão só se redesenham quando mudam.
 - **Desfoque em aparelho fraco.** Em celulares com ≤ 4 GB ou ≤ 4 núcleos (ou `?lite=1`), o cardápio troca o desfoque de
   fundo por uma cor sólida um pouco mais escura; também respeita "reduzir transparência" do sistema.
+
+## v30b — o que o primeiro teste com o robô no computador achou (17/12)
+
+**Nginx sem conexões.** Com ~1.750 pessoas (20 casas), o Nginx da VPS passou a responder 500 para tudo. No log:
+`1024 worker_connections are not enough` e `accept4() failed (24: No file descriptors available)`. A API e o banco ainda tinham
+folga: o gargalo era a configuração padrão da imagem do Nginx (1.024 conexões por processo, 1.024 arquivos abertos).
+Cada tela ao vivo ocupa duas conexões no Nginx (aparelho + API), então ~1.000 aparelhos ao vivo já esgotavam.
+O robô interno nunca viu isso porque chamava a API direto, sem passar pelo Nginx; **celular de verdade passa**, então esse era
+o teto real da plataforma até a v30.
+
+Correção: `infra/nginx/nginx.conf` próprio (16.384 conexões por processo, `worker_rlimit_nofile 65535`) e `ulimits nofile 65535`
+nos contêineres `web` e `api` no `docker-compose.yml`. Conferir depois de atualizar:
+`docker compose exec web sh -c 'ulimit -n; grep worker_connections /etc/nginx/nginx.conf'`.
+
+**Pedido com a internet caindo no meio do envio.** O servidor já reconhecia o reenvio pela chave do pedido (`idempotencyKey`)
+e devolvia o pedido existente em vez de duplicar. Faltava:
+- a chave sobreviver a recarregar a página: agora fica guardada no aparelho junto com o carrinho;
+- tentar de novo sozinho quando a falha é de conexão (sem resposta, ou 5xx sem o código da API): até 3 vezes, com a mesma chave;
+- não dizer "falhou" quando não dá para saber: a mensagem pede para conferir a comanda (que é atualizada na hora) e avisa
+  que tocar em Enviar de novo não duplica.

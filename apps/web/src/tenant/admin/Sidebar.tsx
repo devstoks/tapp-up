@@ -1,12 +1,11 @@
 /**
- * Navegação do painel do restaurante: menu lateral (tablet e computador), barra de baixo e página "Mais" (celular).
- * Tudo sai da MESMA lista de grupos (montada no AdminApp), então o menu nunca fica diferente entre os tamanhos de tela.
+ * Navegação do painel do restaurante: tipos do menu, barra de baixo e página "Mais" (celular). O menu lateral (tablet e computador)
+ * está em shell/LeftSidebar.tsx. Tudo sai da MESMA lista de grupos (montada no AdminApp), então o menu nunca fica diferente entre os tamanhos de tela.
  */
-import { ArrowLeftRight, ChevronRight, Ellipsis, ExternalLink } from 'lucide-react'
+import { ArrowLeftRight, ChevronRight, Ellipsis } from 'lucide-react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { PageHeader, cx } from '../../panel/ui'
-import type { TenantInfo } from '../types'
-import { BrandMark } from './brandTheme'
+import { ThemeButton } from './shell/theme'
 import { IconSquare, Initial, personRole, type IconTone } from './kit'
 import { useCompanyAuth } from './auth'
 import { useLive } from './staff/live'
@@ -18,16 +17,24 @@ export type NavGroup = { title?: string; items: NavItem[] }
 
 const BADGE = { warn: 'bg-dot-warn text-ink', accent: 'bg-accent text-ink', bad: 'bg-bad text-white' } as const
 const pillLabel = (n: number, note?: string) => (note ? `${n} ${note}` : `${n} novo${n > 1 ? 's' : ''}`)
-const Pill = ({ i, className }: { i: NavItem; className?: string }) =>
+export const Pill = ({ i, className }: { i: NavItem; className?: string }) =>
   i.badge ? <span className={cx('grid min-w-6 place-items-center rounded-full px-2 text-xs font-bold leading-6', BADGE[i.badgeTone ?? 'bad'], className)} aria-label={pillLabel(i.badge, i.badgeNote)}>{i.badge}</span> : null
 
 /**
  * Quem está usando o painel agora. O nome leva para "Minha conta" (trocar a senha); o botão ao lado é o "Trocar":
  * sai da sessão e volta para a entrada. Em tablet pareado a entrada é o "Quem está usando?" (PIN), sem pedir e-mail.
  */
-export function UserCard({ className }: { className?: string }) {
+export function UserCard({ className, compact }: { className?: string; compact?: boolean }) {
   const { user, logout } = useCompanyAuth()
   if (!user) return null
+  // Menu recolhido: só a bolinha com a inicial, que leva para Minha conta.
+  if (compact) {
+    return (
+      <NavLink to="/admin/conta" title={`${user.name}, ${personRole(user)}. Minha conta`} aria-label={`${user.name}, ${personRole(user)}. Minha conta`} className={cx('mx-auto grid size-11 place-items-center rounded-full hover:bg-soft', className)}>
+        <Initial name={user.name} className="size-9 text-sm" />
+      </NavLink>
+    )
+  }
   return (
     <div className={cx('flex items-center gap-1 rounded-2xl bg-card p-2 shadow-[var(--adm-shadow)]', className)}>
       <NavLink to="/admin/conta" className="flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-xl px-1 hover:bg-soft" aria-label={`${user.name}, ${personRole(user)}. Minha conta`}>
@@ -45,43 +52,13 @@ export function UserCard({ className }: { className?: string }) {
 }
 
 /** "Aberto agora" só seria verdade se o sistema soubesse o horário da casa. O que ele sabe é se esta tela está recebendo ao vivo. */
-function LiveLine() {
+export function LiveLine() {
   const { connected } = useLive()
   return (
     <p className={cx('flex items-center gap-1.5 text-sm font-semibold', connected ? 'text-ok' : 'text-warn')} role="status">
       <span className={cx('size-2 rounded-full', connected ? 'bg-dot-ok' : 'bg-dot-warn')} aria-hidden />
       {connected ? 'Ao vivo' : 'Reconectando…'}
     </p>
-  )
-}
-
-export function Sidebar({ tenant, groups }: { tenant: TenantInfo; groups: NavGroup[] }) {
-  return (
-    // Fixa na tela: o conteúdo da direita rola, a navegação fica. Cabeçalho e rodapé não rolam; se faltar altura, só a lista de itens rola.
-    <aside className="hidden h-dvh w-60 shrink-0 flex-col self-start px-3 md:sticky md:top-0 md:flex print:hidden">
-      <div className="flex shrink-0 items-center gap-3 px-2 pb-3 pt-4">
-        <BrandMark name={tenant.name} className="size-11" />
-        <div className="min-w-0 flex-1 leading-tight"><p className="truncate text-[17px] font-bold">{tenant.name}</p><LiveLine /></div>
-        <a href="/" aria-label="Ver o cardápio dos clientes" title="Ver o cardápio dos clientes" className="grid size-11 shrink-0 place-items-center rounded-xl text-muted hover:bg-white/60 hover:text-ink"><ExternalLink className="size-[18px]" aria-hidden /></a>
-      </div>
-      <nav aria-label="Menu" className="min-h-0 flex-1 space-y-3 overflow-y-auto pb-2">
-        {groups.map((g, n) => (
-          <div key={g.title ?? n}>
-            {g.title && <p className="mb-0.5 px-2.5 text-[12px] font-bold uppercase tracking-wider text-muted">{g.title}</p>}
-            <ul>
-              {g.items.map((i) => (
-                <li key={i.to}>
-                  <NavLink to={i.to} className={({ isActive }) => cx('flex min-h-11 items-center gap-3 rounded-2xl px-2 py-0.5 text-[15px] font-semibold transition', isActive ? 'bg-card text-ink shadow-[var(--adm-shadow)]' : 'text-ink hover:bg-white/60')}>
-                    {({ isActive }) => <><IconSquare icon={i.icon} tone={i.tone} active={isActive} className="size-9" /> <span className="min-w-0 flex-1 truncate">{i.label}</span> <Pill i={i} /></>}
-                  </NavLink>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
-      </nav>
-      <div className="shrink-0 pb-4 pt-3"><UserCard /></div>
-    </aside>
   )
 }
 
@@ -113,7 +90,7 @@ export function MorePage({ groups, hidden }: { groups: NavGroup[]; hidden: NavIt
   const shown = groups.map((g) => ({ ...g, items: g.items.filter((i) => !hidden.includes(i)) })).filter((g) => g.items.length > 0)
   return (
     <>
-      <PageHeader title="Mais" />
+      <PageHeader title="Mais" actions={<ThemeButton />} />
       <div className="space-y-5">
         {shown.map((g, n) => (
           <section key={g.title ?? n} aria-label={g.title}>

@@ -140,7 +140,7 @@ export default function Tour({ tenant, role, position, firstTime, niche, onClose
   const overlay = stage !== 'tour'
 
   return (
-    <div role="dialog" aria-modal="true" aria-labelledby="tour-title" className="fixed inset-0 z-[60] flex flex-col overflow-hidden bg-page lg:flex-row">
+    <div role="dialog" aria-modal="true" aria-labelledby="tour-title" className="tp-light fixed inset-0 z-[60] flex flex-col overflow-hidden bg-page lg:flex-row">
       <div inert={overlay} aria-hidden={overlay || undefined} className="contents">
         {/* Menu lateral (só computador e tablet deitado) */}
         {hasMenu && <aside className="hidden h-full w-60 shrink-0 flex-col px-3 lg:flex" aria-label="Menu do tutorial">

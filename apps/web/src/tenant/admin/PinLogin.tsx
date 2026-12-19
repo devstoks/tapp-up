@@ -89,7 +89,7 @@ export function WhoIsUsing({ tenant, people: first, deviceName, notice, onPasswo
                 type="button"
                 disabled={p.locked}
                 onClick={() => { setChosen(p); setPin(''); setError(null) }}
-                className="flex min-h-[72px] w-full items-center gap-4 rounded-[22px] bg-card p-3.5 text-left shadow-[var(--adm-shadow)] transition hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed"
+                className="flex min-h-[72px] w-full items-center gap-4 rounded-[22px] bg-card p-3.5 text-left shadow-[var(--adm-shadow)] transition hover:bg-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed"
               >
                 <Initial name={p.name} className={cx('size-12 text-lg', p.locked && 'opacity-50')} />
                 <span className={cx('min-w-0 flex-1 leading-tight', p.locked && 'opacity-60')}>
@@ -150,7 +150,7 @@ function Key({ children, onClick, disabled, label, quiet }: { children: React.Re
       aria-label={label}
       className={cx(
         'grid min-h-[72px] place-items-center rounded-[22px] text-[28px] font-semibold tabular-nums transition active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-45',
-        quiet ? 'bg-transparent text-muted hover:bg-white/60' : 'bg-card shadow-[var(--adm-shadow)] hover:bg-white',
+        quiet ? 'bg-transparent text-muted hover:bg-soft' : 'bg-card shadow-[var(--adm-shadow)] hover:bg-soft',
       )}
     >
       {children}

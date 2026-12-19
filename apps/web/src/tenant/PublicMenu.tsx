@@ -76,6 +76,22 @@ function Fatal({ message, onRetry, hideRetry }: { message: string; onRetry: () =
 }
 
 /** O tema (escuro/claro) vale para o cardápio inteiro, inclusive as telas de carregando; por isso o provedor fica por fora. */
+/** Falha em que não dá para saber se o pedido chegou: sem resposta, ou erro da porta de entrada (Nginx/Cloudflare) sem o código da API. */
+function envioIncerto(e: unknown) {
+  return e instanceof ApiError && (e.status === 0 || (e.status >= 500 && !e.code) || e.status === 502 || e.status === 503 || e.status === 504)
+}
+
+/** Tenta de novo sozinho (até 3 vezes, esperando um pouco mais a cada uma) quando a falha é de conexão. Seguro: a chave do pedido é a mesma. */
+async function enviarComRetentativa<T>(fn: () => Promise<T>): Promise<T> {
+  const esperas = [1000, 2500, 5000]
+  for (let i = 0; ; i++) {
+    try { return await fn() } catch (e) {
+      if (!envioIncerto(e) || i >= esperas.length) throw e
+      await new Promise((r) => setTimeout(r, esperas[i]))
+    }
+  }
+}
+
 export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
   useEffect(() => { markLiteDevice() }, [])
   return <CustomerThemeProvider slug={tenant.slug}><PublicMenuScreens tenant={tenant} /></CustomerThemeProvider>
@@ -390,18 +406,20 @@ function PublicMenuScreens({ tenant }: { tenant: TenantInfo }) {
     setSending(true)
     setSendError(null)
     const totalCents = cart.totalCents
+    // Mesma chave em todas as tentativas: se a resposta se perdeu mas o pedido chegou, o servidor devolve o que já existe.
+    const idempotencyKey = cart.attemptKey()
     try {
-      const res = await api<{ order: { number: number } }>(`${table.base}/orders`, {
+      const res = await enviarComRetentativa(() => api<{ order: { number: number } }>(`${table.base}/orders`, {
         method: 'POST',
         body: {
-          idempotencyKey: cart.attemptKey(),
+          idempotencyKey,
           tabId: state.tab?.id ?? null,
           ...(state.askPartySize ? { partySize: diners?.party ?? 1 } : {}),
           ...(who ? { name: who } : {}),
           expectedTotalCents: totalCents,
           items: cart.lines.map((l) => ({ productId: l.productId, quantity: l.quantity, choices: l.choices, ...(l.note ? { note: l.note } : {}), ...(l.dinerName ? { dinerName: l.dinerName } : {}) })),
         },
-      })
+      }))
       cart.clear()
       cart.resetAttempt()
       await table.refresh()
@@ -412,7 +430,12 @@ function PublicMenuScreens({ tenant }: { tenant: TenantInfo }) {
       const c = e instanceof ApiError ? e.code : undefined
       if (c && MENU_STALE.has(c)) { cart.resetAttempt(); await onMenuChanged() }
       else if (c && STALE.has(c)) { cart.resetAttempt(); await table.enter() }
-      setSendError(errMsg(e))
+      else if (c === 'IDEMPOTENCY_CONFLICT') cart.resetAttempt() // chave guardada de outra mesa/aparelho: a próxima tentativa ganha uma nova
+      if (envioIncerto(e)) {
+        // Não dá para saber se chegou: a comanda é atualizada (se chegou, aparece lá) e o carrinho fica como está, com a mesma chave.
+        void table.refresh().catch(() => {})
+        setSendError('A internet falhou no meio do envio e o pedido pode ter chegado. Confira na comanda antes de mudar alguma coisa. Tocar em Enviar de novo não duplica o pedido.')
+      } else setSendError(errMsg(e))
     } finally {
       setSending(false)
     }

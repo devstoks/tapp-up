@@ -48,7 +48,7 @@ export async function copyCompany(db: Db, cfg: Config, sourceId: string, o: Copy
     }),
     db.cafeTable.count({ where: { companyId: source.id, deactivatedAt: null } }),
     db.loyaltyProgram.findUnique({ where: { companyId: source.id } }),
-    db.storedFile.findMany({ where: { companyId: source.id } }),
+    db.storedFile.findMany({ where: { companyId: source.id, kind: { not: 'LOYALTY_IMAGE' } } }), // as imagens do carrossel do Clube não vão para a cópia (a linha que as usa não é copiada)
     db.banner.findMany({ where: { companyId: source.id } }),
     db.showcase.findMany({ where: { companyId: source.id } }),
   ])

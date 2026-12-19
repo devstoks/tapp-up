@@ -77,7 +77,7 @@ export const Empty = ({ children }: { children: ReactNode }) => (
 )
 
 // ───────── Formulários ─────────
-const inputCls = 'min-h-11 w-full rounded-xl border border-edge bg-card px-3.5 py-2.5 text-ink placeholder:text-muted/70 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/25 disabled:bg-soft'
+const inputCls = 'ui-field min-h-11 w-full rounded-xl border border-edge bg-card px-3.5 py-2.5 text-ink placeholder:text-muted/70 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/25 disabled:bg-soft'
 export const Input = (p: React.InputHTMLAttributes<HTMLInputElement>) => <input {...p} className={cx(inputCls, p.className)} />
 export const Select = (p: React.SelectHTMLAttributes<HTMLSelectElement>) => <select {...p} className={cx(inputCls, p.className)} />
 export const Textarea = (p: React.TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea {...p} className={cx(inputCls, 'min-h-24', p.className)} />

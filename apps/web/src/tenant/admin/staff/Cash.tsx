@@ -1,4 +1,4 @@
-import { AlertTriangle, CheckCircle2 } from 'lucide-react'
+import { AlertTriangle, Banknote, CheckCircle2, CreditCard, HandCoins, QrCode, Smartphone, type LucideIcon } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { ApiError, api, errMsg } from '../../../lib/api'
 import { brl, dateTime, parseBrl } from '../../../lib/format'
@@ -27,6 +27,7 @@ function closingMessage(c: CashClosing): string {
 }
 const num = (c: number) => (c / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const signedNum = (c: number) => `${c > 0 ? '+' : '−'}${num(Math.abs(c))}`
+const METHOD_ICON: Record<PaymentMethod, LucideIcon> = { CASH: Banknote, PIX: QrCode, CARD: CreditCard, MP_POINT: Smartphone, OTHER: HandCoins, REWARD: HandCoins }
 const SHORT: Record<PaymentMethod, string> = { CASH: 'Dinheiro', PIX: 'Pix', CARD: 'Cartão', MP_POINT: 'Maq. Mercado Pago', OTHER: 'Outro', REWARD: 'Prêmio' }
 
 /**
@@ -103,16 +104,16 @@ export default function Cash() {
           <Card>
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <p className="text-sm text-muted">Turno em andamento</p>
-                <p className="mt-0.5 font-medium">{shift.since ? `Desde o último fechamento, ${dateTime(shift.since)}` : shift.firstPaymentAt ? `Desde o primeiro pagamento, ${dateTime(shift.firstPaymentAt)}` : 'Ainda sem pagamentos'}</p>
-                <p className="mt-1 text-sm text-muted">{shift.payments === 1 ? '1 pagamento' : `${shift.payments} pagamentos`}{shift.lastPaymentAt ? ` · o último às ${dateTime(shift.lastPaymentAt).slice(-5)}` : ''}</p>
+                <h2 className="text-[18px] font-semibold">Turno em andamento</h2>
+                <p className="mt-1.5 text-[15px] text-muted">{shift.since ? `Desde o último fechamento, ${dateTime(shift.since)}` : shift.firstPaymentAt ? `Desde o primeiro pagamento, ${dateTime(shift.firstPaymentAt)}` : 'Ainda sem pagamentos'}</p>
+                <p className="mt-0.5 text-[14px] text-muted">{shift.payments === 1 ? '1 pagamento' : `${shift.payments} pagamentos`}{shift.lastPaymentAt ? ` · o último às ${dateTime(shift.lastPaymentAt).slice(-5)}` : ''}</p>
               </div>
               {!blind && shift.expectedTotalCents !== undefined && (
-                <div className="text-right"><p className="text-sm text-muted">Esperado no turno</p><p className="text-3xl font-semibold leading-tight">{brl(shift.expectedTotalCents)}</p></div>
+                <div className="text-right"><p className="text-[14px] text-muted">Esperado no turno</p><p className="text-[32px] font-semibold leading-tight tabular-nums">{brl(shift.expectedTotalCents)}</p></div>
               )}
             </div>
             {shift.openTabs > 0 && (
-              <p className="mt-3 flex items-start gap-2 rounded-xl bg-warn-soft px-3 py-2 text-sm text-warn"><AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+              <p className="mt-4 flex items-start gap-2 rounded-xl border border-warn/40 bg-warn-soft px-3.5 py-2.5 text-[14.5px] text-warn"><AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
                 <span>{shift.openTabs === 1 ? 'Há 1 comanda ainda aberta.' : `Há ${shift.openTabs} comandas ainda abertas.`} O que for pago nelas depois de fechar entra no próximo turno.</span></p>
             )}
           </Card>
@@ -123,23 +124,26 @@ export default function Cash() {
             <form onSubmit={review} noValidate>
               <Card className="space-y-4">
                 <div>
-                  <h2 className="font-display text-lg font-semibold">Quanto foi contado</h2>
+                  <h2 className="text-[18px] font-semibold">Quanto foi contado</h2>
                   <p className="text-sm text-muted">{blind ? 'Conte o que tem em mãos e informe por forma de pagamento. O valor esperado aparece só depois de fechar.' : 'Informe o que foi contado em cada forma de pagamento. Com o esperado na tela, a diferença aparece na hora.'}</p>
                 </div>
-                <ul className="divide-y divide-line">
+                <ul className="space-y-2.5">
                   {shift.methods.map((m) => {
                     const need = m.payments > 0
                     const bad = invalid.includes(m.method)
                     const typed = parsed[m.method]
                     const diff = !blind && typed !== undefined ? typed - (m.expectedCents ?? 0) : null
                     return (
-                      <li key={m.method} className={cx('grid gap-2 py-3 sm:grid-cols-[1fr_11rem] sm:items-center', !need && 'opacity-80')}>
-                        <div className="min-w-0">
-                          <label htmlFor={`cash-${m.method}`} className="font-medium">{METHOD_LABEL[m.method]}</label>
-                          <p className="text-xs text-muted">
+                      <li key={m.method} className={cx('grid gap-3 rounded-2xl border border-line bg-soft/60 px-4 py-3 sm:grid-cols-[1fr_12rem] sm:items-center', !need && 'opacity-80')}>
+                        <div className="flex min-w-0 items-center gap-3">
+                          <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-xl bg-card text-muted">{(() => { const Ic = METHOD_ICON[m.method]; return <Ic className="size-5" strokeWidth={1.75} /> })()}</span>
+                          <div className="min-w-0">
+                          <label htmlFor={`cash-${m.method}`} className="text-[16px] font-medium">{METHOD_LABEL[m.method]}</label>
+                          <p className="text-[13px] text-muted">
                             {need ? (m.payments === 1 ? '1 pagamento' : `${m.payments} pagamentos`) : 'Sem pagamentos neste turno (opcional)'}
                             {!blind && need && m.expectedCents !== undefined ? ` · esperado ${brl(m.expectedCents)}` : ''}
                           </p>
+                          </div>
                         </div>
                         <div>
                           <div className="relative">
@@ -166,7 +170,7 @@ export default function Cash() {
 
       {isOwner && (
         <section className="mt-8" aria-labelledby="hist-title">
-          <h2 id="hist-title" className="mb-3 font-display text-xl font-semibold">Fechamentos anteriores</h2>
+          <h2 id="hist-title" className="mb-3 text-[20px] font-semibold">Fechamentos anteriores</h2>
           {hist.loading && !hist.data ? <Spinner /> : hist.error && !hist.data ? <ErrorBox message={hist.error} onRetry={() => void hist.reload()} /> : !hist.data?.closings.length ? (
             <Empty><p>Nenhum fechamento ainda. O primeiro aparece aqui depois que alguém fechar o caixa.</p></Empty>
           ) : (
@@ -249,7 +253,7 @@ function ResultCard({ result, blind, onDismiss }: { result: Result; blind: boole
       <div className="flex items-start gap-3">
         {ok ? <CheckCircle2 className="mt-0.5 size-6 shrink-0 text-ok" aria-hidden /> : <AlertTriangle className="mt-0.5 size-6 shrink-0 text-warn" aria-hidden />}
         <div className="min-w-0">
-          <p className="font-display text-lg font-semibold leading-snug" role="status">{closingMessage(result.closing)}</p>
+          <p className="text-[18px] font-semibold leading-snug" role="status">{closingMessage(result.closing)}</p>
           <p className="text-sm text-muted">{blind ? 'A contagem ficou registrada e o dono já pode conferir.' : 'A contagem ficou registrada.'}</p>
         </div>
       </div>

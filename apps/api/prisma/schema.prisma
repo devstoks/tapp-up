@@ -282,6 +282,8 @@ enum StoredFileKind {
   BRAND_FAVICON
   /// Vídeo curto do prato (até 15 s, MP4/H.264), um por produto. Fica no Cloudflare R2 quando configurado.
   PRODUCT_VIDEO
+  /// Imagem do carrossel do Clube de fidelidade no app do cliente (Vitrine → Clube). Sem dono: quem a usa é a linha de `loyalty_club_images`.
+  LOYALTY_IMAGE
 }
 
 /// Quem entra no admin do restaurante (empresa.dominio/admin). Separado das contas da UPVO.
@@ -407,6 +409,8 @@ model StoredFile {
   choice  OptionChoice? @relation(fields: [choiceId, companyId], references: [id, companyId], onDelete: Cascade)
   banner  Banner?       @relation(fields: [bannerId, companyId], references: [id, companyId], onDelete: Cascade)
   category Category?    @relation(fields: [categoryId, companyId], references: [id, companyId], onDelete: Cascade)
+  /// Quando o arquivo está no carrossel do Clube. Apagar o arquivo (foto de produto, banner…) tira a imagem do carrossel junto.
+  clubImages LoyaltyClubImage[]
 
   @@unique([choiceId, companyId])
   @@unique([bannerId, companyId])
@@ -1005,4 +1009,20 @@ model LoadTestRun {
 
   @@index([startedAt])
   @@map("load_test_runs")
+}
+
+/// Uma imagem do carrossel do Clube de fidelidade (Vitrine → Clube). Aponta para um arquivo da casa: ou um já cadastrado (foto de produto,
+/// banner, categoria, foto da loja: não gasta espaço novo) ou um enviado para isto (`LOYALTY_IMAGE`: gasta espaço e some junto da linha).
+model LoyaltyClubImage {
+  id        String   @id @default(uuid()) @db.Uuid
+  companyId String   @db.Uuid
+  fileId    String   @db.Uuid
+  position  Int      @default(0)
+  createdAt DateTime @default(now())
+
+  file StoredFile @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, fileId])
+  @@index([companyId, position])
+  @@map("loyalty_club_images")
 }

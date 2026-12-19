@@ -134,7 +134,7 @@ function PaySection({ s, onSaved }: { s: Settings; onSaved: () => void }) {
         <Switch checked={whole} onChange={(v) => { const was = whole; setWhole(v); void saveNow({ payWholeTable: v }, () => setWhole(was)) }} label="Cliente pode pagar a mesa toda" />
       </ToggleRow>
       <Link to="/admin/ajustes/maquininhas" data-testid="open-terminals" className="flex items-center gap-4 rounded-2xl border border-line bg-card px-4 py-3 transition hover:bg-soft">
-        <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[#E3F6EA] text-[#14693A]" aria-hidden><CreditCard className="size-5" /></span>
+        <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-ok-soft text-ok" aria-hidden><CreditCard className="size-5" /></span>
         <span className="min-w-0 flex-1">
           <span className="block text-[15px] font-semibold">Maquininhas e cartão</span>
           <span className="block text-sm text-muted">{a?.connected ? '1 conectada (Mercado Pago)' : 'Nenhuma conectada'} · {MODE_LABEL[s.cardMode ?? 'SEPARATE']}</span>

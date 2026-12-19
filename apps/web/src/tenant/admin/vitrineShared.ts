@@ -15,7 +15,11 @@ export type Banner = {
 }
 export type ShowcasePreview = { id: string; name: string; imageUrl: string | null; sold: number | null }
 export type Showcase = { id: string; kind: 'BEST_SELLERS' | 'NEWS' | 'CUSTOM'; title: string; mode: 'AUTO' | 'MANUAL'; active: boolean; position: number; productIds: string[]; preview: ShowcasePreview[] }
-export type PickProduct = { id: string; name: string; categoryId: string; priceCents: number; active: boolean; imageUrl: string | null }
+export type PickProduct = {
+  id: string; name: string; categoryId: string; priceCents: number; active: boolean; imageUrl: string | null
+  /** O que o cliente lê no cartão do produto (a prévia mostra o mesmo). Servidor antigo não manda. */
+  description?: string | null; prep?: { min: number; max: number } | null; serves?: { min: number; max: number } | null
+}
 export type Theme = 'DARK' | 'LIGHT' | 'AUTO'
 export type VitrineData = {
   theme: Theme
@@ -26,6 +30,9 @@ export type VitrineData = {
   /** Ordem dos blocos do Cardápio: "s:<fileira>" e "c:<categoria>". */
   layout?: string[]
 }
+
+/** Nome do banner na lista e nos avisos: o título pode ficar vazio (banner só com a imagem). */
+export const bannerName = (b: Pick<Banner, 'title' | 'placement'>) => b.title.trim() || (b.placement === 'HOME' ? 'Foto do Início' : 'Banner sem título')
 
 /** O que a prévia destaca. `shelf:<id>` é uma vitrine só; `shelves` são todas as vitrines da casa. */
 export type FocusKey = 'home' | 'top' | 'shelves' | 'mid' | 'theme' | 'tiles' | `shelf:${string}` | `cat:${string}`

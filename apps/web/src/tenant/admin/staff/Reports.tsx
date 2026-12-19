@@ -1,11 +1,12 @@
-import { Download, FileSpreadsheet } from 'lucide-react'
+import { ChevronDown, Download, FileSpreadsheet, Info, Plus } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, downloadFile, errMsg } from '../../../lib/api'
-import { useLoad } from '../../../lib/hooks'
+import { useResyncLoad } from './live'
 import { brl, dateOnly } from '../../../lib/format'
 import { Button, Card, Empty, ErrorBox, Field, Input, PageHeader, Spinner, cx, useToast } from '../../../panel/ui'
+import { useCompanyAuth } from '../auth'
 import { METHOD_LABEL } from './parts'
-import type { ReportSummary } from './types'
+import type { ReportExtras, ReportSummary } from './types'
 
 // ───────── Datas (sempre no dia do restaurante, nunca no do navegador) ─────────
 const TZ = 'America/Sao_Paulo'
@@ -34,9 +35,9 @@ type Col = { key: string; label: string; value: number; tip: string; axis?: stri
  * deixa as outras num tom apagado (ênfase). O valor da coluna em foco aparece no cartão acima do gráfico (passar o mouse, tocar
  * ou usar o teclado). Quem não enxerga cor ou prefere números abre "Ver em tabela".
  */
-function Columns({ cols, highlight, format, height = 150, ariaLabel }: { cols: Col[]; highlight?: string | null; format: (n: number) => string; height?: number; ariaLabel: string }) {
+function Columns({ cols, highlight, format, height = 150, ariaLabel, scaleMax }: { cols: Col[]; highlight?: string | null; format: (n: number) => string; height?: number; ariaLabel: string; scaleMax?: number }) {
   const [active, setActive] = useState<string | null>(null)
-  const max = Math.max(1, ...cols.map((c) => c.value))
+  const max = scaleMax ?? Math.max(1, ...cols.map((c) => c.value))
   const shown = cols.find((c) => c.key === (active ?? highlight)) ?? null
   const step = cols.length > 16 ? Math.ceil(cols.length / 8) : 1
   return (
@@ -128,7 +129,7 @@ function ExportMenu({ from, to, disabled }: { from: string; to: string; disabled
 
   return (
     <div ref={box} className="relative">
-      <Button onClick={() => setOpen((o) => !o)} disabled={disabled} aria-expanded={open} aria-haspopup="true"><Download className="size-4" aria-hidden /> Exportar planilha</Button>
+      <Button onClick={() => setOpen((o) => !o)} disabled={disabled} aria-expanded={open} aria-haspopup="true"><FileSpreadsheet className="size-4" aria-hidden /> Planilhas detalhadas (CSV) <ChevronDown className="size-4" aria-hidden /></Button>
       {open && (
         <div role="group" aria-label="Planilhas para baixar" className="absolute left-0 z-30 mt-2 w-[min(23rem,calc(100vw-2rem))] sm:left-auto sm:right-0 rounded-2xl border border-line bg-card p-2 shadow-xl">
           <p className="px-3 pb-1 pt-2 text-xs text-muted">Período: {from === to ? dateOnly(from) : `${dateOnly(from)} a ${dateOnly(to)}`}. Abre no Excel e no Google Planilhas.</p>
@@ -153,25 +154,128 @@ function ExportMenu({ from, to, disabled }: { from: string; to: string; disabled
     </div>
   )
 }
-const Tile = ({ label, value, note }: { label: string; value: string; note?: string }) => (
-  <Card className="!p-4">
+
+// ───────── Catálogo: seções e indicadores (as chaves são as mesmas da planilha .xlsx na API) ─────────
+type ItemKey =
+  | 'faturamento' | 'ticketPessoa' | 'cancelados' | 'fatDia' | 'horarios' | 'pagamentos'
+  | 'fidelizados' | 'maisPedidos' | 'totalVendido' | 'reposicoes' | 'mesasFechadas' | 'clientesMesa'
+  | 'mediaAval' | 'distribuicao' | 'evolucao'
+type SectionId = 'financeiro' | 'clientes' | 'produtos' | 'operacao' | 'avaliacoes'
+const SECTIONS: { id: SectionId; title: string; short: string; items: { key: ItemKey; label: string }[] }[] = [
+  { id: 'financeiro', title: 'Financeiro', short: 'Financeiro', items: [
+    { key: 'faturamento', label: 'Faturamento' }, { key: 'ticketPessoa', label: 'Ticket médio por pessoa' }, { key: 'cancelados', label: 'Pedidos cancelados' },
+    { key: 'fatDia', label: 'Faturamento por dia' }, { key: 'horarios', label: 'Horários de pico' }, { key: 'pagamentos', label: 'Formas de pagamento' },
+  ] },
+  { id: 'clientes', title: 'Clientes e experiência digital', short: 'Clientes', items: [{ key: 'fidelizados', label: 'Clientes fidelizados' }] },
+  { id: 'produtos', title: 'Produtos e estoque', short: 'Produtos e estoque', items: [
+    { key: 'maisPedidos', label: 'Produtos mais pedidos' }, { key: 'totalVendido', label: 'Total de itens pedidos' }, { key: 'reposicoes', label: 'Reposições de estoque' },
+  ] },
+  { id: 'operacao', title: 'Operação', short: 'Operação', items: [{ key: 'mesasFechadas', label: 'Mesas fechadas' }, { key: 'clientesMesa', label: 'Pessoas por mesa' }] },
+  { id: 'avaliacoes', title: 'Avaliações', short: 'Avaliações', items: [{ key: 'mediaAval', label: 'Média das avaliações' }, { key: 'distribuicao', label: 'Distribuição das notas' }, { key: 'evolucao', label: 'Evolução da satisfação' }] },
+]
+const ALL_KEYS = SECTIONS.flatMap((s) => s.items.map((i) => i.key))
+
+/** O que o sistema ainda não registra: aparece aqui, com o motivo, em vez de um número inventado. */
+const MISSING: { title: string; items: { label: string; why: string }[] }[] = [
+  { title: 'Clientes e experiência digital', items: [
+    { label: 'Total de clientes alcançados', why: 'O sistema não conta visitas ao cardápio.' },
+    { label: 'Tempo de tela por pedido', why: 'Ainda não medimos o tempo dentro do aplicativo do cliente.' },
+    { label: 'Pedidos por conta própria × com o garçom', why: 'O pedido não guarda quem o fez.' },
+    { label: 'Cliques em cada banner', why: 'Ainda não registramos os cliques nos banners.' },
+  ] },
+  { title: 'Produtos e estoque', items: [
+    { label: 'Dias e horários de maior demanda de cada produto', why: 'Ainda não calculado por produto.' },
+    { label: 'Devoluções e produtos registrados incorretamente', why: 'O sistema não tem devolução nem marcação de produto errado.' },
+  ] },
+  { title: 'Operação', items: [{ label: 'Pedidos de delivery, recebidos e cancelados', why: 'A casa ainda não vende por delivery pelo Tappup.' }] },
+  { title: 'Equipe', items: [{ label: 'Horas por funcionário, relatório individual e desempenho', why: 'Depende do ponto pela maquininha, que ainda não existe.' }] },
+  { title: 'Inteligência artificial', items: [{ label: 'Uso e limite de créditos', why: 'Ainda não há medição de créditos de IA.' }] },
+  { title: 'Filiais', items: [{ label: 'Visão geral e comparação entre filiais', why: 'Cada casa é uma empresa separada; ainda não há filiais ligadas.' }] },
+]
+
+const SEL_KEY = 'tappup:rel-selecao'
+function useSelection(): [Set<ItemKey>, (keys: ItemKey[], on: boolean) => void] {
+  const [sel, setSel] = useState<Set<ItemKey>>(() => {
+    try {
+      const raw = localStorage.getItem(SEL_KEY)
+      if (raw) { const arr = (JSON.parse(raw) as string[]).filter((k): k is ItemKey => (ALL_KEYS as string[]).includes(k)); return new Set(arr) }
+    } catch { /* sem armazenamento: começa com tudo marcado */ }
+    return new Set(ALL_KEYS)
+  })
+  const set = (keys: ItemKey[], on: boolean) => setSel((prev) => {
+    const next = new Set(prev)
+    for (const k of keys) { if (on) next.add(k); else next.delete(k) }
+    try { localStorage.setItem(SEL_KEY, JSON.stringify([...next])) } catch { /* só não fica lembrado */ }
+    return next
+  })
+  return [sel, set]
+}
+
+const Tile = ({ label, value, note, className }: { label: string; value: string; note?: string; className?: string }) => (
+  <div className={cx('ui-card rounded-2xl px-5 py-4', className)}>
     <p className="text-sm text-muted">{label}</p>
-    <p className="mt-1 text-2xl font-semibold leading-tight">{value}</p>
+    <p className="mt-1 text-2xl font-semibold leading-tight tabular-nums">{value}</p>
     {note && <p className="mt-1 text-xs text-muted">{note}</p>}
-  </Card>
+  </div>
+)
+const Panel = ({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) => (
+  <div className="ui-card rounded-2xl p-5">
+    <h3 className="font-display text-lg font-semibold">{title}</h3>
+    {hint && <p className="mb-3 text-sm text-muted">{hint}</p>}
+    {children}
+  </div>
 )
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString('pt-BR')} ${n === 1 ? one : many}`
 
-/** Relatórios do dono: quanto entrou, ticket médio, formas de pagamento, o que mais sai e a que horas a casa enche. */
+/** Cartão de uma seção: cabeçalho com a caixa que marca tudo, os indicadores marcados e, abaixo, os que foram desmarcados (para trazer de volta). */
+function SectionCard({ sec, sel, setSel, children }: { sec: (typeof SECTIONS)[number]; sel: Set<ItemKey>; setSel: (keys: ItemKey[], on: boolean) => void; children: React.ReactNode }) {
+  const keys = sec.items.map((i) => i.key)
+  const on = keys.filter((k) => sel.has(k))
+  const off = sec.items.filter((i) => !sel.has(i.key))
+  const ref = useRef<HTMLInputElement>(null)
+  useEffect(() => { if (ref.current) ref.current.indeterminate = on.length > 0 && on.length < keys.length }, [on.length, keys.length])
+  return (
+    <section id={`sec-${sec.id}`} aria-labelledby={`h-${sec.id}`} className="ui-card scroll-mt-4 rounded-3xl p-4 sm:p-5">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <label className="inline-flex cursor-pointer items-center gap-3">
+          <input ref={ref} type="checkbox" checked={on.length === keys.length} onChange={(e) => setSel(keys, e.target.checked)} className="size-5 accent-[var(--color-brand)]" />
+          <h2 id={`h-${sec.id}`} className="font-display text-xl font-semibold">{sec.title}</h2>
+        </label>
+        <span className="text-sm text-muted">{on.length} de {keys.length} indicadores marcados</span>
+      </div>
+      {on.length === 0 ? <p className="rounded-xl bg-soft px-4 py-3 text-sm text-muted">Nenhum indicador marcado nesta seção. Ela fica de fora da tela e da planilha.</p> : <div className="space-y-4">{children}</div>}
+      {off.length > 0 && (
+        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-3" role="group" aria-label={`Indicadores desmarcados em ${sec.title}`}>
+          <span className="text-sm text-muted">Fora da tela e da planilha:</span>
+          {off.map((i) => (
+            <button key={i.key} type="button" onClick={() => setSel([i.key], true)} className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-edge bg-soft px-3 text-sm font-medium text-muted transition hover:text-ink">
+              <Plus className="size-3.5" aria-hidden /> {i.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
+  )
+}
+
+/** Relatórios do dono: escolhe as seções e os indicadores, o período, e baixa em .xlsx só o que está marcado. */
 export default function Reports() {
+  const toast = useToast()
+  const { isOwner } = useCompanyAuth()
   const [preset, setPreset] = useState<Preset>('7d')
   const [custom, setCustom] = useState(() => ({ from: addDays(todayLocal(), -6), to: todayLocal() }))
+  const [sel, setSel] = useSelection()
+  const [exporting, setExporting] = useState(false)
   const range = preset === 'custom' ? custom : rangeOf(preset)
   const valid = /^\d{4}-\d{2}-\d{2}$/.test(range.from) && /^\d{4}-\d{2}-\d{2}$/.test(range.to) && range.from <= range.to
-  const { data, error, loading, reload } = useLoad(
+  const { data, error, loading, reload } = useResyncLoad(
     () => (valid ? api<ReportSummary>(`/tenant/admin/reports/summary?from=${range.from}&to=${range.to}`) : Promise.reject(new Error('Confira as datas: a final não pode ser antes da inicial.'))),
     [range.from, range.to, valid],
   )
+  const extras = useResyncLoad(
+    () => (valid ? api<ReportExtras>(`/tenant/admin/reports/extras?from=${range.from}&to=${range.to}`) : Promise.reject(new Error('datas'))),
+    [range.from, range.to, valid],
+  ).data
 
   const view = useMemo(() => {
     if (!data) return null
@@ -184,93 +288,201 @@ export default function Reports() {
     return { hours, peak, bestDay }
   }, [data])
 
+  // Reposições só existem para quem tem o recurso de estoque: sem ele, o indicador não entra na contagem nem na planilha.
+  const stockOn = extras ? extras.restocks !== null : true
+  const exportKeys = ALL_KEYS.filter((k) => sel.has(k) && (k !== 'reposicoes' || stockOn))
+
+  async function exportXlsx() {
+    setExporting(true)
+    try {
+      const name = await downloadFile(`/tenant/admin/reports/export-xlsx?items=${exportKeys.join(',')}&from=${range.from}&to=${range.to}`, 'relatorio.xlsx', 'GET')
+      toast(`Planilha ${name} baixada.`)
+    } catch (e) {
+      toast(errMsg(e), 'bad')
+    } finally {
+      setExporting(false)
+    }
+  }
+
   const r = data?.revenue
+  const noData = !!data && !!r && r.paidTabs === 0 && data.byHour.every((h) => h.orders === 0)
+  const has = (k: ItemKey) => sel.has(k)
+  const multiDay = (data?.period.days ?? 0) > 1
+
   return (
     <>
-      <PageHeader title="Relatórios" subtitle="Números das comandas pagas e dos pedidos. Os dias seguem o horário de Brasília." actions={<ExportMenu from={range.from} to={range.to} disabled={!valid} />} />
+      <PageHeader
+        title="Relatórios"
+        subtitle="Escolha o que ver, o período, e baixe em planilha só o que estiver marcado. Os dias seguem o horário de Brasília."
+        actions={isOwner ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <ExportMenu from={range.from} to={range.to} disabled={!valid} />
+            <Button variant="primary" onClick={() => void exportXlsx()} loading={exporting} disabled={!valid || exportKeys.length === 0}><Download className="size-4" aria-hidden /> Exportar planilha (.xlsx)</Button>
+          </div>
+        ) : <ExportMenu from={range.from} to={range.to} disabled={!valid} />}
+      />
 
-      <div className="mb-5 flex flex-wrap items-center gap-2" role="group" aria-label="Período">
+      <div className="mb-4 flex flex-wrap items-center gap-2" role="group" aria-label="Período">
         {PRESETS.map((p) => (
           <button key={p.id} type="button" onClick={() => setPreset(p.id)} aria-pressed={preset === p.id}
-            className={cx('rounded-full border px-3.5 py-1.5 text-sm font-medium transition', preset === p.id ? 'border-brand bg-brand text-white' : 'border-line bg-card text-muted hover:bg-soft')}>
+            style={preset === p.id ? { background: 'var(--tp-grad)', color: 'var(--tp-grad-ink)' } : undefined}
+            className={cx('rounded-full border px-3.5 py-1.5 text-sm font-medium transition', preset === p.id ? 'border-transparent' : 'border-line bg-card text-muted hover:bg-soft')}>
             {p.label}
           </button>
         ))}
       </div>
       {preset === 'custom' && (
-        <Card className="mb-5 grid max-w-md grid-cols-2 gap-3">
+        <Card className="mb-4 grid max-w-md grid-cols-2 gap-3">
           <Field label="De">{(id) => <Input id={id} type="date" value={custom.from} max={custom.to} onChange={(e) => setCustom((c) => ({ ...c, from: e.target.value }))} />}</Field>
           <Field label="Até" hint="No máximo 93 dias.">{(id) => <Input id={id} type="date" value={custom.to} min={custom.from} onChange={(e) => setCustom((c) => ({ ...c, to: e.target.value }))} />}</Field>
         </Card>
       )}
 
+      <div className="mb-5 flex flex-wrap items-center gap-2" role="group" aria-label="Seções do relatório">
+        <span className="mr-1 text-sm text-muted">Seções:</span>
+        {SECTIONS.map((sec) => {
+          const keys = sec.items.map((i) => i.key)
+          const n = keys.filter((k) => sel.has(k)).length
+          return (
+            <label key={sec.id} className={cx('inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl border px-3.5 text-sm font-medium transition', n > 0 ? 'border-brand/50 bg-brand/10 text-ink' : 'border-edge bg-card text-muted hover:text-ink')}>
+              <input type="checkbox" checked={n > 0} onChange={(e) => setSel(keys, e.target.checked)} className="size-4 accent-[var(--color-brand)]" />
+              {sec.short}
+            </label>
+          )
+        })}
+        <span className="ml-auto text-sm text-muted">{exportKeys.length} {exportKeys.length === 1 ? 'indicador marcado' : 'indicadores marcados'}</span>
+      </div>
+
       {loading && !data ? <Spinner /> : error && !data ? <ErrorBox message={error} onRetry={() => void reload()} /> : !data || !r || !view ? null : (
         <div className="space-y-5">
           <p className="text-sm text-muted">{data.period.from === data.period.to ? `Dia ${dateOnly(data.period.from)}` : `De ${dateOnly(data.period.from)} a ${dateOnly(data.period.to)} (${plural(data.period.days, 'dia', 'dias')})`}</p>
 
-          {r.paidTabs === 0 && data.byHour.every((h) => h.orders === 0) ? (
-            <Empty><p>Nada neste período. Os números aparecem quando há comandas pagas ou pedidos.</p></Empty>
-          ) : (
-            <>
-              <Card>
-                <p className="text-sm text-muted">Faturamento</p>
-                <p className="mt-1 text-5xl font-semibold leading-none tracking-tight">{brl(r.totalCents)}</p>
-                <p className="mt-3 text-sm text-muted">
-                  {plural(r.paidTabs, 'comanda paga', 'comandas pagas')} · {brl(r.subtotalCents)} em consumo + {brl(r.serviceFeeCents)} de taxa de serviço
-                </p>
-              </Card>
+          {noData && <Empty><p>Nada neste período. Os números aparecem quando há comandas pagas ou pedidos.</p></Empty>}
 
-              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                <Tile label="Ticket médio por comanda" value={r.avgPerTabCents == null ? '—' : brl(r.avgPerTabCents)} />
-                <Tile label="Ticket médio por pessoa" value={r.avgPerPersonCents == null ? '—' : brl(r.avgPerPersonCents)}
-                  note={r.people > 0 ? `${plural(r.people, 'pessoa', 'pessoas')}${r.tabsWithoutPartySize ? ` · ${plural(r.tabsWithoutPartySize, 'comanda sem nº de pessoas ficou', 'comandas sem nº de pessoas ficaram')} de fora` : ''}` : 'Ninguém informou quantas pessoas na mesa'} />
-                <Tile label="Pedidos cancelados" value={String(data.canceled.orders)} note={data.canceled.orders ? `${brl(data.canceled.ordersCents)} em pedidos${data.canceled.tabs ? ` · ${plural(data.canceled.tabs, 'comanda cancelada', 'comandas canceladas')}` : ''}` : data.canceled.tabs ? plural(data.canceled.tabs, 'comanda cancelada', 'comandas canceladas') : undefined} />
-                <Tile label="Avaliação média" value={data.reviews.average == null ? '—' : data.reviews.average.toLocaleString('pt-BR', { minimumFractionDigits: 1 })} note={data.reviews.count ? plural(data.reviews.count, 'avaliação', 'avaliações') : 'Sem avaliações no período'} />
-              </div>
-
-              {data.period.days > 1 && (
-                <Card>
-                  <h2 className="font-display text-lg font-semibold">Faturamento por dia</h2>
-                  <p className="mb-3 text-sm text-muted">{view.bestDay && view.bestDay.totalCents > 0 ? `Melhor dia: ${weekday(view.bestDay.date)}, ${dateOnly(view.bestDay.date)}, com ${brl(view.bestDay.totalCents)}.` : 'Sem comandas pagas no período.'}</p>
-                  <Columns
-                    ariaLabel="Faturamento por dia" format={brl} highlight={view.bestDay && view.bestDay.totalCents > 0 ? view.bestDay.date : null}
-                    cols={data.byDay.map((d) => ({ key: d.date, label: `${weekday(d.date)} ${dateOnly(d.date).slice(0, 5)}`, axis: d.date.slice(8), value: d.totalCents, tip: `${weekday(d.date)}, ${dateOnly(d.date)}: ${brl(d.totalCents)} em ${plural(d.tabs, 'comanda', 'comandas')}` }))}
-                  />
-                </Card>
+          {SECTIONS.map((sec) => (
+            <SectionCard key={sec.id} sec={sec} sel={sel} setSel={setSel}>
+              {sec.id === 'financeiro' && (
+                <>
+                  {has('faturamento') && (
+                    <div className="rounded-2xl border border-line bg-soft/40 px-5 py-4">
+                      <p className="text-sm text-muted">Faturamento</p>
+                      <p className="mt-1 text-4xl font-semibold leading-none tracking-tight tabular-nums sm:text-5xl">{brl(r.totalCents)}</p>
+                      <p className="mt-3 text-sm text-muted">{plural(r.paidTabs, 'comanda paga', 'comandas pagas')} · {brl(r.subtotalCents)} em consumo + {brl(r.serviceFeeCents)} de taxa de serviço</p>
+                    </div>
+                  )}
+                  {(has('faturamento') || has('ticketPessoa') || has('cancelados')) && (
+                    <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+                      {has('faturamento') && <Tile label="Ticket médio por comanda" value={r.avgPerTabCents == null ? '—' : brl(r.avgPerTabCents)} />}
+                      {has('ticketPessoa') && <Tile label="Ticket médio por pessoa" value={r.avgPerPersonCents == null ? '—' : brl(r.avgPerPersonCents)}
+                        note={r.people > 0 ? `${plural(r.people, 'pessoa', 'pessoas')}${r.tabsWithoutPartySize ? ` · ${plural(r.tabsWithoutPartySize, 'comanda sem nº de pessoas ficou', 'comandas sem nº de pessoas ficaram')} de fora` : ''}` : 'Ninguém informou quantas pessoas na mesa'} />}
+                      {has('cancelados') && <Tile label="Pedidos cancelados" value={String(data.canceled.orders)} note={data.canceled.orders ? `${brl(data.canceled.ordersCents)} em pedidos${data.canceled.tabs ? ` · ${plural(data.canceled.tabs, 'comanda cancelada', 'comandas canceladas')}` : ''}` : data.canceled.tabs ? plural(data.canceled.tabs, 'comanda cancelada', 'comandas canceladas') : undefined} />}
+                    </div>
+                  )}
+                  {has('fatDia') && multiDay && (
+                    <Panel title="Faturamento por dia" hint={view.bestDay && view.bestDay.totalCents > 0 ? `Melhor dia: ${weekday(view.bestDay.date)}, ${dateOnly(view.bestDay.date)}, com ${brl(view.bestDay.totalCents)}.` : 'Sem comandas pagas no período.'}>
+                      <Columns
+                        ariaLabel="Faturamento por dia" format={brl} highlight={view.bestDay && view.bestDay.totalCents > 0 ? view.bestDay.date : null}
+                        cols={data.byDay.map((d) => ({ key: d.date, label: `${weekday(d.date)} ${dateOnly(d.date).slice(0, 5)}`, axis: d.date.slice(8), value: d.totalCents, tip: `${weekday(d.date)}, ${dateOnly(d.date)}: ${brl(d.totalCents)} em ${plural(d.tabs, 'comanda', 'comandas')}` }))}
+                      />
+                    </Panel>
+                  )}
+                  {has('fatDia') && !multiDay && <p className="text-sm text-muted">Faturamento por dia aparece quando o período tem mais de um dia.</p>}
+                  {has('horarios') && (
+                    <Panel title="Horários de pico" hint={view.peak ? `A casa enche às ${view.peak.hour}h: ${plural(view.peak.orders, 'pedido', 'pedidos')} nesse horário no período.` : 'Sem pedidos no período.'}>
+                      {view.hours.length > 0 && (
+                        <Columns
+                          ariaLabel="Pedidos por hora do dia" format={(n) => plural(n, 'pedido', 'pedidos')} highlight={view.peak ? String(view.peak.hour) : null} height={130}
+                          cols={view.hours.map((h) => ({ key: String(h.hour), label: `${h.hour}h`, axis: `${h.hour}`, value: h.orders, tip: `${h.hour}h às ${h.hour + 1}h: ${plural(h.orders, 'pedido', 'pedidos')}, ${brl(h.cents)}` }))}
+                        />
+                      )}
+                    </Panel>
+                  )}
+                  {has('pagamentos') && (
+                    <Panel title="Formas de pagamento" hint={`Pagamentos aprovados no período: ${brl(data.receivedCents)}.${data.rewards.count > 0 ? ` Fora disso, ${plural(data.rewards.count, 'prêmio da fidelidade', 'prêmios da fidelidade')} (${brl(data.rewards.cents)} de desconto): não é dinheiro recebido, mas a conta continua no faturamento.` : ''}`}>
+                      {data.byMethod.length === 0 ? <p className="text-sm text-muted">Nenhum pagamento no período.</p> : (
+                        <Ranked ariaLabel="Valor recebido por forma de pagamento" rows={data.byMethod.map((m) => ({
+                          key: m.method, name: METHOD_LABEL[m.method], value: m.cents, valueLabel: brl(m.cents),
+                          extra: `${plural(m.payments, 'pagamento', 'pagamentos')} · ${data.receivedCents ? Math.round((m.cents / data.receivedCents) * 100) : 0}% do total`,
+                        }))} />
+                      )}
+                    </Panel>
+                  )}
+                </>
               )}
 
-              <Card>
-                <h2 className="font-display text-lg font-semibold">Horários de pico</h2>
-                <p className="mb-3 text-sm text-muted">{view.peak ? `A casa enche às ${view.peak.hour}h: ${plural(view.peak.orders, 'pedido', 'pedidos')} nesse horário no período.` : 'Sem pedidos no período.'}</p>
-                {view.hours.length > 0 && (
-                  <Columns
-                    ariaLabel="Pedidos por hora do dia" format={(n) => plural(n, 'pedido', 'pedidos')} highlight={view.peak ? String(view.peak.hour) : null} height={130}
-                    cols={view.hours.map((h) => ({ key: String(h.hour), label: `${h.hour}h`, axis: `${h.hour}`, value: h.orders, tip: `${h.hour}h às ${h.hour + 1}h: ${plural(h.orders, 'pedido', 'pedidos')}, ${brl(h.cents)}` }))}
-                  />
-                )}
-              </Card>
+              {sec.id === 'clientes' && has('fidelizados') && (
+                extras ? (
+                  <div className="grid grid-cols-2 gap-3">
+                    <Tile label="Clientes fidelizados" value={extras.loyalty.total.toLocaleString('pt-BR')} note="Clientes do cartão de fidelidade" />
+                    <Tile label="Novos no período" value={extras.loyalty.newInPeriod.toLocaleString('pt-BR')} />
+                  </div>
+                ) : <Spinner />
+              )}
 
-              <div className="grid gap-5 lg:grid-cols-2">
-                <Card>
-                  <h2 className="font-display text-lg font-semibold">Formas de pagamento</h2>
-                  <p className="mb-3 text-sm text-muted">Pagamentos aprovados no período: {brl(data.receivedCents)}.{data.rewards.count > 0 && <> Fora disso, {plural(data.rewards.count, 'prêmio da fidelidade', 'prêmios da fidelidade')} ({brl(data.rewards.cents)} de desconto): não é dinheiro recebido, mas a conta continua no faturamento.</>}</p>
-                  {data.byMethod.length === 0 ? <p className="text-sm text-muted">Nenhum pagamento no período.</p> : (
-                    <Ranked ariaLabel="Valor recebido por forma de pagamento" rows={data.byMethod.map((m) => ({
-                      key: m.method, name: METHOD_LABEL[m.method], value: m.cents, valueLabel: brl(m.cents),
-                      extra: `${plural(m.payments, 'pagamento', 'pagamentos')} · ${data.receivedCents ? Math.round((m.cents / data.receivedCents) * 100) : 0}% do total`,
-                    }))} />
+              {sec.id === 'produtos' && (
+                <>
+                  {(has('totalVendido') || has('reposicoes')) && (
+                    <div className="grid grid-cols-2 gap-3">
+                      {has('totalVendido') && <Tile label="Total de itens pedidos" value={extras ? extras.products.totalUnits.toLocaleString('pt-BR') : '…'} note={extras ? `${plural(extras.products.distinct, 'produto diferente', 'produtos diferentes')}, sem cancelados` : undefined} />}
+                      {has('reposicoes') && (stockOn
+                        ? <Tile label="Reposições de estoque" value={extras?.restocks ? extras.restocks.count.toLocaleString('pt-BR') : '…'} note="Entradas de estoque no período" />
+                        : <Tile label="Reposições de estoque" value="—" note="O controle de estoque não está ligado nesta casa." />)}
+                    </div>
                   )}
-                </Card>
-                <Card>
-                  <h2 className="font-display text-lg font-semibold">Mais pedidos</h2>
-                  <p className="mb-3 text-sm text-muted">Por quantidade, sem os pedidos cancelados.</p>
-                  {data.topProducts.length === 0 ? <p className="text-sm text-muted">Nenhum pedido no período.</p> : (
-                    <Ranked ariaLabel="Itens mais pedidos" rows={data.topProducts.slice(0, 10).map((p, i) => ({ key: `${p.productId ?? p.name}-${i}`, name: p.name, value: p.quantity, valueLabel: `${p.quantity.toLocaleString('pt-BR')}×`, extra: brl(p.cents) }))} />
+                  {has('maisPedidos') && (
+                    <Panel title="Produtos mais pedidos" hint="Por quantidade, sem os pedidos cancelados.">
+                      {data.topProducts.length === 0 ? <p className="text-sm text-muted">Nenhum pedido no período.</p> : (
+                        <Ranked ariaLabel="Itens mais pedidos" rows={data.topProducts.slice(0, 10).map((p, i) => ({ key: `${p.productId ?? p.name}-${i}`, name: p.name, value: p.quantity, valueLabel: `${p.quantity.toLocaleString('pt-BR')}×`, extra: brl(p.cents) }))} />
+                      )}
+                    </Panel>
                   )}
-                </Card>
-              </div>
-            </>
-          )}
+                </>
+              )}
+
+              {sec.id === 'operacao' && (
+                <div className="grid grid-cols-2 gap-3">
+                  {has('mesasFechadas') && <Tile label="Mesas fechadas" value={r.paidTabs.toLocaleString('pt-BR')} note="Comandas pagas no período" />}
+                  {has('clientesMesa') && <Tile label="Pessoas por mesa" value={r.tabsWithPartySize > 0 ? (r.people / r.tabsWithPartySize).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) : '—'} note={r.tabsWithPartySize > 0 ? `Média nas ${plural(r.tabsWithPartySize, 'comanda', 'comandas')} que informaram` : 'Ninguém informou quantas pessoas na mesa'} />}
+                </div>
+              )}
+
+              {sec.id === 'avaliacoes' && (
+                <>
+                  {has('mediaAval') && <Tile label="Avaliação média" value={data.reviews.average == null ? '—' : data.reviews.average.toLocaleString('pt-BR', { minimumFractionDigits: 1 })} note={data.reviews.count ? plural(data.reviews.count, 'avaliação', 'avaliações') : 'Sem avaliações no período'} className="max-w-xs" />}
+                  {has('distribuicao') && (
+                    <Panel title="Distribuição das notas">
+                      {extras && data.reviews.count > 0 ? (
+                        <Ranked ariaLabel="Avaliações por nota" rows={[5, 4, 3, 2, 1].map((n) => ({ key: String(n), name: `${n} ${n === 1 ? 'estrela' : 'estrelas'}`, value: extras.reviews.distribution[String(n)] ?? 0, valueLabel: String(extras.reviews.distribution[String(n)] ?? 0), extra: `${Math.round(((extras.reviews.distribution[String(n)] ?? 0) / data.reviews.count) * 100)}% das avaliações` }))} />
+                      ) : <p className="text-sm text-muted">Sem avaliações no período.</p>}
+                    </Panel>
+                  )}
+                  {has('evolucao') && (
+                    <Panel title="Evolução da satisfação" hint="Nota média de cada dia, só nos dias com avaliação.">
+                      {multiDay && extras && data.reviews.count > 0 ? (
+                        <Columns
+                          ariaLabel="Nota média por dia" format={(n) => (n ? n.toLocaleString('pt-BR', { minimumFractionDigits: 1 }) : 'sem avaliações')} highlight={null} height={110} scaleMax={5}
+                          cols={extras.reviews.byDay.map((d) => ({ key: d.date, label: `${weekday(d.date)} ${dateOnly(d.date).slice(0, 5)}`, axis: d.date.slice(8), value: d.average ?? 0, tip: d.average == null ? `${weekday(d.date)}, ${dateOnly(d.date)}: sem avaliações` : `${weekday(d.date)}, ${dateOnly(d.date)}: nota ${d.average.toLocaleString('pt-BR', { minimumFractionDigits: 1 })} em ${plural(d.count, 'avaliação', 'avaliações')}` }))}
+                        />
+                      ) : <p className="text-sm text-muted">{data.reviews.count === 0 ? 'Sem avaliações no período.' : 'A evolução aparece quando o período tem mais de um dia.'}</p>}
+                    </Panel>
+                  )}
+                </>
+              )}
+            </SectionCard>
+          ))}
+
+          <details className="ui-card rounded-2xl p-4 sm:p-5">
+            <summary className="flex cursor-pointer items-center gap-2 text-[15px] font-semibold"><Info className="size-4 text-muted" aria-hidden /> Ainda sem dados no sistema</summary>
+            <p className="mt-2 text-sm text-muted">Estes indicadores existem no plano do Tappup, mas hoje o sistema não registra a informação. Eles não aparecem na tela nem na planilha para não mostrar número inventado.</p>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              {MISSING.map((g) => (
+                <div key={g.title}>
+                  <h3 className="text-sm font-semibold">{g.title}</h3>
+                  <ul className="mt-1.5 space-y-1.5">{g.items.map((i) => <li key={i.label} className="text-sm"><span>{i.label}</span><span className="block text-xs text-muted">{i.why}</span></li>)}</ul>
+                </div>
+              ))}
+            </div>
+          </details>
         </div>
       )}
     </>

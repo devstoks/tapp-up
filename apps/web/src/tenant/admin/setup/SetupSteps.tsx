@@ -199,7 +199,7 @@ export function TeamStep({ c }: { c: Ctx }) {
             <li key={p.email} className="rounded-2xl bg-ok-soft p-4">
               <p className="flex items-center gap-2 font-semibold text-ok"><Check className="size-4" aria-hidden /> {p.name} · {personRole(p)}</p>
               <p className="mt-1 text-sm text-ink/80">{p.email}. Passe esta senha temporária (ela só aparece agora; a pessoa troca no primeiro acesso):</p>
-              <div className="mt-2 flex items-center gap-2 rounded-xl bg-white p-2.5">
+              <div className="mt-2 flex items-center gap-2 rounded-xl bg-card p-2.5">
                 <code className="min-w-0 flex-1 break-all font-mono text-base">{p.tempPassword}</code>
                 <Button small onClick={() => void navigator.clipboard.writeText(p.tempPassword).then(() => toast('Senha copiada.'))}><Copy className="size-4" aria-hidden /> Copiar</Button>
               </div>

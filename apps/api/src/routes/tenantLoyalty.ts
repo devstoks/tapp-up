@@ -37,6 +37,8 @@ const listSchema = z.object({
   q: z.string().trim().max(40).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).max(100_000).default(0),
+  /** "recent": os que entraram por último primeiro (painel lateral do painel). O padrão segue por nome, como a tela Clientes sempre mostrou. */
+  sort: z.enum(['name', 'recent']).default('name'),
 })
 
 export function tenantLoyaltyRoutes({ db, events }: Ctx) {
@@ -67,7 +69,7 @@ export function tenantLoyaltyRoutes({ db, events }: Ctx) {
 
   r.get('/loyalty/customers', async (req, res) => {
     const companyId = req.tenant!.id
-    const { q, limit, offset } = parse(listSchema, req.query)
+    const { q, limit, offset, sort } = parse(listSchema, req.query)
     const digits = q ? q.replace(/\D/g, '') : ''
     const where = {
       companyId, anonymizedAt: null,
@@ -76,7 +78,7 @@ export function tenantLoyaltyRoutes({ db, events }: Ctx) {
     const program = await loadProgram(db, companyId)
     const since = new Date(Date.now() - 30 * 24 * 3600e3)
     const [rows, total, customers, stamps30, redeems30, ready] = await Promise.all([
-      db.loyaltyCustomer.findMany({ where, orderBy: [{ name: 'asc' }, { createdAt: 'asc' }], take: limit, skip: offset, select: { id: true, name: true, phone: true, createdAt: true } }),
+      db.loyaltyCustomer.findMany({ where, orderBy: sort === 'recent' ? [{ createdAt: 'desc' }, { id: 'desc' }] : [{ name: 'asc' }, { createdAt: 'asc' }], take: limit, skip: offset, select: { id: true, name: true, phone: true, createdAt: true } }),
       db.loyaltyCustomer.count({ where }),
       db.loyaltyCustomer.count({ where: { companyId, anonymizedAt: null } }),
       db.loyaltyLedger.count({ where: { companyId, kind: 'STAMP', createdAt: { gte: since } } }),

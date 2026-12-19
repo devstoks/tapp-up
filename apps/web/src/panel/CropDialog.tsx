@@ -207,6 +207,7 @@ export const CROP = {
   storePhoto: { aspect: 3 / 2, outW: 1500, outH: 1000, where: 'Foto da loja: primeira foto do Início', label: '1500 × 1000' },
   logo: { aspect: 1, outW: 512, outH: 512, format: 'png', round: true, where: 'Logo: Início, cabeçalho do Cardápio e menu do painel', label: '512 × 512' },
   favicon: { aspect: 1, outW: 256, outH: 256, format: 'png', where: 'Ícone da aba do navegador e da tela inicial do celular', label: '256 × 256' },
+  club: { aspect: 16 / 10, outW: 1280, outH: 800, where: 'Carrossel do Clube, no Perfil do cliente', label: '1280 × 800' },
   category: { aspect: 1, outW: 600, outH: 600, where: 'Atalho da categoria no Cardápio', label: '600 × 600' },
   option: { aspect: 1, outW: 800, outH: 800, where: 'Foto da opção do produto', label: '800 × 800' },
 } satisfies Record<string, CropSpec>

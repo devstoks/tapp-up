@@ -1,16 +1,16 @@
 import { mediaAt } from '../../lib/media'
 /**
- * Vitrine: o que o cliente vê no Início e no Cardápio do celular, numa LISTA na mesma ordem do app (cada tipo com a sua cor) e,
- * ao lado, a prévia do celular montada com as telas reais do app, que muda na hora.
+ * Vitrine: o que o cliente vê no Início e no Cardápio do celular, num card "Organização da Vitrine" com a lista na mesma ordem do app
+ * e, ao lado, a prévia do celular montada com as telas reais do app, que muda na hora.
  *
- *   Início (laranja) · Cardápio, de cima para baixo: banner do topo (azul) → categorias com foto (roxo) → fileiras (verde) e categorias
- *   (roxo), na ordem que você arrastar, com banners acima de uma categoria (azul) · Aparência (rosa).
+ *   Início · Cardápio, de cima para baixo (banner do topo → categorias com foto → fileiras e categorias na ordem que você arrastar,
+ *   com banners acima de uma categoria) · Clube de Fidelidade (carrossel de fotos do Perfil; só com o recurso ligado) · Aparência.
  *
  * Clicar num bloco abre o editor de lado, com Salvar e o aviso "Sair sem salvar?". Toda imagem passa pelo recorte antes de subir.
  */
 import {
-  ArrowDown, ArrowUp, CalendarDays, Check, Flame, GripVertical, Home, ImagePlus, LayoutGrid, Loader2, Lock, Moon, Palette, Pencil, Plus, Rows3,
-  Search, Smartphone, Sparkles, Sun, SunMoon, Trash2, X,
+  ArrowDown, ArrowUp, CalendarDays, Check, Eye, EyeOff, Flame, GripVertical, Home, ImagePlus, LayoutGrid, Loader2, Lock, Moon, Palette, Pencil, Plus, Rows3,
+  Search, Smartphone, Sparkles, SlidersHorizontal, Sun, SunMoon, Trash2, X,
 } from 'lucide-react'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from 'react'
 import { api, apiUpload, errMsg } from '../../lib/api'
@@ -21,9 +21,10 @@ import { Badge, Button, CancelButton, ErrorBox, Field, Input, Modal, PageHeader,
 import type { Category, TenantInfo } from '../types'
 import { useCompanyAuth } from './auth'
 import { CategoryArt, CategoryForm } from './CategoryForm'
+import { ClubDrawer, type ClubData } from './ClubDrawer'
 import {
-  ACTIONS, TONES, bannerStatus, whyHidden,
-  type Action, type Banner, type FocusKey, type PickProduct, type Placement, type Showcase, type Theme, type Tone, type VitrineData as Data,
+  ACTIONS, bannerName, bannerStatus, whyHidden,
+  type Action, type Banner, type FocusKey, type PickProduct, type Placement, type Showcase, type Theme, type VitrineData as Data,
 } from './vitrineShared'
 import type { PreviewMode, PreviewScreen } from './VitrinePreview'
 
@@ -84,10 +85,11 @@ function BannerForm({ data, placement, initial, above: aboveStart, onClose, onSa
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (photoOnly && !shown) return setError('O banner do Início é só a foto: escolha uma imagem.')
+    if (!shown && !title.trim() && !text.trim()) return setError('O banner precisa de uma imagem ou de um título. O resto é opcional.')
     setBusy(true)
     setError(null)
     const body = {
-      title: title.trim() || (photoOnly ? 'Foto do Início' : title), text: photoOnly ? null : text.trim() || null, action, ctaLabel: photoOnly || action === 'NONE' ? null : ctaLabel.trim() || null, active,
+      title: title.trim(), text: photoOnly ? null : text.trim() || null, action, ctaLabel: photoOnly || action === 'NONE' ? null : ctaLabel.trim() || null, active,
       productId: action === 'PRODUCT' ? productId || null : null, categoryId: action === 'CATEGORY' ? categoryId || null : null, url: action === 'LINK' ? url.trim() || null : null,
       startsOn: startsOn || null, endsOn: endsOn || null,
       ...(placement === 'MENU_MID' ? { aboveCategoryId: above || null } : {}),
@@ -135,11 +137,12 @@ function BannerForm({ data, placement, initial, above: aboveStart, onClose, onSa
         {photoOnly ? (
           <>
             <p className="rounded-xl bg-soft px-3 py-2.5 text-sm text-muted">O banner do Início é só a foto, de ponta a ponta, com o logo e o nome da loja por cima. Sem texto e sem botão.</p>
-            <Field label="Nome (só para você)" hint="Para achar na lista. O cliente não vê.">{(id) => <Input id={id} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={60} placeholder="Ex.: Salão à noite" />}</Field>
+            <Field label="Nome (opcional, só para você)" hint="Para achar na lista. O cliente não vê.">{(id) => <Input id={id} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={60} placeholder="Ex.: Salão à noite" />}</Field>
           </>
         ) : (
           <>
-            <Field label="Título" hint="Curto e direto. Ex.: Combo de Natal.">{(id) => <Input id={id} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={60} required />}</Field>
+            <p className="rounded-xl bg-soft px-3 py-2.5 text-sm text-muted">Título, texto e botão são opcionais: o banner pode ser só a imagem, como um cartaz.</p>
+            <Field label="Título (opcional)" hint="Curto e direto. Ex.: Combo de Natal.">{(id) => <Input id={id} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={60} />}</Field>
             <Field label="Texto (opcional)" hint="Uma frase. Ex.: Café + bolo por R$ 19,90.">{(id) => <Textarea id={id} rows={2} className="min-h-0" value={text} onChange={(e) => setText(e.target.value)} maxLength={140} />}</Field>
           </>
         )}
@@ -184,7 +187,7 @@ function BannerForm({ data, placement, initial, above: aboveStart, onClose, onSa
       </form>
       {cropFile && <CropDialog file={cropFile} spec={CROP_OF[placement]} title="Recortar o banner" onCancel={() => setCropFile(null)} onDone={(b) => { setBlob(b); setRemoveImage(false); setCropFile(null) }} />}
       {del && initial && (
-        <Modal title={`Excluir "${initial.title}"?`} onClose={() => setDel(false)} dirty={false}>
+        <Modal title={`Excluir "${bannerName(initial)}"?`} onClose={() => setDel(false)} dirty={false}>
           <p className="text-sm text-muted">O banner e a imagem dele saem de vez. Se só quer parar de mostrar por um tempo, é melhor desligar.</p>
           <div className="mt-4 flex justify-end gap-2">
             <Button onClick={() => setDel(false)}>Voltar</Button>
@@ -228,15 +231,15 @@ function BannerList({ data, place, reload, onClose, onEdit }: { data: Data; plac
             const st = bannerStatus(b)
             return (
               <li key={b.id} className="flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-card p-2.5">
-                <button type="button" onClick={() => onEdit(b)} className={cx('w-28 shrink-0 overflow-hidden rounded-lg bg-soft', RATIO[place])} aria-label={`Editar ${b.title}`}>
+                <button type="button" onClick={() => onEdit(b)} className={cx('w-28 shrink-0 overflow-hidden rounded-lg bg-soft', RATIO[place])} aria-label={`Editar ${bannerName(b)}`}>
                   {b.imageUrl ? <img src={mediaAt(b.imageUrl, 480)} alt="" loading="lazy" className={cx('size-full object-cover', !b.live && 'opacity-60')} /> : <span className="grid size-full place-items-center text-muted"><ImagePlus className="size-5" aria-hidden /></span>}
                 </button>
-                <div className="min-w-0 flex-1 basis-32"><p className="truncate font-semibold">{b.title}</p><Badge tone={st.tone}>{st.label}</Badge></div>
+                <div className="min-w-0 flex-1 basis-32"><p className="truncate font-semibold">{bannerName(b)}</p><Badge tone={st.tone}>{st.label}</Badge></div>
                 <div className="flex items-center gap-1">
-                  <button onClick={() => move(i, -1)} disabled={i === 0} aria-label={`Subir ${b.title}`} className="rounded-lg p-2 text-muted hover:bg-soft disabled:opacity-30"><ArrowUp className="size-4" aria-hidden /></button>
-                  <button onClick={() => move(i, 1)} disabled={i === list.length - 1} aria-label={`Descer ${b.title}`} className="rounded-lg p-2 text-muted hover:bg-soft disabled:opacity-30"><ArrowDown className="size-4" aria-hidden /></button>
-                  <Switch checked={b.active} onChange={(v) => void run(() => api(`/tenant/admin/vitrine/banners/${b.id}`, { method: 'PATCH', body: { active: v } }))} label={`Banner ${b.title} ligado`} />
-                  <button onClick={() => onEdit(b)} aria-label={`Editar ${b.title}`} className="rounded-lg p-2 text-muted hover:bg-soft"><Pencil className="size-4" aria-hidden /></button>
+                  <button onClick={() => move(i, -1)} disabled={i === 0} aria-label={`Subir ${bannerName(b)}`} className="rounded-lg p-2 text-muted hover:bg-soft disabled:opacity-30"><ArrowUp className="size-4" aria-hidden /></button>
+                  <button onClick={() => move(i, 1)} disabled={i === list.length - 1} aria-label={`Descer ${bannerName(b)}`} className="rounded-lg p-2 text-muted hover:bg-soft disabled:opacity-30"><ArrowDown className="size-4" aria-hidden /></button>
+                  <Switch checked={b.active} onChange={(v) => void run(() => api(`/tenant/admin/vitrine/banners/${b.id}`, { method: 'PATCH', body: { active: v } }))} label={`${bannerName(b)} ligado`} />
+                  <button onClick={() => onEdit(b)} aria-label={`Editar ${bannerName(b)}`} className="rounded-lg p-2 text-muted hover:bg-soft"><Pencil className="size-4" aria-hidden /></button>
                 </div>
               </li>
             )
@@ -354,7 +357,7 @@ function ShowcaseForm({ data, initial, reload, onClose, onSaved }: { data: Data;
       <form id="showcase-form" onSubmit={submit} className="space-y-4">
         <Field label="Título da fileira" hint="O que o cliente lê acima da fileira. Ex.: Combos especiais, Para o dia a dia.">{(id) => <Input id={id} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={40} required />}</Field>
         {builtin && (
-          <div role="tablist" aria-label="Como escolher os produtos" className="inline-flex gap-1 rounded-full bg-[#e8e8ed] p-1">
+          <div role="tablist" aria-label="Como escolher os produtos" className="inline-flex gap-1 rounded-full bg-soft p-1">
             {([['AUTO', 'Automático'], ['MANUAL', 'Escolher à mão']] as const).map(([m, label]) => (
               <button key={m} role="tab" type="button" aria-selected={mode === m} onClick={() => setMode(m)}
                 className={cx('inline-flex min-h-10 items-center rounded-full px-4 text-[15px] font-semibold transition', mode === m ? 'bg-card text-ink shadow-[0_1px_3px_rgba(0,0,0,0.12)]' : 'text-muted hover:text-ink')}>{label}</button>
@@ -425,7 +428,7 @@ function Swatch({ kind }: { kind: Theme }) {
     <span aria-hidden className="relative block h-full w-full" style={{ background: bg }}>
       <span className="absolute left-2 top-2 h-1.5 w-9 rounded-full" style={{ background: ink }} />
       <span className="absolute left-2 top-5 h-4 w-12 rounded-md" style={{ background: card, boxShadow: '0 0 0 1px rgba(128,128,128,.25)' }} />
-      <span className="absolute bottom-1.5 right-2 size-3.5 rounded-full" style={{ background: 'var(--color-accent)' }} />
+      <span className="absolute bottom-1.5 right-2 size-3.5 rounded-full" style={{ background: 'var(--co-accent, #f08a24)' }} />
     </span>
   )
   const dark = mock('#0f0e0d', '#f5f1ec', '#1a1816')
@@ -452,7 +455,6 @@ function ThemeDrawer({ data, reload, onClose }: { data: Data; reload: () => Prom
     ['LIGHT', 'Claro', 'Fundo claro com um toque da cor da loja. Bom para lugares claros e para a tarde.', Sun],
     ['AUTO', 'Automático', 'Cada cliente vê o que o celular dele usa: claro de dia, escuro à noite.', SunMoon],
   ]
-  const t = TONES.theme
   return (
     <Modal side title="Aparência do cardápio" onClose={onClose} dirty={false} footer={<div className="flex justify-end"><Button onClick={onClose}>Fechar</Button></div>}>
       <p className="mb-3 text-sm text-muted">Cores de todo o app do cliente. A cor principal é a da sua loja (Ajustes). Ao trocar aqui, todos os celulares passam a usar a nova aparência; depois disso o cliente pode trocar de novo no Perfil. Vale na hora.</p>
@@ -460,11 +462,11 @@ function ThemeDrawer({ data, reload, onClose }: { data: Data; reload: () => Prom
         {opts.map(([val, title, help, Icon]) => {
           const on = data.theme === val
           return (
-            <label key={val} className={cx('flex items-center gap-3 rounded-2xl border-2 p-3 transition', isOwner ? 'cursor-pointer hover:bg-soft/60' : 'cursor-not-allowed opacity-70')} style={on ? { borderColor: t.main, background: t.soft } : { borderColor: 'var(--color-line)', background: '#fff' }}>
+            <label key={val} className={cx('flex items-center gap-3 rounded-2xl border-2 p-3 transition', isOwner ? 'cursor-pointer hover:bg-soft/60' : 'cursor-not-allowed opacity-70')} style={on ? { borderColor: 'var(--color-accent)', background: 'var(--color-accent-soft)' } : { borderColor: 'var(--color-line)', background: 'var(--color-card)' }}>
               <input type="radio" name="tema-cardapio" className="sr-only" disabled={!isOwner} checked={on} onChange={() => void run(() => api('/tenant/admin/settings', { method: 'PUT', body: { menuTheme: val } }), 'Aparência atualizada.')} />
               <span className="w-28 shrink-0"><Swatch kind={val} /></span>
               <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-2 text-[15px] font-semibold"><Icon className="size-4" aria-hidden />{title}{on && <span className="ml-auto inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold text-white" style={{ background: t.main }}><Check className="size-3" aria-hidden /> Em uso</span>}</span>
+                <span className="flex items-center gap-2 text-[15px] font-semibold"><Icon className="size-4" aria-hidden />{title}{on && <span className="ml-auto inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold" style={{ background: 'var(--color-accent)', color: 'var(--color-on-accent)' }}><Check className="size-3" aria-hidden /> Em uso</span>}</span>
                 <span className="block text-[13px] leading-snug text-muted">{help}</span>
               </span>
             </label>
@@ -478,50 +480,57 @@ function ThemeDrawer({ data, reload, onClose }: { data: Data; reload: () => Prom
 
 // ───────────────────────────── A lista (linha colorida) ─────────────────────────────
 
-type Kind = 'home' | 'banner' | 'fileira' | 'categoria' | 'aparencia'
-const ROW_TONE: Record<Kind, Tone> = { home: TONES.home, banner: TONES.top, fileira: TONES.shelves, categoria: TONES.cats, aparencia: TONES.theme }
-const ROW_TAG: Record<Kind, string> = { home: 'Início', banner: 'Banner', fileira: 'Fileira', categoria: 'Categoria', aparencia: 'Aparência' }
+type Kind = 'home' | 'banner' | 'fileira' | 'categoria' | 'clube' | 'aparencia'
+const ROW_TAG: Record<Kind, string> = { home: 'Início', banner: 'Banner', fileira: 'Fileira', categoria: 'Categoria', clube: 'Clube', aparencia: 'Aparência' }
 
+type RowStatus = { tone: 'ok' | 'neutral' | 'warn'; label: string }
 type RowProps = {
-  kind: Kind; n?: number; title: string; sub: string; img?: ReactNode; status?: { tone: 'ok' | 'neutral' | 'warn'; label: string }
+  kind: Kind; n?: number; title: string; sub: string; img?: ReactNode; status?: RowStatus
   indent?: boolean; locked?: boolean; draggable?: boolean; testid?: string
   onEdit: () => void; onFocus: () => void; extra?: ReactNode
+  /** Texto e ícone do botão (padrão: Editar). */
+  editLabel?: string; editIcon?: ReactNode
   dnd?: { onDragStart: () => void; onDragOver: (e: DragEvent) => void; onDrop: () => void; onDragEnd: () => void; dragging: boolean; over: boolean }
   onMove?: (dir: -1 | 1) => void
 }
 
+/** Estado da linha: verde com olho (no ar), âmbar com olho riscado (oculto/desligado), vermelho (falta a foto). */
+function StatusPill({ status }: { status: RowStatus }) {
+  const noPhoto = status.label === 'Sem foto'
+  const cls = noPhoto ? 'bg-bad-soft text-bad' : status.tone === 'ok' ? 'bg-ok-soft text-ok' : status.tone === 'warn' ? 'bg-warn-soft text-warn' : 'bg-soft text-muted'
+  const Icon = noPhoto ? null : status.tone === 'ok' ? Eye : EyeOff
+  return <span className={cx('hidden h-7 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] font-semibold sm:inline-flex', cls)}>{Icon && <Icon className="size-3.5" aria-hidden />}{status.label}</span>
+}
+
 function Row(p: RowProps) {
-  const t = ROW_TONE[p.kind]
-  const statusStyle = p.status?.tone === 'ok' ? 'bg-[#E2F3E8] text-[#17623A]' : p.status?.tone === 'warn' ? 'bg-[#FDF0D9] text-[#7A4B00]' : 'bg-[#EEF0EE] text-[#4A504C]'
   return (
     <li
       data-testid={p.testid ?? 'vitrine-row'} data-kind={p.kind}
       onMouseEnter={p.onFocus} onFocusCapture={p.onFocus}
       draggable={p.draggable} onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; p.dnd?.onDragStart() }} onDragOver={p.dnd?.onDragOver} onDrop={(e) => { e.preventDefault(); p.dnd?.onDrop() }} onDragEnd={p.dnd?.onDragEnd}
-      className={cx('flex min-h-[76px] items-center gap-2 rounded-2xl border px-2 py-2.5 transition sm:gap-3 sm:px-3', p.indent && 'ml-4 md:ml-9', p.dnd?.dragging && 'opacity-40', p.dnd?.over && 'ring-2 ring-offset-2')}
-      style={{ borderColor: t.main + '55', background: t.soft + '99', ...(p.dnd?.over ? ({ '--tw-ring-color': t.main } as React.CSSProperties) : null) }}
+      className={cx('flex min-h-[76px] items-center gap-2 rounded-2xl border border-line bg-soft/50 px-2 py-2.5 transition hover:border-edge sm:gap-3 sm:px-3', p.indent && 'ml-4 md:ml-9', p.dnd?.dragging && 'opacity-40', p.dnd?.over && 'border-[var(--color-accent)] ring-2 ring-[var(--color-accent)] ring-offset-2 ring-offset-[var(--color-card)]')}
     >
       {p.draggable ? (
-        <button type="button" aria-label={`Mudar a ordem de ${p.title} (setas para cima e para baixo)`} className="grid h-10 w-6 shrink-0 cursor-grab place-items-center rounded-lg text-muted hover:bg-white/70 active:cursor-grabbing"
+        <button type="button" aria-label={`Mudar a ordem de ${p.title} (setas para cima e para baixo)`} className="grid h-10 w-6 shrink-0 cursor-grab place-items-center rounded-lg text-muted hover:bg-soft hover:text-ink active:cursor-grabbing"
           onKeyDown={(e) => { if (e.key === 'ArrowUp') { e.preventDefault(); p.onMove?.(-1) } if (e.key === 'ArrowDown') { e.preventDefault(); p.onMove?.(1) } }}>
           <GripVertical className="size-5" aria-hidden />
         </button>
-      ) : <span className="grid h-10 w-6 shrink-0 place-items-center text-muted" title={p.locked ? 'Fica sempre aqui' : undefined}>{p.locked && <Lock className="size-4" aria-hidden />}</span>}
-      {p.n !== undefined && <span className="hidden size-7 shrink-0 place-items-center rounded-full text-[13px] font-bold text-white sm:grid" style={{ background: t.ink }}>{p.n}</span>}
-       {p.img ?? <span className="grid h-10 w-12 shrink-0 place-items-center rounded-xl sm:h-[46px] sm:w-16" style={{ background: t.soft, color: t.ink }}>{p.kind === 'categoria' ? <LayoutGrid className="size-5" aria-hidden /> : <Rows3 className="size-5" aria-hidden />}</span>}
+      ) : <span className="grid h-10 w-6 shrink-0 place-items-center text-muted" title={p.locked ? 'Fica sempre aqui' : undefined}>{p.locked ? <Lock className="size-4" aria-hidden /> : <GripVertical className="size-5 opacity-25" aria-hidden />}</span>}
+      {p.n !== undefined && <span className="hidden size-8 shrink-0 place-items-center rounded-full border border-edge bg-card text-[12.5px] font-semibold tabular-nums text-muted sm:grid">{String(p.n).padStart(2, '0')}</span>}
+      {p.img ?? <span className="grid h-10 w-12 shrink-0 place-items-center rounded-xl border border-line bg-card text-muted sm:h-[46px] sm:w-16">{p.kind === 'categoria' ? <LayoutGrid className="size-5" aria-hidden /> : <Rows3 className="size-5" aria-hidden />}</span>}
       <button type="button" onClick={p.onEdit} className="min-w-0 flex-1 text-left">
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5"><span className="text-[15px] font-bold leading-tight sm:text-[16px]">{p.title}</span><span className="rounded-full px-2 py-0.5 text-xs font-bold" style={{ background: t.soft, color: t.ink, boxShadow: `inset 0 0 0 1px ${t.main}40` }}>{ROW_TAG[p.kind]}</span></span>
-        <span className="block truncate text-sm text-[#4A504C]">{p.sub}</span>
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5"><span className="text-[15px] font-semibold leading-tight sm:text-[16px]">{p.title}</span><span className="rounded-full border border-edge px-2 py-0.5 text-xs font-medium text-muted">{ROW_TAG[p.kind]}</span></span>
+        <span className="block truncate text-sm text-muted">{p.sub}</span>
       </button>
-      {p.status && <span className={cx('hidden h-7 shrink-0 items-center rounded-full px-3 text-[13px] font-bold sm:inline-flex', statusStyle)}>{p.status.label}</span>}
+      {p.status && <StatusPill status={p.status} />}
       {p.extra}
-      <button type="button" onClick={p.onEdit} className="shrink-0 px-1 py-2 text-[15px] font-bold" style={{ color: t.ink }} aria-label={`Editar ${p.title}`}>Editar</button>
+      <Button small type="button" onClick={p.onEdit} aria-label={`${p.editLabel ?? 'Editar'} ${p.title}`} className="shrink-0">{p.editIcon ?? <Pencil className="size-4" aria-hidden />}<span className="hidden sm:inline">{p.editLabel ?? 'Editar'}</span></Button>
     </li>
   )
 }
 
 const thumb = (url: string | null | undefined, ratio = 'h-10 w-12 sm:h-[46px] sm:w-16') => (
-  <span className={cx('shrink-0 overflow-hidden rounded-xl bg-soft', ratio)}>{url ? <img src={mediaAt(url, 480)} alt="" loading="lazy" className="size-full object-cover" /> : <span className="grid size-full place-items-center text-muted"><ImagePlus className="size-4" aria-hidden /></span>}</span>
+  <span className={cx('shrink-0 overflow-hidden rounded-xl border border-line bg-card', ratio)}>{url ? <img src={mediaAt(url, 480)} alt="" loading="lazy" className="size-full object-cover" /> : <span className="grid size-full place-items-center text-muted"><ImagePlus className="size-4" aria-hidden /></span>}</span>
 )
 
 // ───────────────────────────── Página ─────────────────────────────
@@ -533,6 +542,7 @@ type Editing =
   | { t: 'cats' }
   | { t: 'cat'; cat?: Category; back?: boolean }
   | { t: 'theme' }
+  | { t: 'club' }
 
 function VitrineBody({ data, reload, loading, tenant }: { data: Data; reload: () => Promise<unknown>; loading: boolean; tenant: TenantInfo }) {
   const toast = useToast()
@@ -545,6 +555,9 @@ function VitrineBody({ data, reload, loading, tenant }: { data: Data; reload: ()
   })
   const [phone, setPhone] = useState(false)
   const [edit, setEdit] = useState<Editing | null>(null)
+  // Carrossel do Clube: só existe com o recurso de fidelidade ligado
+  const hasClub = tenant.features.includes('loyalty')
+  const club = useLoad(() => (hasClub ? api<ClubData>('/tenant/admin/vitrine/club') : Promise.resolve(null)), [hasClub])
   useEffect(() => { if (data.theme === 'DARK') setMode('dark'); else if (data.theme === 'LIGHT') setMode('light') }, [data.theme])
 
   // Ordem dos blocos (fileiras + categorias). Arrastar muda só aqui; "Salvar ordem" grava.
@@ -614,7 +627,7 @@ function VitrineBody({ data, reload, loading, tenant }: { data: Data; reload: ()
 
   const bannerRow = (b: Banner, indent: boolean) => (
     <Row key={b.id} kind="banner" indent={indent} title={b.aboveCategoryId && byCat.get(b.aboveCategoryId) ? `Banner acima de ${byCat.get(b.aboveCategoryId)!.name}` : 'Banner no meio do Cardápio'}
-      sub={`${b.title}${b.endsOn ? ` · até ${b.endsOn.slice(8, 10)}/${b.endsOn.slice(5, 7)}` : ''}`} img={thumb(b.imageUrl)} status={bannerStatus(b)} testid="vitrine-banner-row"
+      sub={`${bannerName(b)}${b.endsOn ? ` · até ${b.endsOn.slice(8, 10)}/${b.endsOn.slice(5, 7)}` : ''}`} img={thumb(b.imageUrl)} status={bannerStatus(b)} testid="vitrine-banner-row"
       onEdit={() => setEdit({ t: 'banner', place: 'MENU_MID', banner: b })} onFocus={() => focusOn('mid')} />
   )
 
@@ -625,16 +638,18 @@ function VitrineBody({ data, reload, loading, tenant }: { data: Data; reload: ()
     </Suspense>
   )
 
-  const group = (k: 'home' | 'top' | 'theme', title: string, hint: string, children: ReactNode, actions?: ReactNode) => (
-    <section aria-label={title} className="rounded-3xl border border-line bg-card p-4 shadow-[0_2px_10px_rgba(40,25,10,0.05)] md:p-5">
-      <header className="mb-3 flex flex-wrap items-end justify-between gap-3">
-        <div><h2 className="font-display text-xl font-semibold">{title}</h2><p className="text-sm text-muted">{hint}</p></div>
-        {actions}
+  /** Um bloco do card "Organização da Vitrine": título, explicação, botões de criar e a lista. */
+  const group = (k: 'home' | 'top' | 'club' | 'theme', title: string, hint: string, children: ReactNode, actions?: ReactNode) => (
+    <section aria-label={title} data-testid={`vitrine-group-${k}`}>
+      <header className="mb-3">
+        <h3 className="font-display text-[17px] font-semibold">{title}</h3>
+        <p className="text-sm text-muted">{hint}</p>
       </header>
-      <ul className="space-y-2">{children}</ul>
+      {actions && <div className="mb-3">{actions}</div>}
+      <ul className="space-y-2.5">{children}</ul>
       {k === 'top' && changed && (
-        <div role="status" className="sticky bottom-3 z-10 mt-3 flex flex-wrap items-center gap-3 rounded-2xl border border-[#E8B04A] bg-[#FFF6E5] px-4 py-3 shadow-[0_8px_24px_rgba(0,0,0,0.12)]" data-testid="order-bar">
-          <p className="min-w-0 flex-1 text-[15px] font-medium text-[#6B4300]">{orderMsg()}</p>
+        <div role="status" className="sticky bottom-3 z-10 mt-3 flex flex-wrap items-center gap-3 rounded-2xl border border-warn/40 bg-warn-soft px-4 py-3 shadow-[0_8px_24px_rgba(0,0,0,0.25)]" data-testid="order-bar">
+          <p className="min-w-0 flex-1 text-[15px] font-medium text-warn">{orderMsg()}</p>
           <Button small onClick={() => setOrder(saved)}>Desfazer</Button>
           <Button small variant="primary" loading={savingOrder} onClick={() => void saveOrder()}>Salvar ordem</Button>
         </div>
@@ -644,18 +659,20 @@ function VitrineBody({ data, reload, loading, tenant }: { data: Data; reload: ()
 
   return (
     <>
-      <PageHeader title="Vitrine" subtitle="O que o cliente vê no Início e no Cardápio. Clique num bloco para editar. A ordem da lista é a ordem do app."
+      <PageHeader title="Vitrine" subtitle="Gerencie e organize o que o cliente vê na tela inicial e no cardápio do aplicativo."
         actions={<Button className="min-[1180px]:hidden" onClick={() => setPhone(true)}><Smartphone className="size-4" aria-hidden /> Ver no celular</Button>} />
       <div className="grid items-start gap-6 min-[1180px]:grid-cols-[minmax(0,1fr)_380px]">
-        <div className="min-w-0 space-y-5">
-          {group('home', 'Início', 'Banner de ponta a ponta no topo da tela inicial. Só foto, sem texto.', (
+        <div className="ui-card min-w-0 space-y-8 rounded-3xl p-4 md:p-6">
+          <h2 className="font-display text-[22px] font-semibold">Organização da Vitrine</h2>
+          {group('home', 'Destaques e Banners (Início)', 'Banner de ponta a ponta no topo da tela inicial. Só foto, sem texto.', (
             <Row kind="home" title="Banner do Início" testid="vitrine-home-row"
               sub={`${data.storeBannerUrl ? 'Foto da loja' : 'Sem foto da loja'}${homeLive.length ? ` + ${homeLive.length} ${homeLive.length === 1 ? 'foto' : 'fotos'}` : ''}${(data.storeBannerUrl ? 1 : 0) + homeLive.length > 1 ? ' · passa sozinho a cada 5 s' : ''}`}
               img={thumb(homeLive[0]?.imageUrl ?? data.storeBannerUrl)} status={(data.storeBannerUrl || homeLive.length) ? { tone: 'ok', label: 'No ar' } : { tone: 'warn', label: 'Sem foto' }}
+              editLabel="Editar banner" editIcon={<SlidersHorizontal className="size-4" aria-hidden />}
               onEdit={() => setEdit({ t: 'list', place: 'HOME' })} onFocus={() => focusOn('home')} />
           ))}
 
-          {group('top', 'Cardápio, de cima para baixo', 'Arraste pela alça para mudar a ordem. Vale para fileiras e categorias.', (
+          {group('top', 'Organização do Cardápio (ordem de exibição)', 'Arraste pela alça para mudar a ordem. Vale para fileiras e categorias.', (
             <>
               <Row kind="banner" n={1} title="Banner do topo" locked testid="vitrine-top-row"
                 sub={topLive.length ? `${topLive.length} ${topLive.length === 1 ? 'banner' : 'banners'}${topLive.length > 1 ? ' · vira carrossel' : ''}` : 'Nenhum no ar: o Cardápio começa pelas categorias'}
@@ -677,7 +694,7 @@ function VitrineBody({ data, reload, loading, tenant }: { data: Data; reload: ()
                     <Row key={k} kind="fileira" n={n} title={s.title} draggable dnd={dnd} onMove={(d) => moveKey(k, d)} testid="vitrine-shelf-row"
                       sub={s.mode === 'AUTO' ? (s.kind === 'BEST_SELLERS' ? `Automático · os ${data.rules.autoLimit} que mais saíram em ${data.rules.bestSellersDays} dias` : `Automático · cadastrados nos últimos ${data.rules.newsDays} dias`) : `Escolhida à mão · ${s.productIds.length} ${s.productIds.length === 1 ? 'produto' : 'produtos'}`}
                       img={thumb(s.preview[0]?.imageUrl)} status={!s.active ? { tone: 'neutral', label: 'Desligada' } : hidden ? { tone: 'warn', label: 'Não aparece' } : { tone: 'ok', label: 'No ar' }}
-                      extra={s.kind === 'BEST_SELLERS' ? <Flame className="hidden size-4 shrink-0 text-[#1F9D55] sm:block" aria-hidden /> : s.kind === 'NEWS' ? <Sparkles className="hidden size-4 shrink-0 text-[#1F9D55] sm:block" aria-hidden /> : undefined}
+                      extra={s.kind === 'BEST_SELLERS' ? <Flame className="hidden size-4 shrink-0 text-ok sm:block" aria-hidden /> : s.kind === 'NEWS' ? <Sparkles className="hidden size-4 shrink-0 text-ok sm:block" aria-hidden /> : undefined}
                       onEdit={() => setEdit({ t: 'showcase', showcase: s })} onFocus={() => focusOn(`shelf:${s.id}`)} />
                   )
                 }
@@ -694,7 +711,7 @@ function VitrineBody({ data, reload, loading, tenant }: { data: Data; reload: ()
                         sub={`Categoria · ${count} ${count === 1 ? 'produto' : 'produtos'}`}
                         img={<CategoryArt imageUrl={c.imageUrl} iconKey={c.iconKey} iconTone={c.iconTone} size={46} className="rounded-xl" />}
                         status={c.imageUrl || c.iconKey ? undefined : { tone: 'warn', label: 'Sem foto' }}
-                        extra={<button type="button" onClick={() => setEdit({ t: 'banner', place: 'MENU_MID', above: c.id })} className="hidden shrink-0 rounded-full border border-dashed px-2.5 py-1 text-xs font-bold md:inline-flex" style={{ borderColor: TONES.top.main, color: TONES.top.ink }} aria-label={`Pôr um banner acima de ${c.name}`}>+ Banner acima</button>}
+                        extra={<button type="button" onClick={() => setEdit({ t: 'banner', place: 'MENU_MID', above: c.id })} className="hidden shrink-0 rounded-full border border-dashed border-edge px-2.5 py-1 text-xs font-semibold text-muted transition hover:border-[var(--color-accent)] hover:text-[var(--color-accent-ink)] md:inline-flex" aria-label={`Pôr um banner acima de ${c.name}`}>+ Banner acima</button>}
                         onEdit={() => setEdit({ t: 'cat', cat: c as Category })} onFocus={() => focusOn(`cat:${c.id}`)} />
                     </ul>
                   </li>
@@ -704,21 +721,31 @@ function VitrineBody({ data, reload, loading, tenant }: { data: Data; reload: ()
             </>
           ), (
             <div className="flex flex-wrap gap-2">
-              <Button small onClick={() => setEdit({ t: 'banner', place: 'MENU_MID' })}><Plus className="size-4" aria-hidden /> Banner</Button>
-              <Button small disabled={data.showcases.filter((s) => s.kind === 'CUSTOM').length >= data.rules.maxCustom} onClick={() => setEdit({ t: 'showcase' })}><Plus className="size-4" aria-hidden /> Fileira de produtos</Button>
-              <Button small onClick={() => setEdit({ t: 'cat' })}><Plus className="size-4" aria-hidden /> Categoria</Button>
+              <Button small onClick={() => setEdit({ t: 'banner', place: 'MENU_MID' })}><Plus className="size-4" aria-hidden /> Adicionar banner</Button>
+              <Button small disabled={data.showcases.filter((s) => s.kind === 'CUSTOM').length >= data.rules.maxCustom} onClick={() => setEdit({ t: 'showcase' })}><Plus className="size-4" aria-hidden /> Criar fileira</Button>
+              <Button small onClick={() => setEdit({ t: 'cat' })}><Plus className="size-4" aria-hidden /> Nova categoria</Button>
             </div>
           ))}
 
-          {group('theme', 'Aparência', 'Cores de todo o app do cliente.', (
+          {hasClub && group('club', 'Clube de Fidelidade', 'Fotos que passam no topo do Clube, no Perfil do cliente.', (
+            <Row kind="clube" title="Carrossel do Clube" testid="vitrine-club-row"
+              sub={club.data?.images.length ? `${club.data.images.length} ${club.data.images.length === 1 ? 'foto' : 'fotos'}${club.data.images.length > 1 ? ' · passa sozinho' : ''} · ${bytesLabel(club.data.storage.usedBytes)} de ${bytesLabel(club.data.storage.quotaBytes)} em uso` : 'Sem fotos: o Clube aparece só com o cartão de carimbos'}
+              img={club.data?.images[0] ? thumb(club.data.images[0].url) : undefined}
+              status={club.data?.images.length ? { tone: 'ok', label: 'No ar' } : { tone: 'neutral', label: 'Vazio' }}
+              editLabel="Personalizar" editIcon={<SlidersHorizontal className="size-4" aria-hidden />}
+              onEdit={() => setEdit({ t: 'club' })} onFocus={() => undefined} />
+          ))}
+
+          {group('theme', 'Aparência e Identidade Visual', 'Visual e temas do aplicativo do cliente.', (
             <Row kind="aparencia" title={`Tema do cardápio: ${data.theme === 'DARK' ? 'Escuro' : data.theme === 'LIGHT' ? 'Claro' : 'Automático'}`} testid="vitrine-theme-row"
               sub="O cliente pode trocar no Perfil até a casa mudar o tema." img={<span className="w-16 shrink-0"><Swatch kind={data.theme} /></span>}
+              editLabel="Personalizar aparência" editIcon={<Pencil className="size-4" aria-hidden />}
               onEdit={() => setEdit({ t: 'theme' })} onFocus={() => focusOn('theme')} />
           ))}
           {loading && <p className="flex items-center gap-2 text-sm text-muted"><Loader2 className="size-4 animate-spin" aria-hidden /> Atualizando…</p>}
         </div>
 
-        <aside aria-label="Prévia do celular" className="sticky top-4 hidden max-h-[calc(100dvh-2rem)] self-start overflow-y-auto rounded-3xl border border-line bg-card p-3.5 shadow-[0_2px_10px_rgba(40,25,10,0.06)] min-[1180px]:block" data-testid="vitrine-preview">
+        <aside aria-label="Prévia do celular" className="ui-card sticky top-4 hidden max-h-[calc(100dvh-2rem)] self-start overflow-y-auto rounded-3xl p-3.5 min-[1180px]:block" data-testid="vitrine-preview">
           <p className="mb-2.5 flex items-center gap-2 text-sm font-semibold"><span className="relative flex size-2.5"><span className="absolute inline-flex size-full animate-ping rounded-full bg-dot-ok opacity-60" /><span className="relative inline-flex size-2.5 rounded-full bg-dot-ok" /></span> Prévia no celular · ao vivo</p>
           {preview}
           <p className="mt-2 text-center text-xs text-muted">O bloco em que o mouse está fica marcado no celular.</p>
@@ -732,6 +759,7 @@ function VitrineBody({ data, reload, loading, tenant }: { data: Data; reload: ()
       {edit?.t === 'cats' && <CategoriesDrawer data={data} onClose={close} onEdit={(c) => setEdit({ t: 'cat', cat: c === 'new' ? undefined : (c as Category), back: true })} />}
       {edit?.t === 'cat' && <CategoryForm initial={edit.cat} onClose={() => setEdit(edit.back ? { t: 'cats' } : null)} onSaved={() => { void reload(); setEdit(edit.back ? { t: 'cats' } : null) }} />}
       {edit?.t === 'theme' && <ThemeDrawer data={data} reload={reload} onClose={close} />}
+      {edit?.t === 'club' && <ClubDrawer onClose={close} onChanged={() => void club.reload()} />}
     </>
   )
 }

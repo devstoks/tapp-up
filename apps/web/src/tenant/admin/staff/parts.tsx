@@ -74,13 +74,13 @@ export function SoundButton() {
     <div ref={box} className="relative flex items-center gap-2">
       <button
         type="button" onClick={() => void toggleSound()} aria-pressed={soundOn} aria-label={label} title={label}
-        className={`grid size-12 place-items-center rounded-2xl bg-card shadow-[var(--adm-shadow)] transition hover:bg-white/70 ${soundOn ? 'text-ink' : 'text-muted'}`}
+        className={`grid size-12 place-items-center rounded-2xl bg-card shadow-[var(--adm-shadow)] transition hover:bg-soft ${soundOn ? 'text-ink' : 'text-muted'}`}
       >
         {soundOn ? <Bell className="size-5" aria-hidden /> : <BellOff className="size-5" aria-hidden />}
       </button>
       <button
         type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-haspopup="dialog" aria-label="Escolher quais avisos tocam neste aparelho" title="Escolher quais avisos tocam neste aparelho"
-        className="grid size-12 place-items-center rounded-2xl bg-card text-muted shadow-[var(--adm-shadow)] transition hover:bg-white/70 hover:text-ink"
+        className="grid size-12 place-items-center rounded-2xl bg-card text-muted shadow-[var(--adm-shadow)] transition hover:bg-soft hover:text-ink"
       >
         <SlidersHorizontal className="size-5" aria-hidden />
       </button>
