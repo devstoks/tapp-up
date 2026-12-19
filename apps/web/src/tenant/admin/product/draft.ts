@@ -52,4 +52,8 @@ export type ApiRecipeLine = { itemId: string; itemName: string; unit: StockUnit;
 
 export const MAX_GROUPS = 8
 export const MAX_CHOICES = 30
-export const STEPS = ['Informações do produto', 'Combos e opções', 'Insumos e estoque'] as const
+/** Os passos do assistente. O de estoque só existe quando a pessoa pode mexer na ficha técnica (estoque ligado e dono): sem isso o fluxo tem 2 passos, sem tela vazia. */
+export const STEP_INFO = 'Informações do produto'
+export const STEP_OPTIONS = 'Combos e opções'
+export const STEP_STOCK = 'Controle de estoque'
+export const stepsFor = (withStock: boolean): string[] => (withStock ? [STEP_INFO, STEP_OPTIONS, STEP_STOCK] : [STEP_INFO, STEP_OPTIONS])

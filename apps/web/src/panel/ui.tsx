@@ -117,9 +117,10 @@ const ModalCtx = createContext<{ requestClose: () => void }>({ requestClose: () 
 /** Para o botão "Cancelar" de dentro da janela: fecha pelo mesmo caminho do X, com a pergunta quando há algo não salvo. */
 export const useRequestClose = () => useContext(ModalCtx).requestClose
 
-export function Modal({ title, onClose, children, wide, xl, bare, dirty, side, badge, footer }: {
+export function Modal({ title, onClose, children, wide, xl, bare, screen, dirty, side, badge, footer }: {
   title: string; onClose: () => void; children: ReactNode; wide?: boolean; /** Janela larga de tela cheia no computador. */ xl?: boolean
   /** Só o fundo escuro e a proteção de saída: quem usa desenha as próprias peças (cadastro do produto: celular + janela). */ bare?: boolean; dirty?: boolean
+  /** Tela cheia (cadastro do produto): ocupa a janela inteira com o fundo da página; quem usa desenha o topo, o corpo e o rodapé. */ screen?: boolean
   /** Editor que abre de lado (gaveta), ocupando a altura da tela no computador. */ side?: boolean
   /** Etiqueta ao lado do título (ex.: "Não salvo"). */ badge?: ReactNode
   /** Rodapé fixo da gaveta (botões Salvar/Cancelar). */ footer?: ReactNode
@@ -171,7 +172,9 @@ export function Modal({ title, onClose, children, wide, xl, bare, dirty, side, b
   // As janelas saem para o <body>: assim nenhum painel "grudado" (sticky) ou com rolagem própria prende a janela atrás de outros elementos da página.
   return createPortal(
     <ModalCtx.Provider value={{ requestClose }}>
-      {bare ? (
+      {screen ? (
+        <div ref={ref} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} data-testid="fullscreen" className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-page text-ink outline-none">{children}</div>
+      ) : bare ? (
         <div className="fixed inset-0 z-50 overflow-y-auto bg-ink/60">
           <div className="flex min-h-full items-center justify-center p-3 md:p-5" onMouseDown={(e) => e.target === e.currentTarget && requestClose()}>
             <div ref={ref} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className="w-full max-w-[1240px] outline-none">{children}</div>

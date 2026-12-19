@@ -4,8 +4,8 @@ import type { ReactNode } from 'react'
 export const BEZEL = 10
 /** Altura da faixa acima do celular (dica da foto / botões da prévia). Igual nos passos 1 e 2 para o celular não pular. */
 export const ROW_H = 56
-/** Altura da faixa de legenda abaixo do celular. */
-export const ROW_B = 40
+/** Altura da faixa abaixo do celular (chave Foto/Vídeo + legenda). */
+export const ROW_B = 76
 /** A tela do celular tem a mesma proporção do quadro da foto (9:16), então o enquadramento que a pessoa faz vale no cardápio. */
 export const SCREEN_ASPECT = 9 / 16
 

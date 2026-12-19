@@ -53,35 +53,36 @@ export default function VideoPicker({ video, onChange }: { video: DVideo; onChan
   }
 
   return (
-    <div className="rounded-xl border border-line bg-soft px-4 py-3.5">
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0">
-          <p className="text-[15px] font-semibold">Vídeo do prato</p>
-          <p className="text-sm text-muted">Opcional. Até {MAX_VIDEO_S} segundos, sem som. Aparece antes das fotos no cardápio.</p>
-        </div>
-        {!video && (
-          <Button type="button" onClick={() => input.current?.click()} disabled={reading} className="min-h-11 shrink-0">
-            <Upload className="size-4" aria-hidden /> {reading ? 'Lendo…' : 'Escolher vídeo'}
-          </Button>
-        )}
-      </div>
-      <input ref={input} type="file" accept="video/mp4,video/quicktime" className="sr-only" tabIndex={-1} aria-hidden
-        onChange={(e) => { void accept(e.target.files?.[0]); e.target.value = '' }} />
-      {video && (
-        <div className="mt-3 flex items-center gap-3">
-          <video src={video.url} muted loop playsInline autoPlay className="h-28 w-[63px] shrink-0 rounded-lg bg-black object-cover" aria-label="Prévia do vídeo do prato" />
+    <div>
+      <p className="mb-1.5 text-[15px] font-semibold">Vídeo do produto <span className="font-normal text-muted">(opcional)</span></p>
+      {!video ? (
+        <button
+          type="button" onClick={() => input.current?.click()} disabled={reading}
+          className="flex min-h-[72px] w-full items-center gap-3.5 rounded-2xl border-2 border-dashed border-edge bg-soft/40 px-4 text-left transition hover:border-brand hover:bg-soft disabled:cursor-wait disabled:opacity-60"
+        >
+          <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand"><Upload className="size-5" aria-hidden /></span>
+          <span className="min-w-0">
+            <span className="block text-[15px] font-semibold">{reading ? 'Lendo o vídeo…' : 'Clique para adicionar um vídeo'}</span>
+            <span className="block text-sm text-muted">MP4 ou MOV · até {MAX_VIDEO_S} segundos · máx. {MAX_VIDEO_MB} MB · sem som · aparece antes das fotos</span>
+          </span>
+        </button>
+      ) : (
+        <div className="flex items-center gap-3 rounded-2xl border border-line bg-soft/40 p-3">
+          <video src={video.url} muted loop playsInline autoPlay className="h-24 w-[54px] shrink-0 rounded-lg bg-black object-cover" aria-label="Prévia do vídeo do prato" />
           <div className="min-w-0 flex-1 text-sm">
             <p className="flex items-center gap-1.5 font-medium"><Film className="size-4 text-muted" aria-hidden />
               {video.durationMs != null ? `${(video.durationMs / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} s` : 'Vídeo'} · {mb(video.bytes)} MB
             </p>
             <p className="text-muted">{video.file ? 'Vai ser enviado ao salvar.' : 'Já está no cardápio.'}</p>
             <div className="mt-2 flex flex-wrap gap-2">
-              <Button type="button" onClick={() => input.current?.click()} className="min-h-10">Trocar vídeo</Button>
-              <Button type="button" onClick={() => { setProblem(null); onChange(null) }} className="min-h-10"><Trash2 className="size-4" aria-hidden /> Tirar vídeo</Button>
+              <Button type="button" small onClick={() => input.current?.click()}>Trocar vídeo</Button>
+              <Button type="button" small onClick={() => { setProblem(null); onChange(null) }}><Trash2 className="size-4" aria-hidden /> Tirar vídeo</Button>
             </div>
           </div>
         </div>
       )}
+      <input ref={input} type="file" accept="video/mp4,video/quicktime" className="sr-only" tabIndex={-1} aria-hidden
+        onChange={(e) => { void accept(e.target.files?.[0]); e.target.value = '' }} />
       {problem && <p role="alert" className="mt-3 rounded-lg bg-bad-soft px-3 py-2 text-sm font-medium text-bad">{problem}</p>}
     </div>
   )

@@ -106,7 +106,7 @@ function ItemsTab({ data, isOwner, withoutRecipe, onNew, onEdit, onMove }: { dat
     return (
       <Empty>
         <p className="font-medium text-ink">Nenhum insumo cadastrado ainda.</p>
-        <p className="mt-1">{isOwner ? 'Cadastre o que a casa compra e gasta (café, leite, copo…). Depois, ao cadastrar ou editar um produto (Cardápio), o passo “Insumos e estoque” diz quanto ele usa.' : 'O dono ainda não cadastrou os insumos.'}</p>
+        <p className="mt-1">{isOwner ? 'Cadastre o que a casa compra e gasta (café, leite, copo…). Depois, ao cadastrar ou editar um produto (Cardápio), o passo “Controle de estoque” diz quanto ele usa.' : 'O dono ainda não cadastrou os insumos.'}</p>
         {isOwner && <div className="mt-4"><Button variant="primary" onClick={onNew}><Plus className="size-4" aria-hidden /> Cadastrar o primeiro insumo</Button></div>}
       </Empty>
     )
@@ -122,7 +122,7 @@ function ItemsTab({ data, isOwner, withoutRecipe, onNew, onEdit, onMove }: { dat
       )}
       {isOwner && withoutRecipe > 0 && (
         <Card className="border-warn/40 bg-warn-soft/40">
-          <p className="text-sm"><strong className="font-medium">{withoutRecipe} {withoutRecipe === 1 ? 'produto ativo ainda está' : 'produtos ativos ainda estão'} sem ficha técnica.</strong> Eles não baixam estoque quando vendidos (e por isso não entram na previsão). Abra o produto em Cardápio e use o passo “Insumos e estoque”.</p>
+          <p className="text-sm"><strong className="font-medium">{withoutRecipe} {withoutRecipe === 1 ? 'produto ativo ainda está' : 'produtos ativos ainda estão'} sem ficha técnica.</strong> Eles não baixam estoque quando vendidos (e por isso não entram na previsão). Abra o produto em Cardápio e use o passo “Controle de estoque”.</p>
         </Card>
       )}
 

@@ -1,11 +1,10 @@
 import { ChevronLeft, ChevronRight, ImagePlus, Loader2, Minus, Plus, Replace, Star, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as RPointerEvent, type ReactNode } from 'react'
 import { cx } from '../../../panel/ui'
-import { MAX_ZOOM, MIN_ZOOM, clampCrop, isDefaultCrop, isOffVertical, loadBitmap, shownSize } from './crop'
-import { NO_CROP, type Crop, type DPhoto } from './draft'
+import { MAX_ZOOM, MIN_ZOOM, clampCrop, isDefaultCrop, isOffVertical, shownSize } from './crop'
+import { type Crop, type DPhoto } from './draft'
+import { readPhotoFiles } from './photoIntake'
 import { PhoneFrame, ROW_B, ROW_H } from './PhoneFrame'
-
-const uid = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : String(Math.random()).slice(2))
 
 /** Barra de zoom na vertical, na lateral do palco. Sem foto fica apagada. */
 function ZoomSlider({ value, onChange, disabled }: { value: number; onChange: (z: number) => void; disabled: boolean }) {
@@ -62,8 +61,15 @@ const rowCover = 'cursor-default bg-brand text-white'
  * A faixa amarela no alto é a área reservada às categorias do cardápio: fica vazia de propósito, para não pôr o assunto da foto embaixo dela.
  */
 /** A foto do produto dentro do celular da prévia: arrastar enquadra, o controle ao lado dá zoom. `overlay` = o texto do Feed por cima. */
-export default function PhotoStage({ photos, onChange, max, onError, phone, overlay }: { photos: DPhoto[]; onChange: (next: DPhoto[]) => void; max: number; onError: (msg: string | null) => void; phone: { w: number; h: number }; overlay?: ReactNode }) {
-  const [index, setIndex] = useState(0)
+export default function PhotoStage({ photos, onChange, index, onIndex, max, onError, phone, overlay, bottom }: {
+  photos: DPhoto[]; onChange: (next: DPhoto[]) => void
+  /** Foto mostrada no celular. Vem de fora porque as miniaturas do formulário também escolhem a foto. */
+  index: number; onIndex: (n: number) => void
+  max: number; onError: (msg: string | null) => void; phone: { w: number; h: number }; overlay?: ReactNode
+  /** Controle extra na faixa de baixo, acima da legenda (o Foto/Vídeo). */
+  bottom?: ReactNode
+}) {
+  const setIndex = onIndex
   const [reading, setReading] = useState(false)
   const [stage, setStage] = useState({ w: 0, h: 0 })
   const [natural, setNatural] = useState<Record<string, { w: number; h: number }>>({})
@@ -115,13 +121,9 @@ export default function PhotoStage({ photos, onChange, max, onError, phone, over
     const take = list.slice(0, slots)
     if (!replacing.current && list.length > slots) onError(`Cada produto aceita ${max} fotos. Só as primeiras couberam.`)
     setReading(true)
-    const made: DPhoto[] = []
+    let made: DPhoto[] = []
     try {
-      for (const f of take) {
-        if (!/^image\//.test(f.type) && !/\.(jpe?g|png|webp|heic|heif)$/i.test(f.name)) { onError(`"${f.name}" não é uma imagem. Use JPEG, PNG ou WebP.`); continue }
-        try { (await loadBitmap(f)).close() } catch (e) { onError(e instanceof Error ? e.message : 'Não consegui abrir essa foto.'); continue }
-        made.push({ key: uid(), url: URL.createObjectURL(f), file: f, crop: NO_CROP })
-      }
+      made = await readPhotoFiles(take, onError)
     } finally {
       setReading(false)
     }
@@ -265,8 +267,9 @@ export default function PhotoStage({ photos, onChange, max, onError, phone, over
             )}
           </div>
         </PhoneFrame>
-        <div className="flex shrink-0 items-center justify-center" style={{ height: ROW_B }}>
-          <p className="rounded-full bg-ink/75 px-3.5 py-1.5 text-center text-[13.5px] font-medium leading-tight text-white">{caption}</p>
+        <div className="flex shrink-0 flex-col items-center justify-center gap-1.5" style={{ height: ROW_B }}>
+          {bottom}
+          <p className="max-w-full truncate rounded-full bg-ink/75 px-3 py-1 text-center text-[12.5px] font-medium leading-tight text-white">{caption}</p>
         </div>
         <input ref={picker} type="file" accept="image/*" multiple hidden onChange={(e) => { void accept(e.target.files); e.target.value = '' }} />
       </div>

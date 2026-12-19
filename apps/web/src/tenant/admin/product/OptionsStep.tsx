@@ -1,5 +1,5 @@
 import { Reorder, useDragControls } from 'framer-motion'
-import { Check, GripVertical, ImagePlus, Plus, Trash2, X } from 'lucide-react'
+import { Boxes, Check, GripVertical, ImagePlus, PackagePlus, Plus, Sparkles, Trash2, X, type LucideIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { brl, parseBrl } from '../../../lib/format'
 import { CROP, CropDialog } from '../../../panel/CropDialog'
@@ -189,13 +189,52 @@ function GroupCard({ group, basePriceCents, onChange, onRemove, onMove, nextK, f
   )
 }
 
+/**
+ * Atalhos do passo 2: os três jeitos mais comuns de montar as opções. Não existe tipo "combo" ou "adicional" no sistema, todo
+ * mundo é um grupo de opções; cada atalho só começa um grupo já com nome e regra de escolha prontos (dá para mudar tudo depois).
+ * Se o grupo com esse nome já existe, o atalho acrescenta uma opção nele.
+ */
+const PRESETS: { name: string; add: string; hint: string; icon: LucideIcon; min: string; max: string }[] = [
+  { name: 'Combos', add: 'Combo', hint: 'O cliente escolhe 1 entre as versões do prato.', icon: Boxes, min: '1', max: '1' },
+  { name: 'Complementos', add: 'Complemento', hint: 'Itens que acompanham o prato, opcionais.', icon: Sparkles, min: '0', max: '3' },
+  { name: 'Adicionais', add: 'Adicional', hint: 'Extras com acréscimo no preço.', icon: PackagePlus, min: '0', max: '5' },
+]
+
 /** Lado direito do passo 2: os grupos e as opções. Arrastar pela alça muda a ordem (grupos e opções). */
 export function OptionsEditor({ groups, setGroups, basePriceCents, nextK, fresh, onFresh }: { groups: DGroup[]; setGroups: (g: DGroup[]) => void; basePriceCents: number; nextK: () => number; fresh: string | null; onFresh: (id: string) => void }) {
   const patch = (k: number, p: Partial<DGroup>) => setGroups(groups.map((g) => (g.k === k ? { ...g, ...p } : g)))
+  const blank = (): DChoice => ({ k: nextK(), name: '', price: '', active: true, imageUrl: null })
+  function startWith(pr: (typeof PRESETS)[number]) {
+    const same = groups.find((g) => g.name.trim().toLowerCase() === pr.name.toLowerCase())
+    if (same) {
+      if (same.choices.length >= MAX_CHOICES) return
+      const c = blank()
+      patch(same.k, { choices: [...same.choices, c] })
+      return onFresh(`c${c.k}`)
+    }
+    if (groups.length >= MAX_GROUPS) return
+    const k = nextK()
+    setGroups([...groups, { k, name: pr.name, min: pr.min, max: pr.max, choices: [blank()] }])
+    onFresh(`g${k}`)
+  }
   return (
     <div>
-      <p className="mb-4 text-[15px] text-muted">Para o cliente escolher tamanho, adicionais, ponto da carne… Cada opção pode ter foto e <b>soma</b> ao preço do produto (ou custa zero). Deixe sem grupos se o produto não tem variações.</p>
-      {groups.length === 0 && <p className="rounded-xl bg-soft px-4 py-5 text-[15px] text-muted">Nenhum grupo ainda. Este produto é vendido do jeito que está.</p>}
+      <div className="grid gap-3 sm:grid-cols-3">
+        {PRESETS.map((pr) => {
+          const Icon = pr.icon
+          const used = groups.find((g) => g.name.trim().toLowerCase() === pr.name.toLowerCase())
+          return (
+            <div key={pr.name} className="flex flex-col rounded-2xl border border-line bg-soft/40 p-3.5">
+              <span className="grid size-9 place-items-center rounded-xl bg-accent-soft text-accent-ink" aria-hidden><Icon className="size-[18px]" strokeWidth={1.9} /></span>
+              <p className="mt-2.5 text-[15px] font-semibold">{pr.name}</p>
+              <p className="mb-3 mt-0.5 flex-1 text-[13.5px] leading-snug text-muted">{pr.hint}</p>
+              <Button type="button" small onClick={() => startWith(pr)} disabled={used ? used.choices.length >= MAX_CHOICES : groups.length >= MAX_GROUPS}><Plus className="size-4" aria-hidden /> {pr.add}</Button>
+            </div>
+          )
+        })}
+      </div>
+      <p className="mb-4 mt-4 text-[15px] text-muted">Cada opção pode ter foto e <b>soma</b> ao preço do produto (ou custa zero). Deixe sem nada se o produto não tem variações.</p>
+      {groups.length === 0 && <p className="rounded-xl bg-soft px-4 py-5 text-[15px] text-muted">Nenhuma opção ainda. Este produto é vendido do jeito que está.</p>}
       <Reorder.Group axis="y" values={groups} onReorder={setGroups} as="ul" className="space-y-4">
         {groups.map((g, n) => (
           <GroupCard
@@ -207,8 +246,8 @@ export function OptionsEditor({ groups, setGroups, basePriceCents, nextK, fresh,
         ))}
       </Reorder.Group>
       <div className="mt-3">
-        <Button type="button" onClick={() => { const k = nextK(); setGroups([...groups, { k, name: '', min: '0', max: '1', choices: [{ k: nextK(), name: '', price: '', active: true, imageUrl: null }] }]); onFresh(`g${k}`) }} disabled={groups.length >= MAX_GROUPS}>
-          <Plus className="size-4" aria-hidden /> Novo grupo de opções
+        <Button type="button" onClick={() => { const k = nextK(); setGroups([...groups, { k, name: '', min: '0', max: '1', choices: [blank()] }]); onFresh(`g${k}`) }} disabled={groups.length >= MAX_GROUPS}>
+          <Plus className="size-4" aria-hidden /> Outro grupo de opções
         </Button>
       </div>
     </div>

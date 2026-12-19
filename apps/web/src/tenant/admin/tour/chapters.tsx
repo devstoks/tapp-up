@@ -35,7 +35,7 @@ export const CHAPTERS: Chapter[] = [
   { area: 'cardapio', name: 'Cardápio', group: 'Minha casa', steps: [
     { title: 'Todos os produtos', text: 'Aqui ficam os produtos, por categoria, com foto e preço.', why: 'o que você muda aqui aparece no celular do cliente na hora.', target: 'lista' },
     { title: 'Acabou? Desligue', text: 'O Pão de queijo acabou. Desligue a chave: ele some do cardápio do cliente até você ligar de novo.', why: 'ninguém pede o que não tem.', target: 'chave', doIt: 'Desligue a chave' },
-    { title: 'Produto novo', text: '“Novo produto” abre o cadastro em 3 passos: foto, preço e opções.', why: 'em um minuto o produto está no ar.', target: 'novo' },
+    { title: 'Produto novo', text: '“Novo produto” abre o cadastro em passos: dados e foto, combos e opções (e o controle de estoque, se ele estiver ligado).', why: 'em um minuto o produto está no ar.', target: 'novo' },
   ] },
   { area: 'vitrine', name: 'Vitrine', group: 'Minha casa', steps: [
     { title: 'A ordem aqui é a do app', text: 'Cada bloco tem a sua cor: banner azul, fileira verde e categoria roxa. Arraste pela alça para mudar a ordem.', why: 'você monta o cardápio como uma vitrine de loja.', target: 'lista' },
