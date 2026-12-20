@@ -198,7 +198,7 @@ export default function Tour({ tenant, role, position, firstTime, niche, onClose
               const on = p === page
               return (
                 <button key={p} type="button" onClick={() => (on ? undefined : nudgeNow())} aria-current={on ? 'page' : undefined} className={cx('flex min-h-11 shrink-0 items-center gap-2 rounded-full px-4 text-[15px] font-semibold', on ? 'bg-ink text-white' : 'bg-card text-ink shadow-[var(--adm-shadow)]')}>
-                  {pageInfo(p, flags).label.replace('Visão do dia', 'Hoje')}
+                  {pageInfo(p, flags).label.replace('Visão geral', 'Hoje')}
                   {(badges[p] ?? 0) > 0 && <span className="grid min-w-5 place-items-center rounded-full bg-accent px-1 text-[11px] font-bold leading-5 text-ink" aria-label={`${badges[p]} novo`}>{badges[p]}</span>}
                 </button>
               )

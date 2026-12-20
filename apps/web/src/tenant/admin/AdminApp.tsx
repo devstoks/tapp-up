@@ -66,16 +66,17 @@ function useBadges(tenant: TenantInfo) {
 }
 
 /**
- * Quais telas levam as barras globais da imagem 1 (menu esquerdo + barra superior + painel direito). As outras (Vitrine, Equipe, Ajustes,
- * Cardápio, Salão, Balcão, Cozinha...) ficam só com o menu da esquerda e desenham a própria tela.
+ * Quais telas levam o painel direito da imagem 1 (além do menu esquerdo e da barra superior, que todas levam). As outras (Vitrine, Equipe,
+ * Ajustes, Cardápio, Salão, Balcão, Cozinha...) ficam sem o painel direito e desenham a própria tela.
  */
 const FULL_SHELL = new Set(['hoje', 'clientes', 'mesas', 'relatorios', 'avaliacoes', 'caixa', 'comandas', 'conta'])
 function useShellVariant(): ShellVariant {
   const { pathname } = useLocation()
   const area = pathname.replace(/^\/admin\/?/, '').split('/')[0] ?? ''
   const sub = pathname.replace(/^\/admin\/?/, '').split('/')[1]
-  // A impressão das placas e as telas de ajustes com sub-rota nunca levam as barras.
-  return FULL_SHELL.has(area) && !(area === 'mesas' && sub === 'imprimir') ? 'full' : 'lite'
+  // A impressão das placas não leva barra nenhuma; as demais telas levam a barra superior, e as "completas" também o painel direito.
+  if (area === 'mesas' && sub === 'imprimir') return 'bare'
+  return FULL_SHELL.has(area) ? 'full' : 'lite'
 }
 
 function ShellInner({ tenant }: { tenant: TenantInfo }) {
@@ -128,7 +129,7 @@ function ShellInner({ tenant }: { tenant: TenantInfo }) {
     settings: can('ajustes'),
   }
 
-  const today: NavItem = { to: '/admin/hoje', label: 'Visão do dia', short: 'Hoje', icon: LayoutDashboard, tone: 'day' }
+  const today: NavItem = { to: '/admin/hoje', label: 'Visão geral', short: 'Hoje', icon: LayoutDashboard, tone: 'day' }
   const kitchen: NavItem = { to: '/admin/cozinha', label: 'Cozinha', icon: ChefHat, tone: 'day', badge: badges.kitchen, badgeTone: 'accent' }
   // Com o Salão, as mesas abertas ficam lá e "Comandas" vira o Histórico das que já fecharam.
   const tabs: NavItem = hasSalon

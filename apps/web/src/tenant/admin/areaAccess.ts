@@ -13,7 +13,7 @@ export const AREAS: readonly { key: Area; label: string; hint: string }[] = [
   { key: 'cardapio', label: 'Cardápio', hint: 'Produtos, categorias, fotos e preços.' },
   { key: 'vitrine', label: 'Vitrine', hint: 'Banners, fileiras e ordem do Cardápio.' },
   { key: 'estoque', label: 'Estoque', hint: 'Entradas e perdas. Criar insumo e receita é do dono e do gerente.' },
-  { key: 'relatorios', label: 'Relatórios e clientes', hint: 'Visão do dia, relatórios, avaliações e clientes do clube.' },
+  { key: 'relatorios', label: 'Relatórios e clientes', hint: 'Visão geral, relatórios, avaliações e clientes do clube.' },
   { key: 'equipe', label: 'Equipe e acessos', hint: 'Pessoas, cargos, PINs e aparelhos.' },
   { key: 'ajustes', label: 'Ajustes', hint: 'Como a casa atende e cobra, marca da loja e maquininhas.' },
 ]

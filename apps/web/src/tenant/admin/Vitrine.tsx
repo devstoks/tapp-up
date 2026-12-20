@@ -745,7 +745,7 @@ function VitrineBody({ data, reload, loading, tenant }: { data: Data; reload: ()
           {loading && <p className="flex items-center gap-2 text-sm text-muted"><Loader2 className="size-4 animate-spin" aria-hidden /> Atualizando…</p>}
         </div>
 
-        <aside aria-label="Prévia do celular" className="ui-card sticky top-4 hidden max-h-[calc(100dvh-2rem)] self-start overflow-y-auto rounded-3xl p-3.5 min-[1180px]:block" data-testid="vitrine-preview">
+        <aside aria-label="Prévia do celular" className="ui-card sticky top-20 hidden max-h-[calc(var(--tp-vh)-6rem)] self-start overflow-y-auto rounded-3xl p-3.5 min-[1180px]:block" data-testid="vitrine-preview">
           <p className="mb-2.5 flex items-center gap-2 text-sm font-semibold"><span className="relative flex size-2.5"><span className="absolute inline-flex size-full animate-ping rounded-full bg-dot-ok opacity-60" /><span className="relative inline-flex size-2.5 rounded-full bg-dot-ok" /></span> Prévia no celular · ao vivo</p>
           {preview}
           <p className="mt-2 text-center text-xs text-muted">O bloco em que o mouse está fica marcado no celular.</p>

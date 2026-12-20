@@ -203,7 +203,7 @@ export function buildSteps(role: TourRole, s: Sample, f: Flags): Step[] {
     ]
 
   const steps: Step[] = [
-    { page: 'hoje', time: 'Sábado · 12:40', title: 'Esta é a tela Hoje', text: 'É o resumo da loja em tempo real: quanto vendeu, quantas mesas estão ocupadas e o que está na cozinha. Mais abaixo, Precisa de você junta os avisos importantes.', why: 'Só o dono vê esta tela, com os valores. Cada pessoa da equipe começa pela tela do seu cargo.', next: f.salon ? 'Ir para o Salão' : 'Ir para as Comandas', snap: S({}) },
+    { page: 'hoje', time: 'Sábado · 12:40', title: 'Esta é a tela Hoje', text: 'É o resumo da loja em tempo real: quanto vendeu, quantas mesas estão ocupadas e o que está na cozinha. Os avisos importantes (conta pedida, estoque acabando, nota baixa) ficam em Notificações, em vermelho ou âmbar.', why: 'Só o dono vê esta tela, com os valores. Cada pessoa da equipe começa pela tela do seu cargo.', next: f.salon ? 'Ir para o Salão' : 'Ir para as Comandas', snap: S({}) },
     f.salon
       ? { page: 'salao', time: 'Sábado · 12:41', title: 'O Salão é o mapa da casa', text: 'Cada quadrado é uma mesa. A cor diz a situação, sempre com uma bolinha e uma palavra: Livre, Aberta, Pediu a conta ou Em pagamento.', why: 'Mesa Aberta é quando o cliente já sentou e abriu a comanda pelo QR Code. Tudo que ele pedir entra nessa mesa.', next: 'Esperar um pedido', snap: S({}) }
       : { page: 'comandas', time: 'Sábado · 12:41', title: 'Comandas são as contas abertas', text: 'Cada linha é uma mesa com a conta em andamento, com a situação ao lado: Aberta, Pediu a conta ou Em pagamento.', why: 'A comanda abre quando o cliente senta e lê o QR Code da mesa. Tudo que ele pedir entra nela.', next: 'Esperar um pedido', snap: S({}) },
@@ -215,7 +215,7 @@ export function buildSteps(role: TourRole, s: Sample, f: Flags): Step[] {
     { page: 'cardapio', time: 'Sábado · 18:06', title: 'Sumiu para o cliente', text: `"${s.b.name}" agora aparece como Acabou para quem abre o cardápio. Quando chegar mais, é só ligar a chave de novo.`, next: f.stock ? 'Ver o Estoque' : 'Terminar o tutorial', snap: S({ order: 'entregue', bill: 'pago', paused: true }) },
   ]
   if (f.stock) {
-    steps.push({ page: 'estoque', time: 'Sábado · 18:10', title: 'O estoque avisa antes de faltar', text: 'O insumo principal está abaixo do mínimo. Quando algo está acabando, aparece aqui e em Hoje, na parte Precisa de você.', why: 'Cada pedido preparado baixa os insumos sozinho. Por isso o estoque quase nunca precisa ser contado à mão.', target: 'insumo', next: 'Terminar o tutorial', snap: S({ order: 'entregue', bill: 'pago', paused: true }) })
+    steps.push({ page: 'estoque', time: 'Sábado · 18:10', title: 'O estoque avisa antes de faltar', text: 'O insumo principal está abaixo do mínimo. Quando algo está acabando, aparece aqui e em Notificações, em vermelho ou âmbar.', why: 'Cada pedido preparado baixa os insumos sozinho. Por isso o estoque quase nunca precisa ser contado à mão.', target: 'insumo', next: 'Terminar o tutorial', snap: S({ order: 'entregue', bill: 'pago', paused: true }) })
   }
   return steps
 }

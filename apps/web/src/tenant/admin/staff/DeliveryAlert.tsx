@@ -82,7 +82,7 @@ export function DeliveryAlert({ ready, loaded, hasListPage }: { ready: StaffOrde
   return (
     <section
       role="alert" aria-live="assertive" aria-label={`Pedido ${first.number} pronto para levar à mesa ${first.tableNumber}`} data-testid="delivery-alert"
-      className="sticky top-2 z-30 mb-5 flex flex-col gap-3 rounded-[22px] border border-ok/40 bg-card p-3 shadow-[0_18px_44px_-16px_rgba(20,60,30,0.5)] ring-4 ring-ok/15 sm:flex-row sm:items-center"
+      className="sticky top-[4.5rem] z-20 mb-5 flex flex-col gap-3 rounded-[22px] border border-ok/40 bg-card p-3 shadow-[0_18px_44px_-16px_rgba(20,60,30,0.5)] ring-4 ring-ok/15 sm:flex-row sm:items-center"
     >
       <div className="flex min-w-0 flex-1 items-center gap-3">
         <span className="relative grid size-14 shrink-0 place-items-center rounded-2xl bg-ok text-white">

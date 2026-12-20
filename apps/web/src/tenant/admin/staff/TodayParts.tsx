@@ -265,7 +265,9 @@ const WEEK = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
 /** Calendário do mês com o dia de hoje (do relógio do restaurante) em destaque. Ainda não há agenda de compromissos no sistema, e o cartão avisa. */
 export function AgendaCard({ today }: { today: string }) {
   const [view, setView] = useState(() => ({ y: +today.slice(0, 4), m: +today.slice(5, 7) - 1 }))
-  const [sel, setSel] = useState(today)
+  // Sem escolha da pessoa, o dia marcado acompanha o "hoje" (que muda à meia-noite).
+  const [picked, setPicked] = useState<string | null>(null)
+  const sel = picked ?? today
   const first = new Date(Date.UTC(view.y, view.m, 1))
   const lead = first.getUTCDay()
   const daysIn = new Date(Date.UTC(view.y, view.m + 1, 0)).getUTCDate()
@@ -297,7 +299,7 @@ export function AgendaCard({ today }: { today: string }) {
           const isSel = key === sel
           return (
             <button
-              key={key} type="button" role="gridcell" aria-selected={isSel} aria-current={isToday ? 'date' : undefined} onClick={() => setSel(key)}
+              key={key} type="button" role="gridcell" aria-selected={isSel} aria-current={isToday ? 'date' : undefined} onClick={() => setPicked(key)}
               aria-label={`${d.getUTCDate()} de ${monthFmt.format(d).split(' de ')[0]}${isToday ? ', hoje' : ''}`}
               className={cx('mx-auto grid size-9 place-items-center rounded-full text-sm tabular-nums transition-colors', !inMonth && 'text-muted/45', inMonth && !isToday && !isSel && 'hover:bg-soft', isToday && 'font-bold', isSel && !isToday && 'ring-2 ring-inset ring-edge')}
               style={isToday ? { color: 'var(--tp-grad-ink)', background: 'var(--tp-grad)' } : undefined}

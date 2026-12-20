@@ -10,7 +10,7 @@ import { IconSquare, StateChip, type IconTone, type UiState } from '../kit'
 import type { Flags, Page, Sample, Snap, Target } from './script'
 
 export const PAGES: Record<Page, { label: string; icon: LucideIcon; tone: IconTone }> = {
-  hoje: { label: 'Visão do dia', icon: LayoutDashboard, tone: 'day' },
+  hoje: { label: 'Visão geral', icon: LayoutDashboard, tone: 'day' },
   salao: { label: 'Salão', icon: LayoutGrid, tone: 'day' },
   comandas: { label: 'Comandas', icon: ReceiptText, tone: 'day' },
   cozinha: { label: 'Cozinha', icon: ChefHat, tone: 'day' },
@@ -85,7 +85,7 @@ export function Hoje({ s, snap, flags }: P) {
       </div>
       <div className="mt-4 grid gap-4 @2xl:grid-cols-2">
         <section className={card} aria-labelledby="sim-need">
-          <h4 id="sim-need" className="text-lg font-bold">Precisa de você</h4>
+          <h4 id="sim-need" className="text-lg font-bold">Notificações</h4>
           {flags.stock ? (
             <ul className="mt-3">
               <li className="flex items-center gap-3 rounded-2xl bg-warn-soft px-3 py-3">

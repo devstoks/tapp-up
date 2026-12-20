@@ -200,7 +200,7 @@ export default function Salon() {
         )}
       </div>
       {wide && all.length > 0 && (
-        <aside aria-label="Comanda da mesa" className="sticky top-8 flex h-[calc(var(--tp-vh)-4rem)] min-h-[28rem] flex-col overflow-hidden rounded-3xl bg-card shadow-[var(--adm-shadow)]">
+        <aside aria-label="Comanda da mesa" className="sticky top-24 flex h-[calc(var(--tp-vh)-7rem)] min-h-[28rem] flex-col overflow-hidden rounded-3xl bg-card shadow-[var(--adm-shadow)]">
           {!selected ? (
             <div className="flex flex-1 flex-col items-center justify-center px-8 text-center text-muted">
               <MousePointerClick className="mb-3 size-8" strokeWidth={1.7} aria-hidden />
