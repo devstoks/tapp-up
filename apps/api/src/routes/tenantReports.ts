@@ -6,7 +6,7 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { requirePasswordLogin } from '../lib/companyAuth.js'
 import { HttpError, parse } from '../lib/errors.js'
-import { MAX_REPORT_DAYS, buildSummary, isRealDate, listDays, todayLocal } from '../lib/reports.js'
+import { MAX_REPORT_DAYS, buildFlow, buildSummary, isRealDate, listDays, todayLocal } from '../lib/reports.js'
 import { CSV_KINDS, buildCsv, csvFileName } from '../lib/reportsCsv.js'
 import { XLSX_ITEMS, buildExtras, buildReportXlsx, xlsxFileName, type XlsxItem } from '../lib/reportsExtras.js'
 import { XLSX_MIME } from '../lib/xlsx.js'
@@ -33,6 +33,14 @@ export function tenantReportRoutes({ db }: Ctx) {
     const { from, to } = period(parse(querySchema, req.query))
     res.setHeader('Cache-Control', 'no-store')
     res.json(await buildSummary(db, req.tenant!.id, from, to))
+  })
+
+  /** Movimento da casa (Visão geral): vendas, pessoas e mesas ocupadas, hora a hora (1 dia) ou dia a dia (até 31 dias). */
+  r.get('/reports/flow', async (req, res) => {
+    const { from, to } = period(parse(querySchema, req.query))
+    if (listDays(from, to).length > 31) throw new HttpError(400, 'O movimento da casa mostra no máximo 31 dias.', 'RANGE_TOO_LONG')
+    res.setHeader('Cache-Control', 'no-store')
+    res.json(await buildFlow(db, req.tenant!.id, from, to))
   })
 
   /** Indicadores além do resumo: fidelizados, total vendido, reposições (só com estoque) e notas. Só o que o sistema registra. */

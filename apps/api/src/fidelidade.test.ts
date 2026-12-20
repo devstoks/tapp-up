@@ -783,7 +783,14 @@ describe('fidelidade por carimbos (Postgres real)', { skip }, () => {
       await grant(co, c1.id, 3)
       await grant(co, c2.id, 2)
       const sum = (await get(co, '/loyalty/customers')).body.summary
-      assert.deepEqual(sum, { customers: 2, stampsLast30Days: 0, rewardsLast30Days: 0, readyForReward: 1 })
+      assert.deepEqual(sum, { customers: 2, stampsLast30Days: 0, rewardsLast30Days: 0, readyForReward: 1, inProgress: 1, withoutStamps: 0, newLast30Days: 2 })
+      // Filtro por situação do cartão (aba da tela Clientes): pronto = 3 ou mais; em andamento = 1 a 2; sem carimbo = 0.
+      assert.deepEqual((await get(co, '/loyalty/customers?filter=ready')).body.customers.map((c: any) => c.id), [c1.id])
+      assert.deepEqual((await get(co, '/loyalty/customers?filter=progress')).body.customers.map((c: any) => c.id), [c2.id])
+      const none = (await get(co, '/loyalty/customers?filter=none')).body
+      assert.equal(none.total, 0)
+      assert.equal(none.summary.customers, 2, 'o resumo não muda com o filtro')
+      assert.equal((await get(co, '/loyalty/customers?filter=zzz')).status, 400)
       await pay(co, s.tabId)
       assert.equal((await get(co, '/loyalty/customers')).body.summary.stampsLast30Days, 1)
     })

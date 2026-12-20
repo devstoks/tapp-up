@@ -39,6 +39,8 @@ const listSchema = z.object({
   offset: z.coerce.number().int().min(0).max(100_000).default(0),
   /** "recent": os que entraram por último primeiro (painel lateral do painel). O padrão segue por nome, como a tela Clientes sempre mostrou. */
   sort: z.enum(['name', 'recent']).default('name'),
+  /** Situação do cartão: pronto para trocar, em andamento (tem carimbo, ainda não completou) ou sem carimbo. Vale só com programa criado. */
+  filter: z.enum(['ready', 'progress', 'none']).optional(),
 })
 
 export function tenantLoyaltyRoutes({ db, events }: Ctx) {
@@ -69,7 +71,7 @@ export function tenantLoyaltyRoutes({ db, events }: Ctx) {
 
   r.get('/loyalty/customers', async (req, res) => {
     const companyId = req.tenant!.id
-    const { q, limit, offset, sort } = parse(listSchema, req.query)
+    const { q, limit, offset, sort, filter } = parse(listSchema, req.query)
     const digits = q ? q.replace(/\D/g, '') : ''
     const where = {
       companyId, anonymizedAt: null,
@@ -77,20 +79,26 @@ export function tenantLoyaltyRoutes({ db, events }: Ctx) {
     }
     const program = await loadProgram(db, companyId)
     const since = new Date(Date.now() - 30 * 24 * 3600e3)
-    const [rows, total, customers, stamps30, redeems30, ready] = await Promise.all([
-      db.loyaltyCustomer.findMany({ where, orderBy: sort === 'recent' ? [{ createdAt: 'desc' }, { id: 'desc' }] : [{ name: 'asc' }, { createdAt: 'asc' }], take: limit, skip: offset, select: { id: true, name: true, phone: true, createdAt: true } }),
-      db.loyaltyCustomer.count({ where }),
+    // Saldo de carimbos de TODOS os clientes (soma do histórico, como sempre): dá os totais por situação e o filtro da lista.
+    const needed = program?.stampsNeeded ?? 0
+    const balanceRows = program
+      ? await db.$queryRaw<{ id: string; bal: number }[]>`
+          SELECT c.id::text AS id, COALESCE(sum(l.qty), 0)::int AS bal
+          FROM loyalty_customers c LEFT JOIN loyalty_ledger l ON l."customerId" = c.id AND l."companyId" = c."companyId"
+          WHERE c."companyId" = ${companyId}::uuid AND c."anonymizedAt" IS NULL
+          GROUP BY c.id`
+      : []
+    const situation = (bal: number) => (bal >= needed ? 'ready' : bal > 0 ? 'progress' : 'none')
+    const counts = { ready: 0, progress: 0, none: 0 }
+    for (const b of balanceRows) counts[situation(b.bal)] += 1
+    const filtered = program && filter ? { id: { in: balanceRows.filter((b) => situation(b.bal) === filter).map((b) => b.id) } } : {}
+    const listWhere = { ...where, ...filtered }
+    const [rows, total, customers, stamps30, redeems30] = await Promise.all([
+      db.loyaltyCustomer.findMany({ where: listWhere, orderBy: sort === 'recent' ? [{ createdAt: 'desc' }, { id: 'desc' }] : [{ name: 'asc' }, { createdAt: 'asc' }], take: limit, skip: offset, select: { id: true, name: true, phone: true, createdAt: true } }),
+      db.loyaltyCustomer.count({ where: listWhere }),
       db.loyaltyCustomer.count({ where: { companyId, anonymizedAt: null } }),
       db.loyaltyLedger.count({ where: { companyId, kind: 'STAMP', createdAt: { gte: since } } }),
       db.loyaltyLedger.count({ where: { companyId, kind: 'REDEEM', createdAt: { gte: since } } }),
-      program
-        ? db.$queryRaw<{ n: number }[]>`
-            SELECT count(*)::int AS n FROM (
-              SELECT l."customerId" FROM loyalty_ledger l JOIN loyalty_customers c ON c.id = l."customerId" AND c."companyId" = l."companyId"
-              WHERE l."companyId" = ${companyId}::uuid AND c."anonymizedAt" IS NULL
-              GROUP BY l."customerId" HAVING sum(l.qty) >= ${program.stampsNeeded}
-            ) x`
-        : Promise.resolve([{ n: 0 }]),
     ])
     const ids = rows.map((c) => c.id)
     const [balances, lastStamps] = await Promise.all([
@@ -102,7 +110,7 @@ export function tenantLoyaltyRoutes({ db, events }: Ctx) {
     res.json({
       customers: rows.map((c) => customerRow(c, balances.get(c.id) ?? 0, lastBy.get(c.id) ?? null)),
       total,
-      summary: { customers, stampsLast30Days: stamps30, rewardsLast30Days: redeems30, readyForReward: ready[0]?.n ?? 0 },
+      summary: { customers, stampsLast30Days: stamps30, rewardsLast30Days: redeems30, readyForReward: counts.ready, inProgress: counts.progress, withoutStamps: counts.none, newLast30Days: await db.loyaltyCustomer.count({ where: { companyId, anonymizedAt: null, createdAt: { gte: since } } }) },
       program: program ? programDto(program) : null,
     })
   })

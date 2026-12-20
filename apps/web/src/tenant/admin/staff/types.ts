@@ -108,6 +108,10 @@ export type ReportSummary = {
   reviews: { count: number; average: number | null }
 }
 
+/** Movimento da casa (GET /reports/flow): um dia vem hora a hora, vários dias vêm dia a dia (a chave é a data AAAA-MM-DD). */
+export type FlowPoint = { key: string; label: string; cents: number; orders: number; people: number; tabsOpened: number; occupied: number }
+export type FlowResponse = { period: { from: string; to: string; timezone: string }; unit: 'hour' | 'day'; points: FlowPoint[] }
+
 export type CashTotals = Partial<Record<PaymentMethod, number>>
 export type CashCurrent = {
   blind: boolean
@@ -146,7 +150,12 @@ export type CountResult = { itemId: string; name: string; unit: StockUnit; befor
 // ───────── Fidelidade (carimbos) ─────────
 export type LoyaltyProgram = { active: boolean; stampsNeeded: number; rewardLabel: string; rewardCents: number; minPurchaseCents: number }
 export type LoyaltyCustomerRow = { id: string; name: string; phone: string | null; createdAt: string; stamps: number; lastStampAt: string | null }
-export type LoyaltySummary = { customers: number; stampsLast30Days: number; rewardsLast30Days: number; readyForReward: number }
+export type LoyaltySummary = {
+  customers: number; stampsLast30Days: number; rewardsLast30Days: number; readyForReward: number
+  /** Com 1 carimbo ou mais, ainda sem completar o cartão. */
+  inProgress: number; withoutStamps: number; newLast30Days: number
+}
+export type LoyaltyFilter = 'ready' | 'progress' | 'none'
 export type LoyaltyList = { customers: LoyaltyCustomerRow[]; total: number; summary: LoyaltySummary; program: LoyaltyProgram | null }
 export type LoyaltyLedgerKind = 'STAMP' | 'REDEEM' | 'REVERSAL' | 'ADJUST'
 export type LoyaltyLedgerRow = { id: string; kind: LoyaltyLedgerKind; qty: number; note: string | null; by: string | null; createdAt: string; tableNumber: string | null }

@@ -128,3 +128,56 @@ export async function buildSummary(db: Db, companyId: string, from: string, to: 
     reviews: { count: reviews[0]?.n ?? 0, average: reviews[0]?.avg == null ? null : Math.round(reviews[0].avg * 10) / 10 },
   }
 }
+
+/** Instante UTC (ms) da meia-noite LOCAL do dia "AAAA-MM-DD" no fuso do restaurante. */
+function localMidnightMs(day: string): number {
+  const fmt = new Intl.DateTimeFormat('en-GB', { timeZone: REPORT_TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+  const guess = Date.UTC(+day.slice(0, 4), +day.slice(5, 7) - 1, +day.slice(8, 10))
+  const p = Object.fromEntries(fmt.formatToParts(guess).map((x) => [x.type, Number(x.value)])) as Record<string, number>
+  // O que o relógio local marcava no palpite, lido como se fosse UTC, menos o palpite = deslocamento do fuso.
+  const localAsUtc = Date.UTC(p.year!, p.month! - 1, p.day!, p.hour!, p.minute!)
+  return guess - (localAsUtc - guess)
+}
+
+export type FlowPoint = { key: string; label: string; cents: number; orders: number; people: number; tabsOpened: number; occupied: number }
+
+/**
+ * Movimento da casa: três séries no mesmo eixo de tempo.
+ *  - VENDAS = valor dos pedidos feitos no balde (mesma definição de "horários" do resumo: sem cancelados, mesmo de comandas abertas).
+ *  - FLUXO DE CLIENTES = soma do "para quantas pessoas" das comandas ABERTAS naquele balde (comanda sem esse número não entra).
+ *  - MESAS OCUPADAS = comandas que estiveram abertas em algum momento do balde (aberta = do `openedAt` até pagar ou cancelar).
+ * Um dia só (from = to) vem hora a hora (24 pontos); mais de um dia vem dia a dia. Baldes que ainda não chegaram ficam zerados.
+ */
+export async function buildFlow(db: Db, companyId: string, from: string, to: string, now = new Date()) {
+  const days = listDays(from, to)
+  const hourly = days.length === 1
+  const start = localMidnightMs(from)
+  const end = start + days.length * 86_400_000 // o Brasil não tem horário de verão: todo dia local tem 24 h
+  const [tabs, orders] = await Promise.all([
+    db.tab.findMany({
+      where: { companyId, openedAt: { lt: new Date(end) }, OR: [{ paidAt: { gt: new Date(start) } }, { canceledAt: { gt: new Date(start) } }, { AND: [{ paidAt: null }, { canceledAt: null }] }] },
+      select: { openedAt: true, paidAt: true, canceledAt: true, partySize: true },
+    }),
+    db.order.findMany({ where: { companyId, status: { not: 'CANCELED' }, createdAt: { gte: new Date(start), lt: new Date(end) } }, select: { createdAt: true, totalCents: true } }),
+  ])
+  const step = hourly ? 3_600_000 : 86_400_000
+  const size = hourly ? 24 : days.length
+  const points: FlowPoint[] = Array.from({ length: size }, (_, i) => ({
+    key: hourly ? String(i) : days[i]!, label: hourly ? `${i}h` : days[i]!, cents: 0, orders: 0, people: 0, tabsOpened: 0, occupied: 0,
+  }))
+  const slot = (ms: number) => Math.floor((ms - start) / step)
+  for (const o of orders) { const p = points[slot(o.createdAt.getTime())]; if (p) { p.cents += o.totalCents; p.orders += 1 } }
+  for (const t of tabs) {
+    const opened = t.openedAt.getTime()
+    const closed = (t.paidAt ?? t.canceledAt)?.getTime() ?? Number.POSITIVE_INFINITY
+    const first = Math.max(0, slot(opened))
+    const p = points[slot(opened)]
+    if (p) { p.tabsOpened += 1; if (t.partySize && t.partySize > 0) p.people += t.partySize }
+    for (let i = first; i < size; i++) {
+      const bStart = start + i * step
+      if (bStart >= closed || bStart > now.getTime()) break
+      const b = points[i]; if (b) b.occupied += 1
+    }
+  }
+  return { period: { from, to, timezone: REPORT_TZ }, unit: hourly ? ('hour' as const) : ('day' as const), points }
+}
