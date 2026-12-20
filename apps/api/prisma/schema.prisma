@@ -779,6 +779,15 @@ enum StockUnit {
   UN
 }
 
+/// Por que uma perda aconteceu (v45). Perdas antigas não têm tipo.
+enum StockLossType {
+  EXPIRED // venceu
+  BROKEN // quebrou, derramou, estragou
+  PREP_ERROR // erro de preparo (queimou, errou a receita)
+  CANCELED_ORDER // o pedido já estava feito e foi cancelado
+  OTHER
+}
+
 enum StockMovementKind {
   ENTRY // entrada (compra)
   LOSS // perda (vencido, quebrou, queimou...)
@@ -788,14 +797,20 @@ enum StockMovementKind {
 
 /// Insumo: o que a casa compra e gasta. Quantidades sempre em inteiros na unidade-base (g, ml ou un).
 model StockItem {
-  id        String    @id @default(uuid()) @db.Uuid
-  companyId String    @db.Uuid
-  name      String
-  unit      StockUnit
-  minQty    Int       @default(0)
-  active    Boolean   @default(true)
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  id                String    @id @default(uuid()) @db.Uuid
+  companyId         String    @db.Uuid
+  name              String
+  unit              StockUnit
+  minQty            Int       @default(0)
+  active            Boolean   @default(true)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  /// Compra (v46): como vem a embalagem, quanto vem nela (unidade-base) e quanto custa. Tudo opcional.
+  purchaseLabel     String?
+  purchaseQty       Int?
+  purchaseCostCents Int?
+  /// Até quanto repor quando estiver baixo. 0 = dobro do mínimo.
+  targetQty         Int       @default(0)
 
   recipeLines RecipeLine[]
   choiceLines OptionChoiceLine[]
@@ -866,6 +881,9 @@ model StockMovement {
   createdByUserId String?           @db.Uuid
   createdByName   String?
   createdAt       DateTime          @default(now())
+  lossType        StockLossType?
+  /// Entrada que devolve ao estoque o que um pedido cancelado tinha gasto: não é compra.
+  reversal        Boolean           @default(false)
 
   item  StockItem @relation(fields: [itemId, companyId], references: [id, companyId], onDelete: Restrict)
   order Order?    @relation(fields: [orderId, companyId], references: [id, companyId], onDelete: Restrict)

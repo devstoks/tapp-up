@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowDownToLine, ClipboardCheck, ClipboardList, PackageMinus, Plus, Search, ShoppingCart, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, ArrowDownToLine, ClipboardCheck, ClipboardList, PackageMinus, Plus, RotateCcw, Search, ShoppingCart, type LucideIcon } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, errMsg } from '../../../lib/api'
 import { dateTime } from '../../../lib/format'
@@ -6,12 +6,13 @@ import { Button, Empty, ErrorBox, Input, Select, Spinner, cx } from '../../../pa
 import { useCompanyAuth } from '../auth'
 import { useLive, useLiveLoad } from './live'
 import { CountModal, ItemModal, MoveModal } from './StockDialogs'
+import { MarginsTab, ReportTab, ShoppingTab } from './StockMore'
 import { GROUP_DOT, GROUP_HINT, GROUP_TITLE, GroupTiles, StockCard } from './StockCards'
 import { fmtDelta, fmtQty } from './stockFormat'
 import { GROUPS, byUrgency, groupOf, todayYmd, type StockGroup } from './stockView'
-import type { RecipeProduct, StockItem, StockList, StockMovement, StockMovementKind } from './types'
+import { LOSS_LABEL, type RecipeProduct, type StockItem, type StockList, type StockMovement, type StockMovementKind } from './types'
 
-type Tab = 'items' | 'history'
+type Tab = 'items' | 'history' | 'shopping' | 'margins' | 'report'
 const isStock = (e: { type: string }) => e.type === 'stock.updated'
 
 /**
@@ -37,6 +38,7 @@ export default function Stock() {
   const tabs: { key: Tab; label: string; note?: number }[] = [
     { key: 'items', label: 'Insumos', note: list.data ? list.data.summary.attention + list.data.summary.soon : undefined },
     { key: 'history', label: 'Histórico' },
+    ...(isOwner ? [{ key: 'shopping' as const, label: 'Compras' }, { key: 'margins' as const, label: 'Margens' }, { key: 'report' as const, label: 'Relatório' }] : []),
   ]
 
   return (
@@ -71,6 +73,9 @@ export default function Stock() {
           <ItemsTab data={list.data!} isOwner={isOwner} withoutRecipe={withoutRecipe} optionsWithoutStock={optionsWithoutStock} onNew={() => setEditing('new')} onEdit={setEditing} onMove={(item, kind) => setMove({ item, kind })} />
         ))}
         {tab === 'history' && <HistoryTab items={items} />}
+        {isOwner && tab === 'shopping' && <ShoppingTab />}
+        {isOwner && tab === 'margins' && <MarginsTab />}
+        {isOwner && tab === 'report' && <ReportTab />}
       </div>
 
       {editing && <ItemModal item={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} onSaved={refresh} />}
@@ -204,6 +209,12 @@ const KIND_STYLE: Record<StockMovementKind, { Icon: LucideIcon; tile: string }> 
   COUNT: { Icon: ClipboardCheck, tile: 'bg-info-soft text-info' },
   CONSUMPTION: { Icon: ShoppingCart, tile: 'bg-soft text-muted' },
 }
+const REVERSAL_STYLE = { Icon: RotateCcw, tile: 'bg-ok-soft text-ok' }
+const movementTitle = (m: StockMovement) =>
+  m.reversal ? `Estorno do pedido ${m.orderNumber ?? ''}`.trim()
+  : m.kind === 'CONSUMPTION' ? `Baixa do pedido ${m.orderNumber ?? ''}`.trim()
+  : m.kind === 'LOSS' && m.lossType && m.lossType !== 'OTHER' ? `Perda · ${LOSS_LABEL[m.lossType]}`
+  : KIND_LABEL[m.kind]
 const PAGE = 30
 
 function HistoryTab({ items }: { items: StockItem[] }) {
@@ -272,11 +283,11 @@ function HistoryTab({ items }: { items: StockItem[] }) {
         <>
           <ul className="ui-card divide-y divide-line overflow-hidden rounded-[24px]" aria-label="Histórico do estoque">
             {rows.map((m) => {
-              const K = KIND_STYLE[m.kind]
+              const K = m.reversal ? REVERSAL_STYLE : KIND_STYLE[m.kind]
               return (
                 <li key={m.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3.5 gap-y-1 px-4 py-3.5 sm:px-5">
                   <span aria-hidden className={cx('grid size-10 place-items-center rounded-xl', K.tile)}><K.Icon className="size-[19px]" strokeWidth={1.9} /></span>
-                  <p className="min-w-0 leading-snug"><span className="block truncate font-semibold">{m.kind === 'CONSUMPTION' ? `Baixa do pedido ${m.orderNumber ?? ''}`.trim() : KIND_LABEL[m.kind]} <span className="font-normal text-muted">· {m.itemName}</span></span><span className="block text-xs text-muted">{dateTime(m.createdAt)}{m.createdByName ? ` · ${m.createdByName}` : ''}</span></p>
+                  <p className="min-w-0 leading-snug"><span className="block truncate font-semibold">{movementTitle(m)} <span className="font-normal text-muted">· {m.itemName}</span></span><span className="block text-xs text-muted">{dateTime(m.createdAt)}{m.createdByName ? ` · ${m.createdByName}` : ''}</span></p>
                   <p className={cx('text-right text-base font-semibold tabular-nums', m.kind === 'ENTRY' && 'text-ok', m.kind === 'LOSS' && 'text-bad')}>{m.kind === 'COUNT' && m.qty === 0 ? 'Bateu' : fmtDelta(m.qty, m.unit)}</p>
                   {m.note && <p className="col-start-2 col-end-4 mt-0.5 rounded-lg bg-soft px-3 py-1.5 text-sm">{m.note}</p>}
                 </li>

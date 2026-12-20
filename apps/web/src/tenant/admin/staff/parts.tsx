@@ -109,19 +109,25 @@ export function SoundButton() {
 }
 
 /** Pede um motivo (cancelar pedido, comanda, pagamento). Os atalhos poupam digitar no celular com a mão ocupada. */
-export function ReasonModal({ title, intro, confirm, quick, danger = true, onClose, onConfirm }: {
+export type CancelStock = 'RETURN' | 'LOSS'
+
+export function ReasonModal({ title, intro, confirm, quick, danger = true, askStock, onClose, onConfirm }: {
   title: string; intro?: string; confirm: string; quick?: string[]; danger?: boolean
-  onClose: () => void; onConfirm: (reason: string) => Promise<void>
+  /** Cancelamento de pedido que a cozinha já começou: pergunta o que fazer com os insumos (voltam ao estoque ou viram perda). */
+  askStock?: boolean
+  onClose: () => void; onConfirm: (reason: string, stockAction?: CancelStock) => Promise<void>
 }) {
   const [reason, setReason] = useState('')
+  const [stock, setStock] = useState<CancelStock | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (!reason.trim()) return setError('Escreva o motivo (ou toque num dos atalhos).')
+    if (askStock && !stock) return setError('Escolha o que fazer com os ingredientes: voltar ao estoque ou lançar como perda.')
     setBusy(true)
     setError(null)
-    try { await onConfirm(reason.trim()) } catch (err) { setError(err instanceof Error ? err.message : 'Algo deu errado.'); setBusy(false) }
+    try { await onConfirm(reason.trim(), askStock ? stock ?? undefined : undefined) } catch (err) { setError(err instanceof Error ? err.message : 'Algo deu errado.'); setBusy(false) }
   }
   return (
     <Modal title={title} onClose={onClose}>
@@ -133,6 +139,20 @@ export function ReasonModal({ title, intro, confirm, quick, danger = true, onClo
           </div>
         )}
         <Field label="Motivo">{(id) => <Textarea id={id} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} className="!min-h-20" />}</Field>
+        {askStock && (
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-semibold text-ink">A cozinha já gastou ingredientes. O que fazer com eles?</legend>
+            {([
+              ['RETURN', 'Voltar para o estoque', 'O pedido não chegou a ser feito. Os ingredientes voltam ao saldo.'],
+              ['LOSS', 'Foi perdido', 'O pedido já estava feito (ou em preparo). O saldo não volta e o gasto vira perda "pedido cancelado".'],
+            ] as const).map(([v, label, hint]) => (
+              <label key={v} className={`flex min-h-14 cursor-pointer items-start gap-3 rounded-xl border px-3.5 py-3 ${stock === v ? 'border-brand bg-brand-soft' : 'border-line hover:bg-soft'}`}>
+                <input type="radio" name="stock-action" value={v} checked={stock === v} onChange={() => { setStock(v); setError(null) }} className="mt-1 size-4 accent-[var(--tp-brand,currentColor)]" />
+                <span><span className="block text-[15px] font-semibold text-ink">{label}</span><span className="block text-sm text-muted">{hint}</span></span>
+              </label>
+            ))}
+          </fieldset>
+        )}
         {error && <ErrorBox message={error} />}
         <div className="flex justify-end gap-2"><Button type="button" onClick={onClose}>Voltar</Button><Button type="submit" variant={danger ? 'danger' : 'primary'} loading={busy}>{confirm}</Button></div>
       </form>

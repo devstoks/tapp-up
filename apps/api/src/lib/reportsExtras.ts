@@ -62,7 +62,7 @@ export async function buildExtras(db: Db, companyId: string, from: string, to: s
     hasStock
       ? db.$queryRaw<{ n: number }[]>`
           SELECT count(*)::int AS n FROM stock_movements
-          WHERE "companyId" = ${companyId}::uuid AND kind = 'ENTRY'
+          WHERE "companyId" = ${companyId}::uuid AND kind = 'ENTRY' AND NOT reversal
             AND "createdAt" >= ((${from}::date)::timestamp AT TIME ZONE ${tz}::text) AT TIME ZONE 'UTC'
             AND "createdAt" <  (((${to}::date + 1))::timestamp AT TIME ZONE ${tz}::text) AT TIME ZONE 'UTC'`
       : Promise.resolve(null),
@@ -148,7 +148,7 @@ export async function buildReportXlsx(db: Db, companyId: string, items: readonly
     const rows = await db.$queryRaw<{ at: Date; name: string; unit: string; qty: number; who: string | null; note: string | null }[]>`
       SELECT m."createdAt" AS at, s.name AS name, s.unit::text AS unit, m.qty AS qty, m."createdByName" AS who, m.note AS note
       FROM stock_movements m JOIN stock_items s ON s.id = m."itemId" AND s."companyId" = m."companyId"
-      WHERE m."companyId" = ${companyId}::uuid AND m.kind = 'ENTRY'
+      WHERE m."companyId" = ${companyId}::uuid AND m.kind = 'ENTRY' AND NOT m.reversal
         AND m."createdAt" >= ((${from}::date)::timestamp AT TIME ZONE ${REPORT_TZ}::text) AT TIME ZONE 'UTC'
         AND m."createdAt" <  (((${to}::date + 1))::timestamp AT TIME ZONE ${REPORT_TZ}::text) AT TIME ZONE 'UTC'
       ORDER BY m."createdAt" DESC LIMIT 2000`

@@ -24,7 +24,7 @@ import { tabTotals } from '../lib/orders.js'
 import { requireFeature } from '../lib/tenant.js'
 import type { StaffEvent } from '../lib/events.js'
 import { effectivePosition, type StaffPosition } from '../lib/position.js'
-import { consumeForOrderDetailed, qtyLabel, type StockShort } from '../lib/stock.js'
+import { consumeForOrderDetailed, qtyLabel, settleStockOnCancel, type StockShort } from '../lib/stock.js'
 import { loyaltyBlockForStaff } from '../lib/loyalty.js'
 import { loadMembers } from '../lib/members.js'
 import type { Ctx } from '../app.js'
@@ -38,6 +38,8 @@ const ORDER_FLOW = ['RECEIVED', 'PREPARING', 'READY', 'DELIVERED'] as const
 type Flow = (typeof ORDER_FLOW)[number]
 
 const reasonSchema = z.object({ reason: z.string().trim().min(1, 'Informe o motivo.').max(200, 'Motivo: no máximo 200 letras.') })
+/** Cancelar também diz o que fazer com os insumos que o pedido já gastou: voltar ao estoque (não foi feito) ou virar perda (já estava feito). */
+const cancelSchema = reasonSchema.extend({ stockAction: z.enum(['RETURN', 'LOSS']).optional() })
 
 /**
  * Quais avisos cada cargo recebe (controle de fluxo por área). Dono e Balcão recebem tudo.
@@ -144,12 +146,21 @@ export function tenantStaffRoutes({ db, events, cache }: Ctx) {
     sentToKitchenAt: Date | null; preparingAt: Date | null; readyAt: Date | null; deliveredAt: Date | null; canceledAt: Date | null; cancelReason: string | null
     tabId: string; device: { label: string; name: string | null } | null; tab: { status: string; table: { number: string } }
     items: { id: string; name: string; quantity: number; unitPriceCents: number; note: string | null; dinerName: string | null; choices: unknown }[]
-  }) => ({
+  }, stockTaken = false) => ({
     id: o.id, number: o.number, status: o.status, note: o.note, totalCents: o.totalCents, createdAt: o.createdAt,
     sentToKitchenAt: o.sentToKitchenAt, preparingAt: o.preparingAt, readyAt: o.readyAt, deliveredAt: o.deliveredAt, canceledAt: o.canceledAt, cancelReason: o.cancelReason,
     tabId: o.tabId, tabStatus: o.tab.status, tableNumber: o.tab.table.number, deviceLabel: deviceDisplay(o.device),
+    stockTaken,
     items: o.items.map((i) => ({ id: i.id, name: i.name, quantity: i.quantity, unitPriceCents: i.unitPriceCents, note: i.note, dinerName: i.dinerName, choices: i.choices as { group: string; name: string; priceDeltaCents: number }[] })),
   })
+  /** Quais pedidos já tiveram insumos baixados (e ainda não estornados): é só nesses que cancelar precisa perguntar o que fazer com o estoque. */
+  const stockTakenOf = async (companyId: string, orderIds: string[]): Promise<Set<string>> => {
+    if (orderIds.length === 0) return new Set()
+    const rows = await db.stockMovement.findMany({ where: { companyId, orderId: { in: orderIds }, OR: [{ kind: 'CONSUMPTION', qty: { lt: 0 } }, { reversal: true }] }, select: { orderId: true, reversal: true } })
+    const taken = new Set(rows.filter((r) => !r.reversal).map((r) => r.orderId as string))
+    for (const r of rows) if (r.reversal) taken.delete(r.orderId as string)
+    return taken
+  }
   const orderInclude = {
     items: { orderBy: { id: 'asc' as const } },
     device: { select: { label: true, name: true } },
@@ -164,7 +175,7 @@ export function tenantStaffRoutes({ db, events, cache }: Ctx) {
     const row = await db.order.findFirst({ where: { id: uuidParam(req.params.id), companyId, ...released }, include: orderInclude })
     if (!row) throw new HttpError(404, 'Pedido não encontrado.', 'NOT_FOUND')
     res.setHeader('Cache-Control', 'no-store')
-    res.json({ order: orderDto(row) })
+    res.json({ order: orderDto(row, (await stockTakenOf(companyId, [row.id])).has(row.id)) })
   })
 
   r.get('/orders', async (req, res) => {
@@ -179,7 +190,8 @@ export function tenantStaffRoutes({ db, events, cache }: Ctx) {
           where: { companyId, ...released, OR: [{ status: 'DELIVERED', deliveredAt: { gte: new Date(Date.now() - 12 * 3600e3) } }, { status: 'CANCELED', canceledAt: { gte: new Date(Date.now() - 12 * 3600e3) } }] },
           orderBy: { createdAt: 'desc' }, take: 100, include: orderInclude,
         })
-      return rows.map(orderDto)
+      const taken = await stockTakenOf(companyId, rows.map((o) => o.id))
+      return rows.map((o) => orderDto(o, taken.has(o.id)))
     })
   })
 
@@ -244,7 +256,7 @@ export function tenantStaffRoutes({ db, events, cache }: Ctx) {
     const fresh = await db.order.findFirstOrThrow({ where: { id, companyId }, include: orderInclude })
     // A baixa nunca negativa o saldo: se algo mudou depois do pedido entrar na fila, baixou só o que havia e a tela da cozinha avisa.
     const stockWarning = short.length > 0 ? `Estoque insuficiente: ${short.map((x) => `faltaram ${qtyLabel(x.qty, x.unit)} de ${x.name}`).join('; ')}. A baixa foi parcial; confira o estoque.` : null
-    res.json({ order: orderDto(fresh), ...(stockWarning ? { stockWarning } : {}) })
+    res.json({ order: orderDto(fresh, (await stockTakenOf(companyId, [id])).has(id)), ...(stockWarning ? { stockWarning } : {}) })
   })
 
   /**
@@ -268,7 +280,7 @@ export function tenantStaffRoutes({ db, events, cache }: Ctx) {
   r.post('/orders/:id/cancel', async (req, res) => {
     const companyId = req.tenant!.id
     const id = uuidParam(req.params.id)
-    const { reason } = parse(reasonSchema, req.body)
+    const { reason, stockAction } = parse(cancelSchema, req.body)
 
     const out = await db.$transaction(async (tx) => {
       await lockCompany(tx, companyId) // não cancela no meio de um pagamento sendo registrado
@@ -282,13 +294,15 @@ export function tenantStaffRoutes({ db, events, cache }: Ctx) {
         throw new HttpError(409, 'Já foi pago mais do que a conta ficaria sem este pedido. Resolva os pagamentos antes.', 'OVERPAID')
       }
       await tx.order.update({ where: { id_companyId: { id, companyId } }, data: { status: 'CANCELED', canceledAt: new Date(), cancelReason: reason } })
+      const stock = await settleStockOnCancel(tx, companyId, [{ id, number: order.number, status: order.status }], stockAction, { id: req.companyUser!.id, name: req.companyUser!.name })
       const settled = await settleIfPaid(tx, companyId, order.tabId, req.tenant!.features)
-      return { tabId: order.tabId, settled }
+      return { tabId: order.tabId, settled, stock }
     })
     events.publish(companyId, { type: 'order.updated', orderId: id, status: 'CANCELED', tabId: out.tabId })
     if (out.settled) events.publish(companyId, { type: 'tab.paid', tabId: out.tabId })
     const fresh = await db.order.findFirstOrThrow({ where: { id, companyId }, include: orderInclude })
-    res.json({ order: orderDto(fresh), tabSettled: out.settled })
+    if (out.stock.items > 0) events.publish(companyId, { type: 'stock.updated' })
+    res.json({ order: orderDto(fresh), tabSettled: out.settled, stock: out.stock })
   })
 
   // ───────────── Comandas ─────────────
@@ -354,7 +368,8 @@ export function tenantStaffRoutes({ db, events, cache }: Ctx) {
     if (!view || !extra) throw new HttpError(404, 'Comanda não encontrada.', 'NOT_FOUND')
     const openedBy = extra.openedByUserId ? await db.companyUser.findFirst({ where: { id: extra.openedByUserId, companyId }, select: { name: true } }) : null
     res.setHeader('Cache-Control', 'no-store')
-    res.json({ tab: { ...view, cancelReason: extra.cancelReason, openedBy: openedBy?.name ?? null, devices: extra.devices.map((d) => ({ label: deviceDisplay(d), createdAt: d.createdAt })), individualBills: individualBillsOf(extra.devices, extra.status), payments: extra.payments, loyalty, members: people?.members ?? [], looseCard: people?.looseCard ?? null } })
+    const taken = await stockTakenOf(companyId, view.orders.map((o) => o.id))
+    res.json({ tab: { ...view, stockTakenOrderIds: [...taken], cancelReason: extra.cancelReason, openedBy: openedBy?.name ?? null, devices: extra.devices.map((d) => ({ label: deviceDisplay(d), createdAt: d.createdAt })), individualBills: individualBillsOf(extra.devices, extra.status), payments: extra.payments, loyalty, members: people?.members ?? [], looseCard: people?.looseCard ?? null } })
   })
 
   /** O atendente abre a mesa (sempre pode, mesmo que o cliente também possa). */
@@ -447,7 +462,7 @@ export function tenantStaffRoutes({ db, events, cache }: Ctx) {
   r.post('/tabs/:id/cancel', async (req, res) => {
     const companyId = req.tenant!.id
     const id = uuidParam(req.params.id)
-    const { reason } = parse(reasonSchema, req.body)
+    const { reason, stockAction } = parse(cancelSchema, req.body)
     const out = await db.$transaction(async (tx) => {
       await lockCompany(tx, companyId)
       await lockTableOfTab(tx, companyId, id) // e a mesa (v30)
@@ -461,13 +476,16 @@ export function tenantStaffRoutes({ db, events, cache }: Ctx) {
         throw new HttpError(409, 'Há uma cobrança aguardando na maquininha. Cancele essa cobrança primeiro.', 'POINT_PENDING')
       }
       const now = new Date()
+      const open = await tx.order.findMany({ where: { companyId, tabId: id, status: { not: 'CANCELED' } }, select: { id: true, number: true, status: true } })
       await tx.order.updateMany({ where: { companyId, tabId: id, status: { not: 'CANCELED' } }, data: { status: 'CANCELED', canceledAt: now, cancelReason: `Comanda cancelada: ${reason}` } })
+      const stock = await settleStockOnCancel(tx, companyId, open, stockAction, { id: req.companyUser!.id, name: req.companyUser!.name })
       await tx.payment.updateMany({ where: { companyId, tabId: id, status: 'PENDING' }, data: { status: 'CANCELED' } })
       await tx.tab.update({ where: { id_companyId: { id, companyId } }, data: { status: 'CANCELED', canceledAt: now, cancelReason: reason } })
-      return { tableNumber: tab.table.number }
+      return { tableNumber: tab.table.number, stock }
     })
     events.publish(companyId, { type: 'tab.canceled', tabId: id, tableNumber: out.tableNumber })
-    res.json({ ok: true })
+    if (out.stock.items > 0) events.publish(companyId, { type: 'stock.updated' })
+    res.json({ ok: true, stock: out.stock })
   })
 
   /**

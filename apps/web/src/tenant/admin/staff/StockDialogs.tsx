@@ -3,7 +3,8 @@ import { ApiError, api, errMsg } from '../../../lib/api'
 import { Button, ErrorBox, Field, Input, Modal, Select, Textarea, cx, useToast, CancelButton } from '../../../panel/ui'
 import { QtyField } from './StockParts'
 import { UNIT_LONG, fmtDelta, fmtQty } from './stockFormat'
-import type { CountResult, StockItem, StockUnit } from './types'
+import { brl, parseBrl } from '../../../lib/format'
+import { LOSS_LABEL, type CountResult, type LossType, type StockItem, type StockUnit } from './types'
 
 const BASE = '/tenant/admin/stock'
 
@@ -14,21 +15,31 @@ export function ItemModal({ item, onClose, onSaved }: { item?: StockItem; onClos
   const [unit, setUnit] = useState<StockUnit>(item?.unit ?? 'G')
   const [minQty, setMinQty] = useState<number | null | undefined>(item && item.minQty > 0 ? item.minQty : undefined)
   const [initialQty, setInitialQty] = useState<number | null | undefined>(undefined)
+  // Compra e custo (opcionais): como vem a embalagem, quanto vem nela, quanto custa e até quanto repor.
+  const [packLabel, setPackLabel] = useState(item?.purchaseLabel ?? '')
+  const [packQty, setPackQty] = useState<number | null | undefined>(item?.purchaseQty ?? undefined)
+  const [packPrice, setPackPrice] = useState(item?.purchaseCostCents != null ? (item.purchaseCostCents / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, useGrouping: false }) : '')
+  const [targetQty, setTargetQty] = useState<number | null | undefined>(item && (item.targetQty ?? 0) > 0 ? item.targetQty : undefined)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const priceCents = packPrice.trim() === '' ? undefined : parseBrl(packPrice)
+  const perUnit = typeof packQty === 'number' && typeof priceCents === 'number' ? priceCents / packQty : null
 
   async function submit(e: FormEvent) {
     e.preventDefault()
     setError(null)
     if (!name.trim()) return setError('Informe o nome do insumo.')
-    if (minQty === null || initialQty === null) return setError('Confira as quantidades: use números inteiros (ex.: 1,5 kg ou 1500 g).')
+    if (minQty === null || initialQty === null || packQty === null || targetQty === null) return setError('Confira as quantidades: use números inteiros (ex.: 1,5 kg ou 1500 g).')
+    if (priceCents === null) return setError('Confira o preço da embalagem (ex.: 38,00).')
+    if ((packQty === undefined) !== (priceCents === undefined)) return setError('Para calcular o custo, informe o preço e quanto vem na embalagem.')
+    const buy = { purchaseLabel: packLabel.trim() || null, purchaseQty: packQty ?? null, purchaseCostCents: priceCents ?? null, targetQty: targetQty ?? 0 }
     setBusy(true)
     try {
       if (item) {
-        await api(`${BASE}/items/${item.id}`, { method: 'PATCH', body: { name: name.trim(), minQty: minQty ?? 0 } })
+        await api(`${BASE}/items/${item.id}`, { method: 'PATCH', body: { name: name.trim(), minQty: minQty ?? 0, ...buy } })
         toast('Insumo atualizado.')
       } else {
-        await api(`${BASE}/items`, { method: 'POST', body: { name: name.trim(), unit, minQty: minQty ?? 0, ...(initialQty ? { initialQty } : {}) } })
+        await api(`${BASE}/items`, { method: 'POST', body: { name: name.trim(), unit, minQty: minQty ?? 0, ...buy, ...(initialQty ? { initialQty } : {}) } })
         toast('Insumo cadastrado.')
       }
       onSaved(); onClose()
@@ -76,6 +87,25 @@ export function ItemModal({ item, onClose, onSaved }: { item?: StockItem; onClos
             {(id) => <QtyField id={id} unit={unit} label="saldo inicial" onChange={setInitialQty} />}
           </Field>
         )}
+        <fieldset className="space-y-3 rounded-2xl border border-line p-3.5">
+          <legend className="px-1.5 text-sm font-semibold">Compra e custo <span className="font-normal text-muted">(opcional)</span></legend>
+          <p className="text-xs text-muted">Com o preço da embalagem o sistema calcula o custo de cada prato, a margem e a lista de compras.</p>
+          <Field label="Como você compra" hint="Ex.: pacote 1 kg, caixa com 12, garrafa 900 ml.">
+            {(id) => <Input id={id} value={packLabel} maxLength={40} onChange={(e) => setPackLabel(e.target.value)} autoComplete="off" />}
+          </Field>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Quanto vem na embalagem">
+              {(id) => <QtyField id={id} unit={unit} initial={item?.purchaseQty ?? undefined} label="quantidade da embalagem" onChange={setPackQty} />}
+            </Field>
+            <Field label="Preço da embalagem (R$)">
+              {(id) => <Input id={id} inputMode="decimal" value={packPrice} onChange={(e) => setPackPrice(e.target.value)} placeholder="0,00" className="tabular-nums" />}
+            </Field>
+          </div>
+          {perUnit != null && <p className="rounded-xl bg-soft px-3 py-2 text-sm" aria-live="polite">Custo: <span className="font-medium tabular-nums">{brl(Math.round(perUnit * (unit === 'UN' ? 1 : 1000)))}</span> por {unit === 'UN' ? 'unidade' : unit === 'G' ? 'kg' : 'litro'}.</p>}
+          <Field label="Repor até" hint="Quando o insumo estiver baixo, a lista de compras sugere comprar até esta quantidade. Vazio = o dobro do aviso de mínimo.">
+            {(id) => <QtyField id={id} unit={unit} initial={item && (item.targetQty ?? 0) > 0 ? item.targetQty : undefined} label="quantidade para repor" onChange={setTargetQty} />}
+          </Field>
+        </fieldset>
         {error && <ErrorBox message={error} />}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <div className="flex gap-2">
@@ -95,7 +125,7 @@ export function ItemModal({ item, onClose, onSaved }: { item?: StockItem; onClos
   )
 }
 
-const LOSS_REASONS = ['Venceu', 'Quebrou', 'Caiu no chão', 'Queimou', 'Estragou']
+const LOSS_TYPE_ORDER: Exclude<LossType, 'CANCELED_ORDER'>[] = ['EXPIRED', 'BROKEN', 'PREP_ERROR', 'OTHER']
 
 /** Entrada (chegou mercadoria) ou perda (venceu, quebrou…). Atendente também lança; perda exige motivo. */
 export function MoveModal({ item, kind, onClose, onSaved }: { item: StockItem; kind: 'entry' | 'loss'; onClose: () => void; onSaved: () => void }) {
@@ -103,6 +133,7 @@ export function MoveModal({ item, kind, onClose, onSaved }: { item: StockItem; k
   const isLoss = kind === 'loss'
   const [qty, setQty] = useState<number | null | undefined>(undefined)
   const [note, setNote] = useState('')
+  const [lossType, setLossType] = useState<Exclude<LossType, 'CANCELED_ORDER'> | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const delta = typeof qty === 'number' ? (isLoss ? -qty : qty) : 0
@@ -111,10 +142,11 @@ export function MoveModal({ item, kind, onClose, onSaved }: { item: StockItem; k
     e.preventDefault()
     setError(null)
     if (qty === undefined || qty === null || qty <= 0) return setError(isLoss ? 'Informe quanto foi perdido.' : 'Informe quanto chegou.')
-    if (isLoss && !note.trim()) return setError('Escreva o motivo da perda.')
+    if (isLoss && !lossType) return setError('Escolha o tipo da perda.')
+    if (isLoss && lossType === 'OTHER' && !note.trim()) return setError('Escreva o motivo da perda.')
     setBusy(true)
     try {
-      await api(`${BASE}/items/${item.id}/${kind}`, { method: 'POST', body: { qty, note: note.trim() || undefined } })
+      await api(`${BASE}/items/${item.id}/${kind}`, { method: 'POST', body: { qty, note: note.trim() || undefined, ...(isLoss ? { lossType } : {}) } })
       toast(isLoss ? 'Perda registrada.' : 'Entrada registrada.')
       onSaved(); onClose()
     } catch (err) {
@@ -133,14 +165,19 @@ export function MoveModal({ item, kind, onClose, onSaved }: { item: StockItem; k
           Saldo atual <span className="font-medium tabular-nums">{fmtQty(item.balance, item.unit)}</span>
           {typeof qty === 'number' && <> → depois <span className={cx('font-medium tabular-nums', item.balance + delta < 0 && 'text-bad')}>{fmtQty(item.balance + delta, item.unit)}</span></>}
         </p>
-        <Field label={isLoss ? 'Motivo (obrigatório)' : 'Observação (opcional)'} hint={isLoss ? undefined : 'Ex.: compra do mercado, nota 1234.'}>
-          {(id) => <Textarea id={id} rows={2} maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} className="min-h-16" />}
-        </Field>
         {isLoss && (
-          <div className="flex flex-wrap gap-2" aria-label="Motivos comuns">
-            {LOSS_REASONS.map((r) => <button key={r} type="button" onClick={() => setNote(r)} className="rounded-full border border-line px-3 py-1 text-xs font-medium hover:bg-soft">{r}</button>)}
+          <div role="radiogroup" aria-label="Tipo da perda" className="grid grid-cols-2 gap-2">
+            {LOSS_TYPE_ORDER.map((t) => (
+              <button
+                key={t} type="button" role="radio" aria-checked={lossType === t} onClick={() => { setLossType(t); setError(null) }}
+                className={cx('min-h-12 rounded-xl border px-3 text-sm font-semibold transition', lossType === t ? 'border-brand bg-brand-soft text-brand-dark' : 'border-line hover:bg-soft')}
+              >{LOSS_LABEL[t]}</button>
+            ))}
           </div>
         )}
+        <Field label={isLoss ? (lossType === 'OTHER' ? 'Motivo (obrigatório)' : 'Observação (opcional)') : 'Observação (opcional)'} hint={isLoss ? undefined : 'Ex.: compra do mercado, nota 1234.'}>
+          {(id) => <Textarea id={id} rows={2} maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} className="min-h-16" />}
+        </Field>
         {error && <ErrorBox message={error} />}
         <div className="flex justify-end gap-2">
           <CancelButton disabled={busy} />

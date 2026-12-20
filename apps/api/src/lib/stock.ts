@@ -112,6 +112,56 @@ export async function consumeForOrderDetailed(tx: Tx, companyId: string, orderId
   return { count: rows.length, short }
 }
 
+// ───────────────────────── Cancelamento de pedido que já gastou insumo (v45) ─────────────────────────
+
+export type LossType = 'EXPIRED' | 'BROKEN' | 'PREP_ERROR' | 'CANCELED_ORDER' | 'OTHER'
+export const LOSS_TYPES: LossType[] = ['EXPIRED', 'BROKEN', 'PREP_ERROR', 'CANCELED_ORDER', 'OTHER']
+export const LOSS_LABELS: Record<LossType, string> = { EXPIRED: 'Vencido', BROKEN: 'Quebra ou estrago', PREP_ERROR: 'Erro de preparo', CANCELED_ORDER: 'Pedido cancelado', OTHER: 'Outro motivo' }
+
+/** O que fazer com os insumos de um pedido cancelado depois de a cozinha começar: devolver ao estoque (não foi feito) ou lançar como perda (já estava feito). */
+export type CancelStockAction = 'RETURN' | 'LOSS'
+
+export type CancelStockResult = { action: CancelStockAction | null; orders: number; items: number }
+
+/**
+ * Acerta o estoque de pedidos que estão sendo cancelados. Roda na MESMA transação do cancelamento (quem chama segurou `lockCompany`).
+ *  - Pedido que nunca foi baixado (ainda estava na fila): não há nada a fazer.
+ *  - RETURN: grava uma ENTRADA de estorno com o que o pedido tinha gasto (o livro não é reescrito: a baixa original continua lá).
+ *  - LOSS: estorna e, em seguida, lança a perda "pedido cancelado" com a mesma quantidade. O saldo não muda (a comida já foi feita),
+ *    mas o gasto passa a aparecer como perda nos relatórios, com data e quem cancelou.
+ * Sem `action`: pedido que voltou para a fila (Recebido) devolve ao estoque; pedido já em preparo ou pronto vira perda.
+ * Idempotente: um insumo de um pedido só é estornado uma vez (índice único no banco).
+ */
+export async function settleStockOnCancel(
+  tx: Tx, companyId: string, orders: { id: string; number: number; status: string }[], action: CancelStockAction | undefined, actor: Actor,
+): Promise<CancelStockResult> {
+  if (orders.length === 0) return { action: null, orders: 0, items: 0 }
+  const ids = orders.map((o) => o.id)
+  const [taken, done] = await Promise.all([
+    tx.stockMovement.findMany({ where: { companyId, orderId: { in: ids }, kind: 'CONSUMPTION', qty: { lt: 0 } }, select: { orderId: true, itemId: true, qty: true } }),
+    tx.stockMovement.findMany({ where: { companyId, orderId: { in: ids }, reversal: true }, select: { orderId: true, itemId: true } }),
+  ])
+  const already = new Set(done.map((d) => `${d.orderId}:${d.itemId}`))
+  const rows = taken.filter((t) => !already.has(`${t.orderId}:${t.itemId}`))
+  if (rows.length === 0) return { action: null, orders: 0, items: 0 }
+  const byOrder = new Map(orders.map((o) => [o.id, o]))
+  const who = { createdByUserId: actor?.id ?? null, createdByName: actor?.name ?? null }
+  const numberOf = (orderId: string | null) => byOrder.get(orderId ?? '')?.number
+  // Cada pedido decide sozinho quando a ação não foi informada.
+  const actionOf = (orderId: string | null): CancelStockAction => action ?? (byOrder.get(orderId ?? '')?.status === 'RECEIVED' ? 'RETURN' : 'LOSS')
+
+  await tx.stockMovement.createMany({
+    data: rows.map((t) => ({ companyId, itemId: t.itemId, kind: 'ENTRY' as const, qty: -t.qty, orderId: t.orderId, reversal: true, note: `Estorno: pedido #${numberOf(t.orderId)} cancelado`, ...who })),
+  })
+  const losses = rows.filter((t) => actionOf(t.orderId) === 'LOSS')
+  if (losses.length > 0) {
+    await tx.stockMovement.createMany({
+      data: losses.map((t) => ({ companyId, itemId: t.itemId, kind: 'LOSS' as const, qty: t.qty, orderId: t.orderId, lossType: 'CANCELED_ORDER' as const, note: `Perda: pedido #${numberOf(t.orderId)} cancelado depois de feito`, ...who })),
+    })
+  }
+  return { action: action ?? (losses.length > 0 ? 'LOSS' : 'RETURN'), orders: new Set(rows.map((t) => t.orderId)).size, items: rows.length }
+}
+
 export async function consumeForOrder(tx: Tx, companyId: string, orderId: string, actor: Actor): Promise<number> {
   return (await consumeForOrderDetailed(tx, companyId, orderId, actor)).count
 }
@@ -165,7 +215,7 @@ async function buildBook(db: Db | Tx, companyId: string, productIds: Set<string>
 }
 
 /** Livro só do que o pedido usa (poucas consultas pequenas). */
-async function loadBook(db: Db | Tx, companyId: string, lines: { productId: string; choiceIds: string[] }[]): Promise<Book> {
+export async function loadBook(db: Db | Tx, companyId: string, lines: { productId: string; choiceIds: string[] }[]): Promise<Book> {
   const productIds = new Set(lines.map((l) => l.productId))
   const choiceIds = [...new Set(lines.flatMap((l) => l.choiceIds))]
   const rows = choiceIds.length ? await db.optionChoice.findMany({ where: { companyId, id: { in: choiceIds } }, select: choiceSelect }) : []
@@ -181,7 +231,7 @@ function expandProduct(book: Book, productId: string): Use {
 }
 
 /** Quanto UMA unidade de `productId`, com estas opções escolhidas, gasta de cada insumo. Nunca devolve zero ou negativo (retirada só tira o que o produto gastava). */
-function unitUse(book: Book, productId: string, choiceIds: string[]): Use {
+export function unitUse(book: Book, productId: string, choiceIds: string[]): Use {
   const base = expandProduct(book, productId)
   let num = 1
   let den = 1
@@ -408,7 +458,7 @@ export async function stockForecasts(
     SELECT "itemId"::text AS "itemId", MIN("createdAt") AS "firstAt",
            COALESCE(-SUM(qty) FILTER (WHERE "createdAt" >= ${since}), 0)::bigint AS used
     FROM stock_movements
-    WHERE "companyId" = ${companyId}::uuid AND kind = 'CONSUMPTION'
+    WHERE "companyId" = ${companyId}::uuid AND (kind = 'CONSUMPTION' OR reversal OR "lossType" = 'CANCELED_ORDER')
     GROUP BY "itemId"`
   const by = new Map(rows.map((r) => [r.itemId, r]))
   return new Map(items.map((i) => {

@@ -20,7 +20,7 @@ import type { MemberCardInfo, MpAccount, TabDetailData, TabPayment } from './typ
 type Top =
   | { kind: 'add'; who?: string }
   | { kind: 'pay'; mode: 'manual' | 'point' }
-  | { kind: 'cancelOrder'; id: string; number: number }
+  | { kind: 'cancelOrder'; id: string; number: number; taken: boolean }
   | { kind: 'cancelTab' }
   | { kind: 'cancelPayment'; payment: TabPayment }
   | { kind: 'confirm'; title: string; text: string; label: string; run: () => Promise<void> }
@@ -81,8 +81,8 @@ export default function TabDetail({ id, onClose, onChanged, mode = 'modal' }: { 
     return (
       <ReasonModal
         title={`Cancelar o pedido ${t.number}`} intro="O pedido sai da conta. Se a cozinha ainda não fez, ela vê que foi cancelado."
-        confirm="Cancelar pedido" quick={['Cliente desistiu', 'Acabou o ingrediente', 'Pedido repetido', 'Pedido errado']} onClose={back}
-        onConfirm={async (reason) => { await api(`/tenant/admin/orders/${t.id}/cancel`, { method: 'POST', body: { reason } }); toast(`Pedido ${t.number} cancelado.`); back(); await refresh() }}
+        confirm="Cancelar pedido" quick={['Cliente desistiu', 'Acabou o ingrediente', 'Pedido repetido', 'Pedido errado']} onClose={back} askStock={t.taken}
+        onConfirm={async (reason, stockAction) => { await api(`/tenant/admin/orders/${t.id}/cancel`, { method: 'POST', body: { reason, ...(stockAction ? { stockAction } : {}) } }); toast(`Pedido ${t.number} cancelado.`); back(); await refresh() }}
       />
     )
   }
@@ -91,7 +91,8 @@ export default function TabDetail({ id, onClose, onChanged, mode = 'modal' }: { 
       <ReasonModal
         title={`Cancelar a comanda da mesa ${tab.tableNumber}`} intro="Todos os pedidos da comanda são cancelados e a mesa fica livre. Não dá para cancelar se já houve pagamento aprovado."
         confirm="Cancelar comanda" quick={['Abriu a mesa errada', 'Cliente foi embora sem pedir', 'Mesa duplicada']} onClose={back}
-        onConfirm={async (reason) => { await api(`/tenant/admin/tabs/${tab.id}/cancel`, { method: 'POST', body: { reason } }); toast('Comanda cancelada.'); back(); onChanged(); onClose() }}
+        askStock={(tab.stockTakenOrderIds ?? []).length > 0}
+        onConfirm={async (reason, stockAction) => { await api(`/tenant/admin/tabs/${tab.id}/cancel`, { method: 'POST', body: { reason, ...(stockAction ? { stockAction } : {}) } }); toast('Comanda cancelada.'); back(); onChanged(); onClose() }}
       />
     )
   }
@@ -280,7 +281,7 @@ export default function TabDetail({ id, onClose, onChanged, mode = 'modal' }: { 
                         {o.note && <p className="mt-1 text-sm text-muted">Recado: {o.note}</p>}
                         <div className="mt-1 flex items-center justify-between gap-2">
                           <span className="text-[15px] font-medium tabular-nums">{brl(o.totalCents)}</span>
-                          {!closed && o.status !== 'CANCELED' && <button onClick={() => setTop({ kind: 'cancelOrder', id: o.id, number: o.number })} className={`${BTN_ACTION_DANGER} min-h-11`}>Cancelar pedido</button>}
+                          {!closed && o.status !== 'CANCELED' && <button onClick={() => setTop({ kind: 'cancelOrder', id: o.id, number: o.number, taken: (tab.stockTakenOrderIds ?? []).includes(o.id) })} className={`${BTN_ACTION_DANGER} min-h-11`}>Cancelar pedido</button>}
                         </div>
                       </li>
                     ))}

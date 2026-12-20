@@ -207,8 +207,9 @@ export default function Kitchen({ kiosk }: { kiosk?: TenantInfo }) {
           confirm="Cancelar pedido"
           quick={['Cliente desistiu', 'Acabou o ingrediente', 'Pedido repetido', 'Pedido errado']}
           onClose={() => setCancel(null)}
-          onConfirm={async (reason) => {
-            await api(`/tenant/admin/orders/${cancel.id}/cancel`, { method: 'POST', body: { reason } })
+          askStock={!!cancel.stockTaken}
+          onConfirm={async (reason, stockAction) => {
+            await api(`/tenant/admin/orders/${cancel.id}/cancel`, { method: 'POST', body: { reason, ...(stockAction ? { stockAction } : {}) } })
             toast(`Pedido ${cancel.number} cancelado.`)
             setCancel(null)
             await reload()

@@ -20,8 +20,10 @@ import { requireManager } from '../lib/access.js'
 import { HttpError, parse, uuidParam } from '../lib/errors.js'
 import { lockCompany } from '../lib/storageUsage.js'
 import { requireFeature } from '../lib/tenant.js'
-import { todayLocal } from '../lib/reports.js'
-import { MAX_MOVEMENT_QTY, MAX_RECIPE_QTY, qtyLabel, stockBalances, stockForecasts, stockStatus, type StockForecast } from '../lib/stock.js'
+import { MAX_REPORT_DAYS, isRealDate, todayLocal } from '../lib/reports.js'
+import { buildStockReport } from '../lib/stockReport.js'
+import { buildMargins, buildShoppingList, unitCostCents } from '../lib/stockCost.js'
+import { LOSS_LABELS, LOSS_TYPES, MAX_MOVEMENT_QTY, MAX_RECIPE_QTY, qtyLabel, stockBalances, stockForecasts, stockStatus, type StockForecast } from '../lib/stock.js'
 import type { Ctx } from '../app.js'
 
 const isCode = (err: unknown, code: string) => !!err && typeof err === 'object' && (err as { code?: string }).code === code
@@ -31,19 +33,36 @@ const nameSchema = z.string().trim().min(1, 'Informe o nome do insumo.').max(60,
 const qtySchema = (what: string) => z.number({ error: `Informe ${what}.` }).int(`${what[0]!.toUpperCase()}${what.slice(1)} precisa ser um número inteiro.`).min(1, `${what[0]!.toUpperCase()}${what.slice(1)} precisa ser maior que zero.`).max(MAX_MOVEMENT_QTY, 'Quantidade grande demais.')
 const noteOptional = z.string().trim().max(200, 'A observação pode ter até 200 caracteres.').optional()
 
+// Compra e custo (v46), tudo opcional. Quantidade e custo da embalagem andam juntos: um sem o outro não dá para dividir.
+const purchaseFields = {
+  purchaseLabel: z.string().trim().min(1, 'Escreva como o insumo é comprado (ex.: pacote 1 kg).').max(40, 'Use até 40 letras para a embalagem.').nullable().optional(),
+  purchaseQty: z.number({ error: 'Informe quanto vem na embalagem.' }).int('A quantidade da embalagem precisa ser um número inteiro.').min(1, 'A embalagem precisa ter pelo menos 1.').max(MAX_MOVEMENT_QTY).nullable().optional(),
+  purchaseCostCents: z.number({ error: 'Informe o preço da embalagem.' }).int('O preço precisa estar em centavos inteiros.').min(0, 'O preço não pode ser negativo.').max(100_000_000, 'Preço grande demais.').nullable().optional(),
+  targetQty: z.number().int('A quantidade precisa ser um número inteiro.').min(0).max(MAX_MOVEMENT_QTY).optional(),
+}
+const pairOk = (v: { purchaseQty?: number | null; purchaseCostCents?: number | null }) => (v.purchaseQty === undefined) === (v.purchaseCostCents === undefined) && ((v.purchaseQty ?? null) === null) === ((v.purchaseCostCents ?? null) === null)
+const PAIR_MSG = { path: ['purchaseCostCents'], message: 'Informe o preço e quanto vem na embalagem juntos.' }
+
 const createItemSchema = z.object({
+  ...purchaseFields,
   name: nameSchema,
   unit: z.enum(['G', 'ML', 'UN'], { error: 'Escolha a unidade: g, ml ou unidade.' }),
   minQty: z.number().int().min(0).max(MAX_MOVEMENT_QTY).default(0),
   initialQty: z.number().int().min(1).max(MAX_MOVEMENT_QTY).optional(),
-})
+}).refine(pairOk, PAIR_MSG)
 const patchItemSchema = z.object({
+  ...purchaseFields,
   name: nameSchema.optional(),
   minQty: z.number().int().min(0).max(MAX_MOVEMENT_QTY).optional(),
   active: z.boolean().optional(),
-}).refine((v) => v.name !== undefined || v.minQty !== undefined || v.active !== undefined, { message: 'Nada para alterar.' })
+}).refine((v) => Object.values(v).some((x) => x !== undefined), { message: 'Nada para alterar.' }).refine(pairOk, PAIR_MSG)
 const entrySchema = z.object({ qty: qtySchema('a quantidade'), note: noteOptional })
-const lossSchema = z.object({ qty: qtySchema('a quantidade'), note: z.string().trim().min(1, 'Escreva o motivo da perda (vencido, quebrou, queimou…).').max(200, 'O motivo pode ter até 200 caracteres.') })
+// A perda tem TIPO (para o relatório dizer onde se perde mais) e, no tipo "outro", a observação é obrigatória. Sem tipo vale "outro" (clientes antigos).
+const lossSchema = z.object({
+  qty: qtySchema('a quantidade'),
+  lossType: z.enum(['EXPIRED', 'BROKEN', 'PREP_ERROR', 'OTHER'], { error: 'Escolha o tipo da perda.' }).default('OTHER'),
+  note: z.string().trim().max(200, 'O motivo pode ter até 200 caracteres.').optional(),
+}).refine((v) => v.lossType !== 'OTHER' || (v.note?.length ?? 0) > 0, { path: ['note'], message: 'Escreva o motivo da perda (vencido, quebrou, queimou…).' })
 const countSchema = z.object({
   lines: z.array(z.object({ itemId: z.string().uuid(), counted: z.number({ error: 'Informe a quantidade contada.' }).int('A quantidade contada precisa ser um número inteiro.').min(0, 'A quantidade contada não pode ser negativa.').max(MAX_MOVEMENT_QTY, 'Quantidade grande demais.') })).min(1, 'Informe ao menos um insumo contado.').max(200),
   note: noteOptional,
@@ -66,6 +85,7 @@ const componentsSchema = z.object({
 const movementsQuery = z.object({
   itemId: z.string().uuid().optional(),
   kind: z.enum(['ENTRY', 'LOSS', 'COUNT', 'CONSUMPTION']).optional(),
+  lossType: z.enum(LOSS_TYPES as [string, ...string[]]).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
   offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
 })
@@ -74,8 +94,10 @@ export function tenantStockRoutes({ db, events }: Ctx) {
   const r = Router()
   r.use('/stock', requireFeature('stock'))
 
-  const itemDto = (i: { id: string; name: string; unit: string; minQty: number; active: boolean }, balance: number, usedInRecipes = 0) => ({
+  type ItemRow = { id: string; name: string; unit: string; minQty: number; active: boolean; purchaseLabel: string | null; purchaseQty: number | null; purchaseCostCents: number | null; targetQty: number }
+  const itemDto = (i: ItemRow, balance: number, usedInRecipes = 0) => ({
     id: i.id, name: i.name, unit: i.unit, minQty: i.minQty, active: i.active, balance, status: stockStatus(balance, i.minQty), usedInRecipes,
+    purchaseLabel: i.purchaseLabel, purchaseQty: i.purchaseQty, purchaseCostCents: i.purchaseCostCents, targetQty: i.targetQty, unitCostCents: unitCostCents(i),
   })
 
   // Lista de insumos com saldo, situação e previsão de reposição (consumo médio das vendas). Staff vê (precisa para lançar entrada); fichas técnicas são do dono.
@@ -107,7 +129,7 @@ export function tenantStockRoutes({ db, events }: Ctx) {
     try {
       const item = await db.$transaction(async (tx) => {
         await lockCompany(tx, companyId)
-        const created = await tx.stockItem.create({ data: { companyId, name: body.name, unit: body.unit, minQty: body.minQty } })
+        const created = await tx.stockItem.create({ data: { companyId, name: body.name, unit: body.unit, minQty: body.minQty, purchaseLabel: body.purchaseLabel ?? null, purchaseQty: body.purchaseQty ?? null, purchaseCostCents: body.purchaseCostCents ?? null, targetQty: body.targetQty ?? 0 } })
         if (body.initialQty) {
           await tx.stockMovement.create({ data: { companyId, itemId: created.id, kind: 'ENTRY', qty: body.initialQty, note: 'Saldo inicial', createdByUserId: user.id, createdByName: user.name } })
         }
@@ -167,7 +189,9 @@ export function tenantStockRoutes({ db, events }: Ctx) {
     const user = req.companyUser!
     const itemId = uuidParam(req.params.id)
     const body = kind === 'ENTRY' ? parse(entrySchema, req.body) : parse(lossSchema, req.body)
-    const note = body.note && body.note.length > 0 ? body.note : null
+    const lossType = kind === 'LOSS' ? (body as z.infer<typeof lossSchema>).lossType : null
+    // O livro exige texto em toda perda: sem observação, vale o nome do tipo ("Vencido").
+    const note = body.note && body.note.length > 0 ? body.note : lossType ? LOSS_LABELS[lossType] : null
     const out = await db.$transaction(async (tx) => {
       await lockCompany(tx, companyId)
       const item = await tx.stockItem.findFirst({ where: { id: itemId, companyId } })
@@ -178,7 +202,7 @@ export function tenantStockRoutes({ db, events }: Ctx) {
         throw new HttpError(409, `Só há ${qtyLabel(Math.max(balance, 0), item.unit)} em estoque. Para corrigir um saldo errado, peça ao dono uma contagem de inventário.`, 'INSUFFICIENT', { balance })
       }
       const qty = kind === 'ENTRY' ? body.qty : -body.qty
-      const movement = await tx.stockMovement.create({ data: { companyId, itemId, kind, qty, note, createdByUserId: user.id, createdByName: user.name } })
+      const movement = await tx.stockMovement.create({ data: { companyId, itemId, kind, qty, note, ...(lossType ? { lossType } : {}), createdByUserId: user.id, createdByName: user.name } })
       return { item, movement, balance: balance + qty }
     })
     events.publish(companyId, { type: 'stock.updated' })
@@ -225,7 +249,7 @@ export function tenantStockRoutes({ db, events }: Ctx) {
   r.get('/stock/movements', async (req, res) => {
     const companyId = req.tenant!.id
     const q = parse(movementsQuery, req.query)
-    const where = { companyId, ...(q.itemId ? { itemId: q.itemId } : {}), ...(q.kind ? { kind: q.kind } : {}) }
+    const where = { companyId, ...(q.itemId ? { itemId: q.itemId } : {}), ...(q.kind ? { kind: q.kind } : {}), ...(q.lossType ? { lossType: q.lossType as (typeof LOSS_TYPES)[number] } : {}) }
     const [rows, total] = await Promise.all([
       db.stockMovement.findMany({
         where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: q.limit, skip: q.offset,
@@ -237,10 +261,36 @@ export function tenantStockRoutes({ db, events }: Ctx) {
     res.json({
       total,
       movements: rows.map((m) => ({
-        id: m.id, itemId: m.itemId, itemName: m.item.name, unit: m.item.unit, kind: m.kind, qty: m.qty, note: m.note,
+        id: m.id, itemId: m.itemId, itemName: m.item.name, unit: m.item.unit, kind: m.kind, qty: m.qty, note: m.note, lossType: m.lossType, reversal: m.reversal,
         orderNumber: m.order?.number ?? null, createdByName: m.createdByName, createdAt: m.createdAt,
       })),
     })
+  })
+
+  // Relatório do período: compras, vendas, perdas por tipo e contagem × sistema. Só o dono (mostra onde a casa está perdendo).
+  const reportQuery = z.object({ from: z.string().optional(), to: z.string().optional() })
+  r.get('/stock/report', requireManager, async (req, res) => {
+    const companyId = req.tenant!.id
+    const q = parse(reportQuery, req.query)
+    const today = todayLocal()
+    const to = q.to ?? today
+    const from = q.from ?? (isRealDate(to) ? new Date(Date.parse(`${to}T00:00:00Z`) - 29 * 86_400_000).toISOString().slice(0, 10) : to) // padrão: últimos 30 dias
+    if (!isRealDate(from) || !isRealDate(to) || from > to) throw new HttpError(400, 'Período inválido.', 'VALIDATION')
+    if (Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1 > MAX_REPORT_DAYS) throw new HttpError(400, `Escolha no máximo ${MAX_REPORT_DAYS} dias.`, 'VALIDATION')
+    res.setHeader('Cache-Control', 'no-store')
+    res.json(await buildStockReport(db, companyId, from, to))
+  })
+
+  // Custo e margem de cada prato (e de cada adicional) a partir do custo dos insumos. Só o dono.
+  r.get('/stock/margins', requireManager, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store')
+    res.json(await buildMargins(db, req.tenant!.id))
+  })
+
+  // Lista de compras: o que está baixo ou acabando, até quanto repor e o custo estimado. Só o dono (mostra preços).
+  r.get('/stock/shopping-list', requireManager, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store')
+    res.json(await buildShoppingList(db, req.tenant!.id))
   })
 
   // ───────────── Ficha técnica (só o dono) ─────────────

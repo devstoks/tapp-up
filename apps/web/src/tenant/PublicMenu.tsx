@@ -199,11 +199,21 @@ function PublicMenuScreens({ tenant }: { tenant: TenantInfo }) {
       .map((c) => ({
         ...c,
         products: c.products.map((pr) => {
-          // Opção esgotada: só ela some. Mas grupo OBRIGATÓRIO sem nenhuma opção disponível deixa o produto sem como ser pedido: vale como esgotado.
-          const options = liveOpts ? pr.options.map((g) => ({ ...g, choices: g.choices.map((ch) => ({ ...ch, soldOut: liveOpts.has(ch.id) })) })) : pr.options
-          const blocked = options.some((g) => g.minSelect > 0 && g.choices.length > 0 && g.choices.every((ch) => ch.soldOut))
+          // Opção que não dá para produzir (insumo acabou) nem aparece para o cliente: some do grupo.
+          // O estado da mesa (renovado a cada poucos segundos) manda; sem ele vale o que veio com o cardápio.
+          // Grupo OBRIGATÓRIO que ficou sem opções suficientes deixa o produto sem como ser pedido: vale como esgotado.
+          // Grupo opcional que ficou vazio simplesmente não aparece.
+          let blocked = false
+          const options = pr.options.flatMap((g) => {
+            const choices = g.choices.filter((ch) => !(liveOpts ? liveOpts.has(ch.id) : ch.soldOut))
+            if (choices.length === g.choices.length) return [g]
+            // Sobraram menos opções do que o mínimo exigido: o servidor recusaria qualquer escolha, então o produto não dá para pedir.
+            if (choices.length < g.minSelect) { blocked = true; return [{ ...g, choices }] }
+            if (choices.length === 0) return []
+            return [{ ...g, choices, maxSelect: Math.min(g.maxSelect, choices.length) }]
+          })
           const out = (live ? live.has(pr.id) : !!pr.soldOut) || blocked
-          return live || liveOpts || blocked ? { ...pr, options, soldOut: out } : pr
+          return options === pr.options && !blocked && out === !!pr.soldOut ? pr : { ...pr, options, soldOut: out }
         }),
       }))
   }, [menu.data, liveSoldOut, liveChoices])

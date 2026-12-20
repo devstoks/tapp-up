@@ -15,6 +15,8 @@ export type StaffOrder = {
   sentToKitchenAt: string | null
   preparingAt: string | null; readyAt: string | null; deliveredAt: string | null; canceledAt: string | null; cancelReason: string | null
   tabId: string; tabStatus: TabStatus; tableNumber: string; deviceLabel: string; items: StaffItem[]
+  /** A cozinha já baixou os insumos deste pedido: cancelar precisa dizer se eles voltam ao estoque ou viram perda. */
+  stockTaken?: boolean
 }
 
 /** Alguém pediu para pagar SÓ a parte dele (a comanda segue aberta para os outros). */
@@ -32,7 +34,7 @@ export type TabPayment = { id: string; method: PaymentMethod; status: PaymentSta
 export type TabDetailData = {
   id: string; status: TabStatus; tableNumber: string; partySize: number | null; serviceFeeBps: number; openedAt: string
   billRequestedAt: string | null; billMethod?: BillMethod | null; billScope?: BillScope | null
-  paidAt: string | null; canceledAt?: string | null; cancelReason: string | null; openedBy: string | null
+  paidAt: string | null; canceledAt?: string | null; cancelReason: string | null; openedBy: string | null; stockTakenOrderIds?: string[]
   subtotalCents: number; serviceFeeCents: number; totalCents: number; paidCents: number; remainingCents: number
   orders: { id: string; number: number; status: OrderStatus; totalCents: number; note: string | null; createdAt: string; deviceLabel: string; items: StaffItem[] }[]
   devices: { label: string; createdAt: string }[]
@@ -135,14 +137,33 @@ export type StockForecast = {
   avgDailyUse: number; windowDays: number; daysLeft: number | null; outOn: string | null; reorderOn: string | null
   level: 'NOW' | 'SOON' | 'OK' | 'UNKNOWN'
 }
-export type StockItem = { id: string; name: string; unit: StockUnit; minQty: number; active: boolean; balance: number; status: StockStatus; usedInRecipes: number; forecast: StockForecast }
+export type StockItem = {
+  id: string; name: string; unit: StockUnit; minQty: number; active: boolean; balance: number; status: StockStatus; usedInRecipes: number; forecast: StockForecast
+  /** Compra e custo (opcionais): como vem a embalagem, quanto vem nela (unidade-base), quanto custa e até quanto repor. */
+  purchaseLabel?: string | null; purchaseQty?: number | null; purchaseCostCents?: number | null; targetQty?: number; unitCostCents?: number | null
+}
 export type StockSummary = { total: number; low: number; out: number; negative: number; attention: number; soon: number }
 export type StockList = { items: StockItem[]; summary: StockSummary }
 export type StockMovementKind = 'ENTRY' | 'LOSS' | 'COUNT' | 'CONSUMPTION'
 export type StockMovement = {
   id: string; itemId: string; itemName: string; unit: StockUnit; kind: StockMovementKind; qty: number; note: string | null
   orderNumber: number | null; createdByName: string | null; createdAt: string
+  lossType?: LossType | null; reversal?: boolean
 }
+export type LossType = 'EXPIRED' | 'BROKEN' | 'PREP_ERROR' | 'CANCELED_ORDER' | 'OTHER'
+export const LOSS_LABEL: Record<LossType, string> = { EXPIRED: 'Vencido', BROKEN: 'Quebra ou estrago', PREP_ERROR: 'Erro de preparo', CANCELED_ORDER: 'Pedido cancelado', OTHER: 'Outro motivo' }
+
+export type StockReport = {
+  from: string; to: string
+  items: { itemId: string; name: string; unit: StockUnit; bought: number; sold: number; lost: number; lostByType: Partial<Record<LossType, number>>; countDiff: number; counts: number; lostCostCents: number | null; countDiffCostCents: number | null }[]
+  counts: { id: string; at: string; by: string | null; itemId: string; name: string; unit: StockUnit; system: number; counted: number; diff: number; diffCostCents: number | null; note: string | null }[]
+  summary: { itemsWithLoss: number; countsDone: number; countsWithDifference: number; countsMissing: number; lostCostCents: number; missingCostCents: number; itemsLossWithoutCost: number }
+}
+export type MarginOption = { choiceId: string; name: string; priceDeltaCents: number; extraCostCents: number | null; marginCents: number | null }
+export type MarginProduct = { id: string; name: string; categoryName: string; priceCents: number; hasRecipe: boolean; costCents: number | null; marginCents: number | null; marginBps: number | null; missingCost: string[]; options: MarginOption[] }
+export type Margins = { products: MarginProduct[]; lowMarginBps: number; summary: { complete: number; incomplete: number; withoutRecipe: number; lowMargin: number; negative: number; itemsWithoutCost: number } }
+export type ShoppingLine = { itemId: string; name: string; unit: StockUnit; balance: number; status: string; targetQty: number; needQty: number; purchaseLabel: string | null; packs: number | null; buyQty: number; estimatedCostCents: number | null; reason: 'OUT' | 'LOW' | 'SOON' }
+export type ShoppingList = { lines: ShoppingLine[]; withoutTarget: { itemId: string; name: string; unit: StockUnit; balance: number; status: string }[]; totalEstimatedCents: number; linesWithoutCost: number }
 export type RecipeLine = { itemId: string; itemName: string; unit: StockUnit; itemActive: boolean; qty: number }
 export type RecipeProduct = { id: string; name: string; active: boolean; categoryName: string; lines: RecipeLine[]; components?: number; optionsWithoutStock?: number }
 export type CountResult = { itemId: string; name: string; unit: StockUnit; before: number; counted: number; delta: number }
