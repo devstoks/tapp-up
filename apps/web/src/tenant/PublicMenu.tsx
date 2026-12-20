@@ -4,7 +4,7 @@ import { BellRing, Check, ChevronRight, Plus } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { markLiteDevice } from '../lib/device'
 import { useParams } from 'react-router-dom'
-import { ApiError, api, errMsg } from '../lib/api'
+import { ApiError, api, enviarComRetentativa, envioIncerto, errMsg } from '../lib/api'
 import { brl } from '../lib/format'
 import { useLoad } from '../lib/hooks'
 import { lineKey, optionsProblem, productIndex, useCart } from './customer/cart'
@@ -76,22 +76,6 @@ function Fatal({ message, onRetry, hideRetry }: { message: string; onRetry: () =
 }
 
 /** O tema (escuro/claro) vale para o cardápio inteiro, inclusive as telas de carregando; por isso o provedor fica por fora. */
-/** Falha em que não dá para saber se o pedido chegou: sem resposta, ou erro da porta de entrada (Nginx/Cloudflare) sem o código da API. */
-function envioIncerto(e: unknown) {
-  return e instanceof ApiError && (e.status === 0 || (e.status >= 500 && !e.code) || e.status === 502 || e.status === 503 || e.status === 504)
-}
-
-/** Tenta de novo sozinho (até 3 vezes, esperando um pouco mais a cada uma) quando a falha é de conexão. Seguro: a chave do pedido é a mesma. */
-async function enviarComRetentativa<T>(fn: () => Promise<T>): Promise<T> {
-  const esperas = [1000, 2500, 5000]
-  for (let i = 0; ; i++) {
-    try { return await fn() } catch (e) {
-      if (!envioIncerto(e) || i >= esperas.length) throw e
-      await new Promise((r) => setTimeout(r, esperas[i]))
-    }
-  }
-}
-
 export default function PublicMenu({ tenant }: { tenant: TenantInfo }) {
   useEffect(() => { markLiteDevice() }, [])
   return <CustomerThemeProvider slug={tenant.slug}><PublicMenuScreens tenant={tenant} /></CustomerThemeProvider>

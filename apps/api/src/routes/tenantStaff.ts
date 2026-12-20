@@ -13,7 +13,8 @@
  *     o novo total, a mudança é recusada. Se, ao contrário, o novo total passa a estar coberto, a comanda em pagamento vira PAGA (D3).
  *  2. Dois atendentes tocando no mesmo pedido ao mesmo tempo: o segundo recebe 409 em vez de sobrescrever o primeiro (compare-and-set).
  */
-import { Router } from 'express'
+import { createHash } from 'node:crypto'
+import { Router, type Request, type Response } from 'express'
 import { z } from 'zod'
 import { HttpError, parse, uuidParam } from '../lib/errors.js'
 import { itemsSchema, orderNoteSchema, placeOrder } from '../lib/placeOrder.js'
@@ -68,6 +69,24 @@ export function tenantStaffRoutes({ db, events, cache }: Ctx) {
    * casa recarregam juntos; o primeiro monta a lista e os outros recebem a mesma (até 3 s, ou até a próxima mudança).
    */
   const shared = <T>(companyId: string, key: string, load: () => Promise<T>) => cache.get(`staff|${companyId}|${key}`, cache.versionAny(companyId), 3_000, load)
+  /**
+   * Responde uma lista dos tablets (v31). O corpo já serializado e o ETag ficam no cache ao vivo: o 1º tablet monta, os outros 4 só
+   * recebem o mesmo texto (sem refazer o JSON). Se o tablet já tem esta versão (If-None-Match), a resposta é 304, sem corpo.
+   * O relógio do servidor (`now`) fica FORA do que é guardado e do ETag (senão cada resposta seria diferente): vai colado no fim do
+   * corpo e, no 304, no cabeçalho X-Server-Now (o navegador do tablet junta os dois).
+   */
+  async function sendList(req: Request, res: Response, companyId: string, key: string, field: string, build: () => Promise<unknown>) {
+    const l = await shared(companyId, key, async () => {
+      const json = JSON.stringify({ [field]: await build() })
+      return { json, etag: `"${createHash('sha1').update(json).digest('base64url').slice(0, 22)}"` }
+    })
+    const now = Date.now()
+    res.setHeader('Cache-Control', 'no-store')
+    res.setHeader('ETag', l.etag)
+    res.setHeader('X-Server-Now', String(now))
+    if (req.headers['if-none-match'] === l.etag) { res.status(304).end(); return }
+    res.type('application/json').send(`${l.json.slice(0, -1)},"now":${now}}`)
+  }
   // Telas ao vivo da EQUIPE por empresa. Antes o limite contava também os celulares dos clientes (que usam o mesmo
   // canal de avisos): com a casa cheia (30+ celulares), um tablet da cozinha que caía do Wi-Fi não conseguia voltar
   // (429). Achado pelo robô de carga. Agora o limite vale só para os tablets da equipe.
@@ -153,7 +172,7 @@ export function tenantStaffRoutes({ db, events, cache }: Ctx) {
     const scope = req.query.scope === 'recent' ? 'recent' : 'active'
     // A cozinha só enxerga o que já foi liberado para ela; o balcão e o dono veem também o que ainda espera o envio.
     const released = effectivePosition(req.companyUser!) === 'KITCHEN' ? { sentToKitchenAt: { not: null } } : {}
-    const orders = await shared(companyId, `orders|${scope}|${'sentToKitchenAt' in released ? 'k' : 'all'}`, async () => {
+    await sendList(req, res, companyId, `orders|${scope}|${'sentToKitchenAt' in released ? 'k' : 'all'}`, 'orders', async () => {
       const rows = scope === 'active'
         ? await db.order.findMany({ where: { companyId, ...released, status: { in: ['RECEIVED', 'PREPARING', 'READY'] } }, orderBy: { createdAt: 'asc' }, take: 200, include: orderInclude })
         : await db.order.findMany({
@@ -162,8 +181,6 @@ export function tenantStaffRoutes({ db, events, cache }: Ctx) {
         })
       return rows.map(orderDto)
     })
-    res.setHeader('Cache-Control', 'no-store')
-    res.json({ orders, now: Date.now() })
   })
 
   /**
@@ -304,7 +321,7 @@ export function tenantStaffRoutes({ db, events, cache }: Ctx) {
     const companyId = req.tenant!.id
     const closed = req.query.scope === 'closed'
     const since = new Date(Date.now() - 24 * 3600e3)
-    const tabs = await shared(companyId, `tabs|${closed ? 'closed' : 'open'}`, async () => {
+    await sendList(req, res, companyId, `tabs|${closed ? 'closed' : 'open'}`, 'tabs', async () => {
       const rows = await db.tab.findMany({
         where: closed
           ? { companyId, OR: [{ status: 'PAID', paidAt: { gte: since } }, { status: 'CANCELED', canceledAt: { gte: since } }] }
@@ -313,8 +330,6 @@ export function tenantStaffRoutes({ db, events, cache }: Ctx) {
       })
       return rows.map(tabRow)
     })
-    res.setHeader('Cache-Control', 'no-store')
-    res.json({ tabs, now: Date.now() })
   })
 
   r.get('/tabs/:id', async (req, res) => {
@@ -484,15 +499,13 @@ export function tenantStaffRoutes({ db, events, cache }: Ctx) {
   /** Chamados em aberto, o mais antigo primeiro (quem espera há mais tempo aparece no topo). */
   r.get('/calls', requireFeature('waiter_bell'), async (req, res) => {
     const companyId = req.tenant!.id
-    const calls = await shared(companyId, 'calls', async () => {
+    await sendList(req, res, companyId, 'calls', 'calls', async () => {
       const rows = await db.waiterCall.findMany({
         where: { companyId, resolvedAt: null }, orderBy: { createdAt: 'asc' }, take: 100,
         include: { table: { select: { number: true } } },
       })
       return rows.map((c) => ({ id: c.id, tableId: c.tableId, tableNumber: c.table.number, createdAt: c.createdAt }))
     })
-    res.setHeader('Cache-Control', 'no-store')
-    res.json({ calls, now: Date.now() })
   })
 
   /** "Já atendi". Repetir (dois atendentes tocando juntos) não dá erro: o segundo só vê que já estava resolvido. */
@@ -510,7 +523,7 @@ export function tenantStaffRoutes({ db, events, cache }: Ctx) {
   r.get('/salon', requireFeature('staff_panel'), async (req, res) => {
     const companyId = req.tenant!.id
     const bell = req.tenant!.features.includes('waiter_bell')
-    const list = await shared(companyId, `salon|${bell}`, async () => {
+    await sendList(req, res, companyId, `salon|${bell}`, 'tables', async () => {
       const tables = await db.cafeTable.findMany({ where: { companyId, deactivatedAt: null } })
       const tabs = await db.tab.findMany({ where: { companyId, status: { in: [...ACTIVE_TAB_STATUSES] } }, include: tabRowInclude })
       const byTable = new Map(tabs.map((t) => [t.tableId, tabRow(t)]))
@@ -522,8 +535,6 @@ export function tenantStaffRoutes({ db, events, cache }: Ctx) {
         .sort((a, b) => (Number.isNaN(num(a.number)) || Number.isNaN(num(b.number)) ? a.number.localeCompare(b.number, 'pt-BR') : num(a.number) - num(b.number)))
         .map((t) => ({ id: t.id, number: t.number, tab: byTable.get(t.id) ?? null, call: callByTable.get(t.id) ?? null }))
     })
-    res.setHeader('Cache-Control', 'no-store')
-    res.json({ tables: list, now: Date.now() })
   })
 
   return r

@@ -1,6 +1,6 @@
 import { Check, Minus, Plus, Search, Trash2, UserRound, UsersRound, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { api, errMsg } from '../../../lib/api'
+import { api, enviarComRetentativa, envioIncerto, errMsg } from '../../../lib/api'
 import { brl } from '../../../lib/format'
 import { useLoad } from '../../../lib/hooks'
 import { Button, ErrorBox, Field, Input, Modal, ModalClose, Spinner, Textarea, cx, useToast } from '../../../panel/ui'
@@ -76,20 +76,25 @@ export default function AddOrder({ tabId, tableNumber, people, initialWho, onClo
     setBusy(true)
     setError(null)
     try {
-      const r = await api<{ order: { number: number } }>(`/tenant/admin/tabs/${tabId}/orders`, {
+      // Mesma chave em todas as tentativas: se a resposta se perdeu mas o pedido chegou, o servidor devolve o que já existe (não duplica).
+      const idempotencyKey = cart.attemptKey()
+      const r = await enviarComRetentativa(() => api<{ order: { number: number } }>(`/tenant/admin/tabs/${tabId}/orders`, {
         method: 'POST',
         body: {
-          idempotencyKey: cart.attemptKey(), note: note.trim() || undefined, expectedTotalCents: cart.totalCents,
+          idempotencyKey, note: note.trim() || undefined, expectedTotalCents: cart.totalCents,
           items: cart.lines.map((l) => ({ productId: l.productId, quantity: l.quantity, note: l.note || undefined, choices: l.choices, dinerName: l.dinerName || undefined })),
         },
-      })
+      }))
       const items = cart.lines.reduce((s, l) => s + l.quantity, 0)
       cart.clear()
       cart.resetAttempt()
       toast(`Pedido ${r.order.number} enviado para a cozinha.`)
       onDone({ number: r.order.number, items })
     } catch (e) {
-      setError(errMsg(e))
+      // Sem saber se chegou: o carrinho fica como está, com a mesma chave; tocar em Enviar de novo não duplica.
+      setError(envioIncerto(e)
+        ? 'A internet falhou no meio do envio e o pedido pode ter chegado. Confira na comanda antes de mudar alguma coisa. Tocar em Enviar de novo não duplica o pedido.'
+        : errMsg(e))
       if ((e as { code?: string }).code === 'PRICE_CHANGED') { const fresh = await menu.reload(); if (fresh) cart.reconcile(fresh) }
       setBusy(false)
     }
