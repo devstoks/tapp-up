@@ -193,7 +193,7 @@ export function Modal({ title, onClose, children, wide, xl, bare, screen, dirty,
         </div>
       ) : (
       <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 p-0 md:items-center md:p-4" onMouseDown={(e) => e.target === e.currentTarget && requestClose()}>
-        <div ref={ref} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className={cx('max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl bg-card p-5 shadow-xl outline-none md:rounded-3xl',xl ? 'md:max-h-[calc(100dvh-1.5rem)] md:max-w-6xl' : wide ? 'md:max-w-2xl' : 'md:max-w-md')}>
+        <div ref={ref} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className={cx('max-h-[92dvh] w-full overflow-y-auto rounded-t-3xl bg-card p-5 shadow-xl outline-none md:rounded-3xl',xl ? 'md:max-h-[calc(var(--tp-vh)-1.5rem)] md:max-w-6xl' : wide ? 'md:max-w-2xl' : 'md:max-w-md')}>
           <div className="mb-4 flex items-start justify-between gap-3">
             <h2 className="font-display text-xl font-semibold">{title}</h2>
             <button onClick={requestClose} aria-label="Fechar" className="rounded-lg p-1.5 text-muted hover:bg-soft"><X className="size-5" /></button>

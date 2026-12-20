@@ -214,9 +214,15 @@ function PublicMenuScreens({ tenant }: { tenant: TenantInfo }) {
           })
           const out = (live ? live.has(pr.id) : !!pr.soldOut) || blocked
           return options === pr.options && !blocked && out === !!pr.soldOut ? pr : { ...pr, options, soldOut: out }
-        }),
+        })
+          // Produto que não dá para fazer (acabou o insumo, ou uma escolha obrigatória ficou sem opções) nem aparece para o cliente.
+          // O carrinho continua achando o produto pelo índice completo (`products`), então quem já tinha o item é avisado.
+          .filter((pr) => !pr.soldOut),
       }))
+      .filter((c) => c.products.length > 0)
   }, [menu.data, liveSoldOut, liveChoices])
+  // Cardápio sem nenhum produto cadastrado (diferente de "tudo esgotado por agora").
+  const menuIsEmpty = !(menu.data?.categories ?? []).some((c) => c.products.length > 0)
   const products = useMemo(() => productIndex(menu.data), [menu.data])
 
 
@@ -771,7 +777,7 @@ function PublicMenuScreens({ tenant }: { tenant: TenantInfo }) {
     </AnimatePresence>
   )
 
-  if (categories.length === 0) {
+  if (menu.data && menuIsEmpty) {
     return <Fatal message="O cardápio ainda está sendo preparado. Peça ajuda a um atendente." onRetry={() => void menu.reload()} />
   }
 
