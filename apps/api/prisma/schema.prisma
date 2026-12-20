@@ -115,15 +115,15 @@ model Company {
   /// Em qual servidor (VPS) a empresa mora. É por aqui que o painel único gerencia empresas espalhadas.
   serverId String @db.Uuid
 
-  server   Server           @relation(fields: [serverId], references: [id], onDelete: Restrict)
-  features CompanyFeature[]
-  charges  Charge[]
-  loadTestOf     Company?      @relation("LoadTestCopies", fields: [loadTestOfId], references: [id], onDelete: SetNull)
-  loadTestCopies Company[]     @relation("LoadTestCopies")
-  cloneOf        Company?      @relation("Clones", fields: [cloneOfId], references: [id], onDelete: SetNull)
-  clones         Company[]     @relation("Clones")
-  loadTestRunsAsSource  LoadTestRun[] @relation("LoadTestSource")
-  loadTestRunsAsSandbox LoadTestRun[] @relation("LoadTestSandbox")
+  server                Server           @relation(fields: [serverId], references: [id], onDelete: Restrict)
+  features              CompanyFeature[]
+  charges               Charge[]
+  loadTestOf            Company?         @relation("LoadTestCopies", fields: [loadTestOfId], references: [id], onDelete: SetNull)
+  loadTestCopies        Company[]        @relation("LoadTestCopies")
+  cloneOf               Company?         @relation("Clones", fields: [cloneOfId], references: [id], onDelete: SetNull)
+  clones                Company[]        @relation("Clones")
+  loadTestRunsAsSource  LoadTestRun[]    @relation("LoadTestSource")
+  loadTestRunsAsSandbox LoadTestRun[]    @relation("LoadTestSandbox")
 
   @@index([serverId])
   @@index([loadTestOfId])
@@ -288,8 +288,8 @@ enum StoredFileKind {
 
 /// Quem entra no admin do restaurante (empresa.dominio/admin). Separado das contas da UPVO.
 model CompanyUser {
-  id                 String      @id @default(uuid()) @db.Uuid
-  companyId          String      @db.Uuid
+  id                 String         @id @default(uuid()) @db.Uuid
+  companyId          String         @db.Uuid
   email              String // sempre minúsculo
   name               String
   passwordHash       String
@@ -297,21 +297,21 @@ model CompanyUser {
   /// Só vale para STAFF. Nulo = COUNTER (funcionário como era antes do cargo existir).
   position           StaffPosition?
   /// Acessos próprios desta pessoa (áreas do painel). Só valem com `customPerms` ligado; desligado = segue o padrão do cargo.
-  customPerms        Boolean     @default(false)
-  perms              String[]    @default([])
-  active             Boolean     @default(true)
-  mustChangePassword Boolean     @default(false)
+  customPerms        Boolean        @default(false)
+  perms              String[]       @default([])
+  active             Boolean        @default(true)
+  mustChangePassword Boolean        @default(false)
   lastLoginAt        DateTime?
   /// PIN de 4 números para o tablet do balcão. Guarda só o hash (bcrypt de HMAC-SHA256 do PIN com o PIN_PEPPER); nulo = sem PIN.
   pinHash            String?
   pinSetAt           DateTime?
   /// Tentativas erradas desde o último acerto. Ao chegar em 5, zera e liga `pinLockedUntil` (15 min). Vive no banco: reiniciar a API não libera.
-  pinFailCount       Int         @default(0)
+  pinFailCount       Int            @default(0)
   pinLockedUntil     DateTime?
   /// Quando a pessoa terminou (ou pulou) o tutorial. Nulo = ele abre no primeiro acesso.
   tutorialSeenAt     DateTime?
-  createdAt          DateTime    @default(now())
-  updatedAt          DateTime    @updatedAt
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
 
   @@unique([companyId, email])
   @@unique([id, companyId])
@@ -348,9 +348,9 @@ model Category {
   iconTone  String?
   createdAt DateTime @default(now())
 
-  products Product[]
-  files    StoredFile[]
-  bannersAbove Banner[] @relation("BannerAboveCategory")
+  products     Product[]
+  files        StoredFile[]
+  bannersAbove Banner[]     @relation("BannerAboveCategory")
 
   @@unique([id, companyId])
   @@index([companyId])
@@ -373,10 +373,13 @@ model Product {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
-  category     Category      @relation(fields: [categoryId, companyId], references: [id, companyId], onDelete: Restrict)
-  files        StoredFile[]
-  optionGroups OptionGroup[]
-  recipeLines  RecipeLine[]
+  category          Category           @relation(fields: [categoryId, companyId], references: [id, companyId], onDelete: Restrict)
+  files             StoredFile[]
+  optionGroups      OptionGroup[]
+  recipeLines       RecipeLine[]
+  /// Combo fixo: produtos que fazem parte deste (a ficha deste produto soma a ficha de cada componente).
+  components        ProductComponent[] @relation("ComboOf")
+  usedAsComponentIn ProductComponent[] @relation("ComponentOf")
 
   @@unique([id, companyId])
   @@index([companyId, active])
@@ -385,30 +388,30 @@ model Product {
 
 /// Um arquivo no disco do servidor da empresa. A soma de `bytes` por empresa é o espaço usado (cota).
 model StoredFile {
-  id        String         @id @default(uuid()) @db.Uuid
-  companyId String         @db.Uuid
-  kind      StoredFileKind
-  fileName  String         @unique // nome aleatório gerado pelo servidor (nunca o nome que veio do cliente)
-  mime      String
-  bytes     Int
-  productId String?        @db.Uuid
+  id         String         @id @default(uuid()) @db.Uuid
+  companyId  String         @db.Uuid
+  kind       StoredFileKind
+  fileName   String         @unique // nome aleatório gerado pelo servidor (nunca o nome que veio do cliente)
+  mime       String
+  bytes      Int
+  productId  String?        @db.Uuid
   /// Só OPTION_IMAGE: a opção (ex.: "Grande") a que a foto pertence. Uma foto por opção. O produto continua em `productId`.
-  choiceId  String?        @unique @db.Uuid
+  choiceId   String?        @unique @db.Uuid
   /// Só PROMO_BANNER: o banner da Vitrine dono da imagem. Apagou o banner: a linha cai junto (o arquivo no disco a API remove).
-  bannerId  String?        @unique @db.Uuid
+  bannerId   String?        @unique @db.Uuid
   /// Só CATEGORY_IMAGE: a categoria dona da foto.
-  categoryId String?       @unique @db.Uuid
-  position  Int            @default(0)
+  categoryId String?        @unique @db.Uuid
+  position   Int            @default(0)
   /// Onde o arquivo mora: "local" (disco do servidor da empresa) ou "r2" (Cloudflare R2: <empresa>/<arquivo> no bucket).
-  location  String         @default("local")
+  location   String         @default("local")
   /// Só vídeo: duração em milissegundos (lida do próprio arquivo).
   durationMs Int?
-  createdAt DateTime       @default(now())
+  createdAt  DateTime       @default(now())
 
-  product Product?      @relation(fields: [productId, companyId], references: [id, companyId], onDelete: Cascade)
-  choice  OptionChoice? @relation(fields: [choiceId, companyId], references: [id, companyId], onDelete: Cascade)
-  banner  Banner?       @relation(fields: [bannerId, companyId], references: [id, companyId], onDelete: Cascade)
-  category Category?    @relation(fields: [categoryId, companyId], references: [id, companyId], onDelete: Cascade)
+  product    Product?           @relation(fields: [productId, companyId], references: [id, companyId], onDelete: Cascade)
+  choice     OptionChoice?      @relation(fields: [choiceId, companyId], references: [id, companyId], onDelete: Cascade)
+  banner     Banner?            @relation(fields: [bannerId, companyId], references: [id, companyId], onDelete: Cascade)
+  category   Category?          @relation(fields: [categoryId, companyId], references: [id, companyId], onDelete: Cascade)
   /// Quando o arquivo está no carrossel do Clube. Apagar o arquivo (foto de produto, banner…) tira a imagem do carrossel junto.
   clubImages LoyaltyClubImage[]
 
@@ -421,12 +424,12 @@ model StoredFile {
 }
 
 model CafeTable {
-  id        String   @id @default(uuid()) @db.Uuid
-  companyId String   @db.Uuid
-  number    String
-  qrCode    String // aleatório: vai no QR impresso
-  nfcCode   String // aleatório: vai na tag NFC
-  createdAt DateTime @default(now())
+  id            String    @id @default(uuid()) @db.Uuid
+  companyId     String    @db.Uuid
+  number        String
+  qrCode        String // aleatório: vai no QR impresso
+  nfcCode       String // aleatório: vai na tag NFC
+  createdAt     DateTime  @default(now())
   /// Mesa tirada de uso (placa quebrou, mesa removida). Nulo = em uso. O histórico (comandas, pedidos, chamados) fica intacto.
   deactivatedAt DateTime?
 
@@ -490,38 +493,38 @@ enum PaymentStatus {
 
 /// Ajustes da empresa. Uma linha por empresa; sem linha, valem os padrões (taxa de 10%, cliente abre a própria comanda).
 model CompanySettings {
-  id               String   @id @default(uuid()) @db.Uuid
-  companyId        String   @unique @db.Uuid
-  serviceFeeBps    Int      @default(1000)
-  staffOpensTables Boolean  @default(false)
+  id                String    @id @default(uuid()) @db.Uuid
+  companyId         String    @unique @db.Uuid
+  serviceFeeBps     Int       @default(1000)
+  staffOpensTables  Boolean   @default(false)
   /// Pedido do cliente passa pelo balcão antes de ir para a cozinha? Falso = vai direto para a cozinha (como era).
-  ordersViaCounter Boolean  @default(false)
+  ordersViaCounter  Boolean   @default(false)
   /// Impressão de comanda ligada: aparecem os botões Imprimir (pedido, comanda da mesa, comanda de cada pessoa).
-  printTickets     Boolean  @default(false)
+  printTickets      Boolean   @default(false)
   /// Imprime cada pedido novo sozinho assim que chega. Só imprime no aparelho em que a pessoa marcou "este aparelho imprime".
-  autoPrintOrders  Boolean  @default(false)
+  autoPrintOrders   Boolean   @default(false)
   /// Quem está no balcão recebe também os avisos do salão (mesa ocupada, chamado, conta pedida, pedido pronto).
-  counterGetsAlerts Boolean @default(true)
+  counterGetsAlerts Boolean   @default(true)
   /// Na tela "O que pagar" do cliente, além de "Minha parte", aparece "Mesa toda". Desligado (padrão): só dá para pagar a própria parte.
-  payWholeTable Boolean @default(false)
+  payWholeTable     Boolean   @default(false)
   /// Aparência do cardápio do cliente: escuro (padrão, como sempre foi), claro ou o que o celular da pessoa estiver usando.
-  menuTheme        MenuTheme @default(DARK)
+  menuTheme         MenuTheme @default(DARK)
   /// Ordem dos blocos do Cardápio do cliente: "s:<fileira>" e "c:<categoria>". Vazio = fileiras primeiro, depois as categorias.
-  menuLayout       String[]  @default([])
+  menuLayout        String[]  @default([])
   /// O que cada cargo abre no painel: { "MANAGER": ["salao", ...], "COUNTER": [...], ... }. Nulo (ou cargo ausente) = o padrão do sistema.
-  rolePerms        Json?
+  rolePerms         Json?
   /// Como a casa cobra no cartão: SEPARATE (maquininha separada, o de hoje), ON_TERMINAL (o sistema na própria maquininha) ou
   /// FORWARD (uma maquininha manda a cobrança para outra). Os dois últimos só valem quando a UPVO libera o recurso.
-  cardMode         String    @default("SEPARATE")
-  wifiName         String?
-  wifiPassword     String?
+  cardMode          String    @default("SEPARATE")
+  wifiName          String?
+  wifiPassword      String?
   /// Link para o cliente avaliar a loja no Google (opcional).
-  googleReviewUrl  String?
+  googleReviewUrl   String?
   /// Cor da marca escolhida pela própria empresa. Nulo = vale a definida pela UPVO (Company.brandPreset).
-  brandPreset      String?
+  brandPreset       String?
   /// Quando o dono terminou (ou pulou) a configuração inicial. Nulo = o assistente de primeiros passos ainda aparece para o dono.
-  setupCompletedAt DateTime?
-  updatedAt        DateTime @updatedAt
+  setupCompletedAt  DateTime?
+  updatedAt         DateTime  @updatedAt
 
   @@map("company_settings")
 }
@@ -553,9 +556,15 @@ model OptionChoice {
   active          Boolean  @default(true)
   position        Int      @default(0)
   createdAt       DateTime @default(now())
+  /// Tamanho: quanto da ficha técnica do produto esta opção gasta, em pontos-base (10000 = 100%; "Grande" = 15000 gasta 150%).
+  scaleBps        Int      @default(10000)
+  /// Combo com escolha: esta opção gasta a ficha técnica de OUTRO produto (ex.: a bebida "Suco de laranja" usa a ficha do suco).
+  /// Sem chave estrangeira de propósito: apagar o produto não pode ser bloqueado por uma opção; a rota de apagar zera este campo.
+  usesProductId   String?  @db.Uuid
 
-  group OptionGroup @relation(fields: [groupId, companyId], references: [id, companyId], onDelete: Cascade)
+  group OptionGroup        @relation(fields: [groupId, companyId], references: [id, companyId], onDelete: Cascade)
   file  StoredFile?
+  lines OptionChoiceLine[]
 
   @@unique([id, companyId])
   @@index([groupId])
@@ -564,14 +573,14 @@ model OptionChoice {
 
 /// Comanda. Sessão de mesa e comanda são 1 para 1; "sessão encerrada" = PAID ou CANCELED. Nada é apagado.
 model Tab {
-  id              String    @id @default(uuid()) @db.Uuid
-  companyId       String    @db.Uuid
-  tableId         String    @db.Uuid
-  status          TabStatus @default(OPEN)
+  id              String      @id @default(uuid()) @db.Uuid
+  companyId       String      @db.Uuid
+  tableId         String      @db.Uuid
+  status          TabStatus   @default(OPEN)
   partySize       Int?
   serviceFeeBps   Int
-  openedByUserId  String?   @db.Uuid
-  openedAt        DateTime  @default(now())
+  openedByUserId  String?     @db.Uuid
+  openedAt        DateTime    @default(now())
   billRequestedAt DateTime?
   /// O que o cliente escolheu na tela "Como você quer pagar?" (vazio = deixou para o atendente). Some quando a comanda é reaberta.
   billMethod      BillMethod?
@@ -580,17 +589,17 @@ model Tab {
   canceledAt      DateTime?
   cancelReason    String?
   /// Cartão de fidelidade ligado a esta comanda (o carimbo vai para ele quando a comanda for paga). Vazio = sem cartão.
-  customerId      String?   @db.Uuid
+  customerId      String?     @db.Uuid
   /// Dado de demonstração (módulo `demo`, só com o recurso `demo_data` ligado pela UPVO). Apagar o modo demo apaga tudo que tem isto.
-  isDemo          Boolean   @default(false)
+  isDemo          Boolean     @default(false)
 
-  table    CafeTable        @relation(fields: [tableId, companyId], references: [id, companyId], onDelete: Restrict)
-  customer LoyaltyCustomer? @relation(fields: [customerId, companyId], references: [id, companyId], onDelete: Restrict)
+  table       CafeTable        @relation(fields: [tableId, companyId], references: [id, companyId], onDelete: Restrict)
+  customer    LoyaltyCustomer? @relation(fields: [customerId, companyId], references: [id, companyId], onDelete: Restrict)
   memberCards TabMemberCard[]
-  orders   Order[]
-  payments Payment[]
-  devices  TabDevice[]
-  loyalty  LoyaltyLedger[]
+  orders      Order[]
+  payments    Payment[]
+  devices     TabDevice[]
+  loyalty     LoyaltyLedger[]
 
   @@unique([id, companyId])
   @@index([companyId, status])
@@ -601,19 +610,19 @@ model Tab {
 }
 
 model TabDevice {
-  id        String   @id @default(uuid()) @db.Uuid
-  companyId String   @db.Uuid
-  tabId     String   @db.Uuid
-  tokenHash String
-  label     String
+  id              String      @id @default(uuid()) @db.Uuid
+  companyId       String      @db.Uuid
+  tabId           String      @db.Uuid
+  tokenHash       String
+  label           String
   /// Nome que o cliente digitou ao sentar (opcional). Quando existe, o atendente vê este nome no lugar de "Celular N".
-  name      String?
+  name            String?
   /// Os nomes, um a um, das pessoas que este celular disse representar ("Ana", "Bruno"). `name` guarda os mesmos nomes juntos ("Ana e Bruno").
   /// Serve para a tela de entrada perguntar a quem chega depois: "você é uma destas pessoas da mesa, ou é uma nova?".
-  diners    String[] @default([])
-  createdAt DateTime @default(now())
+  diners          String[]    @default([])
+  createdAt       DateTime    @default(now())
   /// O cliente encerrou a visita neste celular (fechou o "obrigado") ou leu o QR/NFC de novo depois de pagar: a mesa deixa de mostrar a comanda antiga a ele.
-  leftAt    DateTime?
+  leftAt          DateTime?
   /// "Pagar só a minha parte": o celular avisou o atendente SEM travar a mesa (a comanda continua aberta para os outros pedirem).
   billRequestedAt DateTime?
   billMethod      BillMethod?
@@ -627,23 +636,23 @@ model TabDevice {
 }
 
 model Order {
-  id             String      @id @default(uuid()) @db.Uuid
-  companyId      String      @db.Uuid
-  tabId          String      @db.Uuid
-  deviceId       String?     @db.Uuid
-  number         Int
-  status         OrderStatus @default(RECEIVED)
-  note           String?
-  totalCents     Int
-  idempotencyKey String
-  createdAt      DateTime    @default(now())
+  id              String      @id @default(uuid()) @db.Uuid
+  companyId       String      @db.Uuid
+  tabId           String      @db.Uuid
+  deviceId        String?     @db.Uuid
+  number          Int
+  status          OrderStatus @default(RECEIVED)
+  note            String?
+  totalCents      Int
+  idempotencyKey  String
+  createdAt       DateTime    @default(now())
   /// Quando o pedido foi liberado para a cozinha. Nulo = ainda está no balcão esperando ser enviado (só acontece com `ordersViaCounter`).
   sentToKitchenAt DateTime?
-  preparingAt    DateTime?
-  readyAt        DateTime?
-  deliveredAt    DateTime?
-  canceledAt     DateTime?
-  cancelReason   String?
+  preparingAt     DateTime?
+  readyAt         DateTime?
+  deliveredAt     DateTime?
+  canceledAt      DateTime?
+  cancelReason    String?
 
   tab            Tab             @relation(fields: [tabId, companyId], references: [id, companyId], onDelete: Restrict)
   device         TabDevice?      @relation(fields: [deviceId, companyId], references: [id, companyId], onDelete: Restrict)
@@ -789,6 +798,7 @@ model StockItem {
   updatedAt DateTime  @updatedAt
 
   recipeLines RecipeLine[]
+  choiceLines OptionChoiceLine[]
   movements   StockMovement[]
 
   @@unique([id, companyId])
@@ -809,6 +819,39 @@ model RecipeLine {
   @@unique([productId, itemId])
   @@index([itemId])
   @@map("recipe_lines")
+}
+
+/// Estoque da OPÇÃO (adicional, retirada, troca): quanto de um insumo a opção escolhida soma ou tira do que o produto já gasta.
+/// `qty` com sinal: positivo = gasta a mais (bacon extra: +30 g); negativo = deixa de gastar (sem queijo: −20 g).
+model OptionChoiceLine {
+  id        String @id @default(uuid()) @db.Uuid
+  companyId String @db.Uuid
+  choiceId  String @db.Uuid
+  itemId    String @db.Uuid
+  qty       Int
+
+  choice OptionChoice @relation(fields: [choiceId, companyId], references: [id, companyId], onDelete: Cascade)
+  item   StockItem    @relation(fields: [itemId, companyId], references: [id, companyId], onDelete: Restrict)
+
+  @@unique([choiceId, itemId])
+  @@index([itemId])
+  @@map("option_choice_lines")
+}
+
+/// Combo fixo: o produto `productId` leva `qty` unidades do produto `componentProductId`. Só um nível (componente de componente não conta).
+model ProductComponent {
+  id                 String @id @default(uuid()) @db.Uuid
+  companyId          String @db.Uuid
+  productId          String @db.Uuid
+  componentProductId String @db.Uuid
+  qty                Int    @default(1)
+
+  product   Product @relation("ComboOf", fields: [productId, companyId], references: [id, companyId], onDelete: Cascade)
+  component Product @relation("ComponentOf", fields: [componentProductId, companyId], references: [id, companyId], onDelete: Cascade)
+
+  @@unique([productId, componentProductId])
+  @@index([componentProductId])
+  @@map("product_components")
 }
 
 /// Livro do estoque: somente de inserção. O saldo de um insumo é a SOMA de `qty` das suas linhas (não existe saldo guardado).
@@ -869,8 +912,8 @@ model LoyaltyCustomer {
   /// Cliente fictício do modo demonstração (ver `Tab.isDemo`).
   isDemo         Boolean   @default(false)
 
-  tabs   Tab[]
-  ledger LoyaltyLedger[]
+  tabs        Tab[]
+  ledger      LoyaltyLedger[]
   memberCards TabMemberCard[]
 
   @@unique([id, companyId])
@@ -924,33 +967,32 @@ model LoyaltyLedger {
   @@map("loyalty_ledger")
 }
 
-
 // ───────────────────────── Vitrine: banners e fileiras de produtos do cardápio do cliente ─────────────────────────
 
 /// Banner promocional (Natal, combo, lançamento...). A imagem mora em stored_files (kind PROMO_BANNER, mesma cota de espaço).
 /// `productId`/`categoryId` não têm chave estrangeira de propósito (como em order_items): se o produto sair do cardápio, o banner
 /// continua existindo e a API só deixa de oferecer o botão.
 model Banner {
-  id        String          @id @default(uuid()) @db.Uuid
-  companyId String          @db.Uuid
-  placement BannerPlacement @default(MENU)
-  title     String
-  text      String?
-  ctaLabel  String?
-  action    BannerAction    @default(NONE)
-  productId String?         @db.Uuid
-  categoryId String?        @db.Uuid
-  url       String?
-  active    Boolean         @default(true)
-  position  Int             @default(0)
+  id              String          @id @default(uuid()) @db.Uuid
+  companyId       String          @db.Uuid
+  placement       BannerPlacement @default(MENU)
+  title           String
+  text            String?
+  ctaLabel        String?
+  action          BannerAction    @default(NONE)
+  productId       String?         @db.Uuid
+  categoryId      String?         @db.Uuid
+  url             String?
+  active          Boolean         @default(true)
+  position        Int             @default(0)
   /// Campanha com data: só aparece entre estes dias (inclusive), no fuso do restaurante. Nulo = sem limite.
-  startsOn  DateTime?       @db.Date
-  endsOn    DateTime?       @db.Date
+  startsOn        DateTime?       @db.Date
+  endsOn          DateTime?       @db.Date
   /// Só MENU_MID: fica logo acima desta categoria no Cardápio. Nulo = entre as fileiras de produtos.
-  aboveCategoryId String?   @db.Uuid
-  aboveCategory   Category? @relation("BannerAboveCategory", fields: [aboveCategoryId], references: [id], onDelete: SetNull)
-  createdAt DateTime        @default(now())
-  updatedAt DateTime        @updatedAt
+  aboveCategoryId String?         @db.Uuid
+  aboveCategory   Category?       @relation("BannerAboveCategory", fields: [aboveCategoryId], references: [id], onDelete: SetNull)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
 
   files StoredFile[]
 

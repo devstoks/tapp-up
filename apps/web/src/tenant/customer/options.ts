@@ -12,6 +12,7 @@ export function toggleChoice(g: OptionGroup, value: string[], id: string): strin
   const inGroup = value.filter((v) => g.choices.some((c) => c.id === v))
   const others = value.filter((v) => !g.choices.some((c) => c.id === v))
   if (inGroup.includes(id)) return value.filter((v) => v !== id)
+  if (g.choices.find((c) => c.id === id)?.soldOut) return value // opção esgotada não se escolhe
   if (g.maxSelect === 1) return [...others, id]
   if (inGroup.length >= g.maxSelect) return value
   return [...value, id]
@@ -20,7 +21,7 @@ export function toggleChoice(g: OptionGroup, value: string[], id: string): strin
 /** Grupo obrigatório com uma única escolha já vem marcado (não há o que decidir). */
 export function defaultChoices(product: MenuProduct | null | undefined): string[] {
   const out: string[] = []
-  for (const g of product?.options ?? []) if (g.minSelect >= 1 && g.choices.length === 1) out.push(g.choices[0]!.id)
+  for (const g of product?.options ?? []) if (g.minSelect >= 1 && g.choices.length === 1 && !g.choices[0]!.soldOut) out.push(g.choices[0]!.id)
   return out
 }
 

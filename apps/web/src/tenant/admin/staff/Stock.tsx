@@ -23,7 +23,7 @@ export default function Stock() {
   const { isOwner } = useCompanyAuth()
   const [tab, setTab] = useState<Tab>('items')
   const list = useLiveLoad(() => api<StockList>('/tenant/admin/stock/items'), [], isStock)
-  const recipes = useLiveLoad(() => (isOwner ? api<{ products: RecipeProduct[]; withoutRecipe: number }>('/tenant/admin/stock/recipes') : Promise.resolve({ products: [] as RecipeProduct[], withoutRecipe: 0 })), [isOwner], isStock)
+  const recipes = useLiveLoad(() => (isOwner ? api<{ products: RecipeProduct[]; withoutRecipe: number; optionsWithoutStock?: number }>('/tenant/admin/stock/recipes') : Promise.resolve({ products: [] as RecipeProduct[], withoutRecipe: 0, optionsWithoutStock: 0 })), [isOwner], isStock)
 
   const [editing, setEditing] = useState<StockItem | 'new' | null>(null)
   const [move, setMove] = useState<{ item: StockItem; kind: 'entry' | 'loss' } | null>(null)
@@ -33,6 +33,7 @@ export default function Stock() {
   const items = list.data?.items ?? []
   const active = items.filter((i) => i.active)
   const withoutRecipe = recipes.data?.withoutRecipe ?? 0
+  const optionsWithoutStock = recipes.data?.optionsWithoutStock ?? 0
   const tabs: { key: Tab; label: string; note?: number }[] = [
     { key: 'items', label: 'Insumos', note: list.data ? list.data.summary.attention + list.data.summary.soon : undefined },
     { key: 'history', label: 'Histórico' },
@@ -67,7 +68,7 @@ export default function Stock() {
 
       <div role="tabpanel" id="stock-panel" aria-labelledby={`tab-${tab}`}>
         {tab === 'items' && (list.loading && !list.data ? <Spinner /> : list.error && !list.data ? <ErrorBox message={list.error} onRetry={() => void list.reload()} /> : (
-          <ItemsTab data={list.data!} isOwner={isOwner} withoutRecipe={withoutRecipe} onNew={() => setEditing('new')} onEdit={setEditing} onMove={(item, kind) => setMove({ item, kind })} />
+          <ItemsTab data={list.data!} isOwner={isOwner} withoutRecipe={withoutRecipe} optionsWithoutStock={optionsWithoutStock} onNew={() => setEditing('new')} onEdit={setEditing} onMove={(item, kind) => setMove({ item, kind })} />
         ))}
         {tab === 'history' && <HistoryTab items={items} />}
       </div>
@@ -93,7 +94,7 @@ function Notice({ tone, icon: Icon, children }: { tone: 'bad' | 'warn'; icon: Lu
 const SEARCH_FROM = 12
 const plain = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 
-function ItemsTab({ data, isOwner, withoutRecipe, onNew, onEdit, onMove }: { data: StockList; isOwner: boolean; withoutRecipe: number; onNew: () => void; onEdit: (i: StockItem) => void; onMove: (i: StockItem, k: 'entry' | 'loss') => void }) {
+function ItemsTab({ data, isOwner, withoutRecipe, optionsWithoutStock, onNew, onEdit, onMove }: { data: StockList; isOwner: boolean; withoutRecipe: number; optionsWithoutStock: number; onNew: () => void; onEdit: (i: StockItem) => void; onMove: (i: StockItem, k: 'entry' | 'loss') => void }) {
   const [only, setOnly] = useState<StockGroup | null>(null)
   const [q, setQ] = useState('')
   const active = useMemo(() => data.items.filter((i) => i.active), [data.items])
@@ -135,6 +136,12 @@ function ItemsTab({ data, isOwner, withoutRecipe, onNew, onEdit, onMove }: { dat
       {isOwner && withoutRecipe > 0 && (
         <Notice tone="warn" icon={ClipboardList}>
           <strong className="font-semibold">{withoutRecipe} {withoutRecipe === 1 ? 'produto ativo ainda está' : 'produtos ativos ainda estão'} sem ficha técnica.</strong> Eles não baixam estoque quando vendidos (e por isso não entram na previsão). Abra o produto em Cardápio e use o passo “Controle de estoque”.
+        </Notice>
+      )}
+
+      {isOwner && optionsWithoutStock > 0 && (
+        <Notice tone="warn" icon={ClipboardList}>
+          <strong className="font-semibold">{optionsWithoutStock} {optionsWithoutStock === 1 ? 'adicional pago ainda não diz' : 'adicionais pagos ainda não dizem'} o que {optionsWithoutStock === 1 ? 'gasta' : 'gastam'} do estoque.</strong> Bacon extra, queijo extra e troca de ingrediente só baixam estoque quando a opção tem o gasto definido. Abra o produto em Cardápio e use “Gasto de cada opção”, no passo “Controle de estoque”.
         </Notice>
       )}
 

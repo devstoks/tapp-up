@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react'
-import { Package, Plus, Trash2 } from 'lucide-react'
-import { Button, ErrorBox, Select, Spinner } from '../../../panel/ui'
-import { QtyField } from '../staff/StockParts'
-import { fmtQty } from '../staff/stockFormat'
+import { Package } from 'lucide-react'
+import { ErrorBox, Spinner } from '../../../panel/ui'
 import type { RecipeLine, StockItem } from '../staff/types'
-import type { DRecipeRow } from './draft'
+import type { DComp, DGroup, DOptStock, DRecipeRow, StockProduct } from './draft'
+import { ComboSection } from './StockCombo'
+import { OptionStockSection } from './StockOptions'
+import { RowsEditor } from './StockRows'
 
 type Props = {
   hasStock: boolean
@@ -19,6 +20,16 @@ type Props = {
   setRows: (r: DRecipeRow[]) => void
   nextKey: () => number
   productName: string
+  /** Combo e opções (v43/v44). */
+  products: StockProduct[]
+  selfId: string | null
+  comps: DComp[]
+  setComps: (c: DComp[]) => void
+  groups: DGroup[]
+  optStock: Record<number, DOptStock>
+  setOptStock: (s: Record<number, DOptStock>) => void
+  /** Insumos desativados que já estão em alguma opção salva. */
+  optSavedItemIds: Set<string>
 }
 
 function Notice({ title, children }: { title: string; children: ReactNode }) {
@@ -31,52 +42,31 @@ function Notice({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-/** Passo 3: quanto de cada insumo (do estoque que já existe) uma unidade do produto gasta. É a ficha técnica. */
-export default function RecipeStep({ hasStock, isOwner, loading, error, onRetry, items, saved, rows, setRows, nextKey, productName }: Props) {
+/** Passo 3: o que o produto gasta do estoque: a ficha técnica, o combo (produtos que vêm junto) e o que cada opção soma ou tira. */
+export default function RecipeStep({ hasStock, isOwner, loading, error, onRetry, items, saved, rows, setRows, nextKey, productName, products, selfId, comps, setComps, groups, optStock, setOptStock, optSavedItemIds }: Props) {
   if (!hasStock) return <Notice title="O estoque não está ligado">Este recurso não está ativo para a sua casa. Fale com a UPVO para controlar insumos e baixar o estoque a cada pedido.</Notice>
   if (!isOwner) return <Notice title="Só o dono monta a ficha">Peça ao dono para abrir este produto e informar quanto de cada insumo ele gasta. O que já existe continua valendo.</Notice>
   if (loading) return <Spinner label="Carregando o estoque…" />
   if (error) return <ErrorBox message={error} onRetry={onRetry} />
 
   const inRecipe = new Set(saved.map((l) => l.itemId))
-  const usable = items.filter((i) => i.active || inRecipe.has(i.id))
-  const byId = new Map(items.map((i) => [i.id, i]))
-  const patch = (key: number, p: Partial<DRecipeRow>) => setRows(rows.map((r) => (r.key === key ? { ...r, ...p } : r)))
+  const hasItems = items.filter((i) => i.active).length > 0
 
   return (
-    <div className="space-y-4">
-      <p className="text-base text-muted">Quanto de cada insumo <strong className="font-medium text-ink">uma unidade</strong> deste produto gasta. A baixa acontece quando a cozinha começa a preparar o pedido.</p>
-      {items.filter((i) => i.active).length === 0 ? (
-        <Notice title="Cadastre os insumos primeiro">Abra Estoque › Insumos, cadastre o que você usa (café, leite, pão…) e volte aqui para montar a ficha de {productName.trim() || 'este produto'}.</Notice>
-      ) : (
-        <>
-          {rows.length === 0 && <p className="rounded-xl bg-soft px-3 py-3 text-sm text-muted">Sem insumos: este produto não baixa estoque quando é vendido.</p>}
-          <ul className="space-y-3">
-            {rows.map((r) => {
-              const it = byId.get(r.itemId)
-              const taken = new Set(rows.filter((x) => x.key !== r.key).map((x) => x.itemId))
-              return (
-                <li key={r.key} className="grid grid-cols-[1fr_auto] items-start gap-2 rounded-xl border border-line bg-card p-3 sm:grid-cols-[1fr_15rem_auto]">
-                  <div className="min-w-0">
-                    <Select aria-label="Insumo" value={r.itemId} onChange={(e) => patch(r.key, { itemId: e.target.value, qty: undefined, initial: undefined })}>
-                      <option value="">Escolha o insumo…</option>
-                      {usable.filter((i) => !taken.has(i.id)).map((i) => <option key={i.id} value={i.id}>{i.name}{i.active ? '' : ' (desativado)'}</option>)}
-                    </Select>
-                    {it && <p className="mt-1.5 text-sm text-muted">Em estoque: {fmtQty(it.balance, it.unit)}</p>}
-                  </div>
-                  <div className="order-3 col-span-2 sm:order-2 sm:col-span-1">
-                    {it
-                      ? <QtyField key={`${r.key}-${r.itemId}`} unit={it.unit} initial={r.initial} label={`quantidade de ${it.name}`} onChange={(n) => patch(r.key, { qty: n })} />
-                      : <p className="rounded-xl bg-soft px-3 py-2.5 text-sm text-muted">Escolha o insumo para informar a quantidade.</p>}
-                  </div>
-                  <Button type="button" variant="ghost" aria-label={`Remover ${it?.name ?? 'linha'}`} className="order-2 sm:order-3" onClick={() => setRows(rows.filter((x) => x.key !== r.key))}><Trash2 className="size-5" aria-hidden /></Button>
-                </li>
-              )
-            })}
-          </ul>
-          <Button type="button" small onClick={() => setRows([...rows, { key: nextKey(), itemId: '', qty: undefined }])}><Plus className="size-4" aria-hidden /> Adicionar insumo</Button>
-        </>
-      )}
+    <div className="space-y-6">
+      <div className="space-y-4">
+        <p className="text-base text-muted">Quanto de cada insumo <strong className="font-medium text-ink">uma unidade</strong> deste produto gasta. A baixa acontece quando a cozinha começa a preparar o pedido.</p>
+        {!hasItems ? (
+          <Notice title="Cadastre os insumos primeiro">Abra Estoque › Insumos, cadastre o que você usa (café, leite, pão…) e volte aqui para montar a ficha de {productName.trim() || 'este produto'}.</Notice>
+        ) : (
+          <>
+            {rows.length === 0 && <p className="rounded-xl bg-soft px-3 py-3 text-sm text-muted">Sem insumos: este produto não baixa estoque quando é vendido.</p>}
+            <RowsEditor rows={rows} setRows={setRows} items={items} keepIds={inRecipe} nextKey={nextKey} />
+          </>
+        )}
+      </div>
+      <ComboSection comps={comps} setComps={setComps} products={products} selfId={selfId} nextKey={nextKey} productName={productName} />
+      {hasItems && <OptionStockSection groups={groups} stock={optStock} setStock={setOptStock} items={items} savedIds={optSavedItemIds} products={products} selfId={selfId} nextKey={nextKey} />}
     </div>
   )
 }

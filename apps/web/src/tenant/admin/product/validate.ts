@@ -1,5 +1,5 @@
 import { parseBrl } from '../../../lib/format'
-import type { DGroup, DRecipeRow, ProductFields } from './draft'
+import type { DComp, DGroup, DOptStock, DRecipeRow, ProductFields } from './draft'
 import { MAX_CHOICES, MAX_GROUPS } from './draft'
 
 export const toNum = (s: string) => (s.trim() === '' ? null : Number(s))
@@ -51,5 +51,32 @@ export function recipeProblem(rows: DRecipeRow[]): string | null {
   if (rows.some((r) => !r.itemId)) return 'Escolha o insumo de cada linha (ou remova a linha).'
   if (rows.some((r) => r.qty === null)) return 'Há quantidade inválida. Use números inteiros (ex.: 18 g, 180 ml).'
   if (rows.some((r) => r.qty == null || r.qty <= 0)) return 'Informe quanto cada insumo gasta (maior que zero).'
+  return null
+}
+
+/** Passo 3, parte do combo. */
+export function compsProblem(comps: DComp[]): string | null {
+  if (comps.some((c) => !c.productId)) return 'Combo: escolha o produto de cada linha (ou remova a linha).'
+  if (new Set(comps.map((c) => c.productId)).size !== comps.length) return 'Combo: há produto repetido. Some as quantidades numa linha só.'
+  if (comps.some((c) => !/^\d+$/.test(c.qty.trim()) || Number(c.qty) < 1 || Number(c.qty) > 99)) return 'Combo: a quantidade de cada produto é um número inteiro de 1 a 99.'
+  return null
+}
+
+/** Passo 3, parte das opções: o que cada uma gasta. */
+export function optStockProblem(groups: DGroup[], stock: Record<number, DOptStock>): string | null {
+  for (const g of groups) {
+    for (const c of g.choices) {
+      const o = stock[c.k]
+      if (!o) continue
+      const label = `${g.name.trim() || 'Grupo'} · ${c.name.trim() || 'opção'}`
+      if (o.scalePct.trim() !== '') {
+        const n = Number(o.scalePct.replace(',', '.'))
+        if (!Number.isInteger(n) || n < 10 || n > 1000) return `${label}: o tamanho é um número inteiro de 10 a 1000 (% da ficha do produto).`
+      }
+      const r = recipeProblem(o.rows)
+      if (r) return `${label}: ${r[0]!.toLowerCase()}${r.slice(1)}`
+      if (new Set(o.rows.map((x) => x.itemId)).size !== o.rows.length) return `${label}: há insumo repetido.`
+    }
+  }
   return null
 }

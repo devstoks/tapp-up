@@ -32,10 +32,11 @@ describe('preço do item', () => {
   it('soma o produto e as opções escolhidas', () => {
     const r = priceUnit(cappuccino, ['c-g', 'c-ch', 'c-ca'])
     assert.equal(r.unitPriceCents, 1250 + 300 + 200 + 150)
+    // cada opção escolhida leva o id: é por ele que o estoque sabe o que ela gasta
     assert.deepEqual(r.choices, [
-      { group: 'Tamanho', name: 'Grande', priceDeltaCents: 300 },
-      { group: 'Adicionais', name: 'Chantilly', priceDeltaCents: 200 },
-      { group: 'Adicionais', name: 'Calda', priceDeltaCents: 150 },
+      { id: 'c-g', group: 'Tamanho', name: 'Grande', priceDeltaCents: 300 },
+      { id: 'c-ch', group: 'Adicionais', name: 'Chantilly', priceDeltaCents: 200 },
+      { id: 'c-ca', group: 'Adicionais', name: 'Calda', priceDeltaCents: 150 },
     ])
   })
   it('grupo obrigatório sem escolha é recusado', () => fails(() => priceUnit(cappuccino, []), 400, 'OPTION_REQUIRED'))

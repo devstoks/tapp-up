@@ -17,7 +17,7 @@ import { z } from 'zod'
 import type { Db } from '../db.js'
 import { HttpError, parse } from '../lib/errors.js'
 import { FailLimiter } from '../lib/limiter.js'
-import { productsLeft } from '../lib/stock.js'
+import { stockAvailability } from '../lib/stock.js'
 import { CUSTOMER_COOKIE, anonymizeCustomer, cardForToken, hashCustomerToken, joinCustomer, loyaltyBlockFrom, loadProgram, tabCardIds, phoneSchema, useMyCard, validCustomerToken } from '../lib/loyalty.js'
 import { itemsSchema, orderNoteSchema, placeOrder } from '../lib/placeOrder.js'
 import { nameKey } from '../lib/memberKeys.js'
@@ -128,11 +128,16 @@ export function tenantOrderRoutes({ db, cfg, events, cache }: Ctx) {
   const companyShared = (req: Request, cached: boolean) => {
     const companyId = req.tenant!.id
     const features = req.tenant!.features
-    return via(cached, `co|${companyId}|${features.join(',')}`, cache.version(companyId), 10_000, async () => ({
-      settings: await loadSettings(db, companyId),
-      program: features.includes('loyalty') ? await loadProgram(db, companyId) : null,
-      soldOut: features.includes('stock') ? [...(await productsLeft(db, companyId))].filter(([, n]) => n <= 0).map(([id]) => id) : [],
-    }))
+    return via(cached, `co|${companyId}|${features.join(',')}`, cache.version(companyId), 10_000, async () => {
+      const avail = features.includes('stock') ? await stockAvailability(db, companyId) : null
+      const out = (m: Map<string, number> | undefined) => (m ? [...m].filter(([, n]) => n <= 0).map(([id]) => id) : [])
+      return {
+        settings: await loadSettings(db, companyId),
+        program: features.includes('loyalty') ? await loadProgram(db, companyId) : null,
+        soldOut: out(avail?.products),
+        soldOutChoices: out(avail?.choices), // opções (adicional, troca, tamanho) cujo insumo acabou: só elas somem, o produto segue à venda
+      }
+    })
   }
 
   /** Da mesa: a comanda ativa e o chamado do garçom aberto. */
@@ -235,6 +240,7 @@ export function tenantOrderRoutes({ db, cfg, events, cache }: Ctx) {
       theme: settings.menuTheme,
       // Produtos que acabaram (ou cujo último já está reservado pela fila): o celular troca "Adicionar" por "Esgotado" ao vivo.
       soldOut: co.soldOut,
+      soldOutChoices: co.soldOutChoices,
       canOrder: o.phase === 'FREE' || o.phase === 'OPEN',
       askPartySize: o.phase === 'FREE',
       serviceFeeBps: tab?.serviceFeeBps ?? settings.serviceFeeBps,

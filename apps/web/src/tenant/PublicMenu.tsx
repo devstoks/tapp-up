@@ -190,12 +190,23 @@ function PublicMenuScreens({ tenant }: { tenant: TenantInfo }) {
   // "Esgotado": o estado da mesa (renovado a cada poucos segundos) manda; sem ele vale o que veio com o cardápio.
   const liveSoldOut = state?.soldOut
   const isSoldOut = (pr: MenuProduct | null | undefined) => !!pr && (liveSoldOut ? liveSoldOut.includes(pr.id) : !!pr.soldOut)
+  const liveChoices = state?.soldOutChoices
   const categories = useMemo(() => {
     const live = liveSoldOut ? new Set(liveSoldOut) : null
+    const liveOpts = liveChoices ? new Set(liveChoices) : null
     return (menu.data?.categories ?? [])
       .filter((c) => c.products.length > 0)
-      .map((c) => (live ? { ...c, products: c.products.map((pr) => ({ ...pr, soldOut: live.has(pr.id) })) } : c))
-  }, [menu.data, liveSoldOut])
+      .map((c) => ({
+        ...c,
+        products: c.products.map((pr) => {
+          // Opção esgotada: só ela some. Mas grupo OBRIGATÓRIO sem nenhuma opção disponível deixa o produto sem como ser pedido: vale como esgotado.
+          const options = liveOpts ? pr.options.map((g) => ({ ...g, choices: g.choices.map((ch) => ({ ...ch, soldOut: liveOpts.has(ch.id) })) })) : pr.options
+          const blocked = options.some((g) => g.minSelect > 0 && g.choices.length > 0 && g.choices.every((ch) => ch.soldOut))
+          const out = (live ? live.has(pr.id) : !!pr.soldOut) || blocked
+          return live || liveOpts || blocked ? { ...pr, options, soldOut: out } : pr
+        }),
+      }))
+  }, [menu.data, liveSoldOut, liveChoices])
   const products = useMemo(() => productIndex(menu.data), [menu.data])
 
 

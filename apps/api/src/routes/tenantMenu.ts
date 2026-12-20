@@ -264,6 +264,7 @@ export function tenantMenuRoutes({ db, cfg }: Ctx) {
     const names = await db.$transaction(async (tx) => {
       const p = await tx.product.findFirst({ where: { id, companyId }, include: { files: { select: { fileName: true, kind: true, location: true } } } })
       if (!p) throw new HttpError(404, 'Produto não encontrado.', 'NOT_FOUND')
+      await tx.optionChoice.updateMany({ where: { companyId, usesProductId: id }, data: { usesProductId: null } }) // opção que usava a ficha deste produto deixa de usar
       await tx.product.delete({ where: { id } }) // as fotos e o vídeo saem do banco junto (ON DELETE CASCADE)
       return p.files
     })

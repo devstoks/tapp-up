@@ -137,7 +137,7 @@ describe('pedidos do cliente (Postgres real)', { skip }, () => {
 
       const lines = await h.db.orderItem.findMany({ where: { orderId: r.body.order.id }, orderBy: { name: 'asc' } })
       assert.deepEqual(lines.map((l) => [l.name, l.unitPriceCents, l.quantity]), [['Cappuccino', 1750, 2], ['Pão de queijo', 800, 3]])
-      assert.deepEqual(lines[0]!.choices, [{ group: 'Tamanho', name: 'Grande', priceDeltaCents: 300 }, { group: 'Adicionais', name: 'Chantilly', priceDeltaCents: 200 }])
+      assert.deepEqual(lines[0]!.choices, [{ id: tamG, group: 'Tamanho', name: 'Grande', priceDeltaCents: 300 }, { id: addCh, group: 'Adicionais', name: 'Chantilly', priceDeltaCents: 200 }])
     })
 
     it('o celular não manda preço: campos de preço/nome/total no corpo são ignorados', async () => {

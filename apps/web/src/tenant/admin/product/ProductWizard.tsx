@@ -9,7 +9,7 @@ import { ThemeButton } from '../shell/theme'
 import type { RecipeLine, StockItem } from '../staff/types'
 import type { Category, Image, Product, Storage } from '../../types'
 import { renderCrop } from './crop'
-import { NO_CROP, stepsFor, type ApiGroup, type DChoice, type DGroup, type DPhoto, type DRecipeRow, type ProductFields } from './draft'
+import { NO_CROP, stepsFor, type ApiGroup, type ApiOptStock, type DChoice, type DComp, type DGroup, type DOptStock, type DPhoto, type DRecipeRow, type ProductFields, type StockProduct } from './draft'
 import { OptionsEditor, OptionsPreview } from './OptionsStep'
 import { FeedLook, type FeedInfo } from './FeedLook'
 import PhotoShelf from './PhotoShelf'
@@ -19,7 +19,8 @@ import { ModeToggle, VideoStage, type PreviewMode } from './PreviewToggle'
 import { ROW_B, ROW_H, phoneFromHeight, phoneFromWidth } from './PhoneFrame'
 import RecipeStep from './RecipeStep'
 import VideoPicker, { type DVideo } from './VideoPicker'
-import { fieldsProblem, optionsProblem, recipeProblem, toNum } from './validate'
+import { optDefined } from './StockOptions'
+import { compsProblem, fieldsProblem, optionsProblem, optStockProblem, recipeProblem, toNum } from './validate'
 
 const toInput = (n: number | null | undefined) => (n == null ? '' : String(n))
 const priceText = (c: number) => (c === 0 ? '' : (c / 100).toFixed(2).replace('.', ','))
@@ -29,6 +30,10 @@ const fpPhotos = (ps: DPhoto[]) => JSON.stringify(ps.map((p) => [p.id ?? p.key, 
 const fpGroups = (gs: DGroup[]) => JSON.stringify(gs.map((g) => [g.id, g.name, g.min, g.max, g.choices.map((c) => [c.id, c.name, c.price, c.active, c.imageUrl, c.photoRemoved ? 1 : 0])]))
 const fpVideo = (v: DVideo) => (v ? (v.id ?? `novo:${v.url}`) : '')
 const fpRecipe = (rows: DRecipeRow[]) => JSON.stringify(rows.map((r) => [r.itemId, r.qty ?? null]))
+const fpComps = (cs: DComp[]) => JSON.stringify(cs.map((c) => [c.productId, c.qty.trim()]).sort())
+/** Só as opções que dizem algo de estoque entram: mexer no nome ou no preço de uma opção (passo 2) não conta como mudança aqui. */
+const fpOptStock = (gs: DGroup[], st: Record<number, DOptStock>) => JSON.stringify(gs.flatMap((g) => g.choices).filter((c) => optDefined(st[c.k])).map((c) => { const o = st[c.k]!; return [c.id ?? `k${c.k}`, o.scalePct.trim(), o.usesProductId, o.rows.map((r) => [r.itemId, r.minus ? 1 : 0, r.qty ?? null])] }))
+const toBps = (pct: string) => (pct.trim() === '' ? 10000 : Math.round(Number(pct.replace(',', '.')) * 100))
 
 /** Os passos no topo (dá para clicar em qualquer um): o que já passou tem um visto, o atual fica com o degradê do sistema. */
 function StepProgress({ steps, step, onGo }: { steps: string[]; step: number; onGo: (n: number) => void }) {
@@ -209,10 +214,17 @@ export default function ProductWizard({ initial, businessName, categories, stora
   const [saved, setSaved] = useState<RecipeLine[]>([])
   const [stockLoad, setStockLoad] = useState<{ loading: boolean; error: string | null }>({ loading: canRecipe, error: null })
   const [reload, setReload] = useState(0)
+  // combo e gasto de cada opção (v43/v44)
+  const [products, setProducts] = useState<StockProduct[]>([])
+  const [comps, setComps] = useState<DComp[]>([])
+  const [optStock, setOptStock] = useState<Record<number, DOptStock>>({})
+  const [optApi, setOptApi] = useState<ApiOptStock | null>(null)
+  const optInit = useRef(false)
 
   // o que existia ao abrir (e depois de cada salvamento parcial): serve para saber o que mudou
-  const [base, setBase] = useState<{ fields: string; photos: string; video: string; groups: string | null; recipe: string | null }>(() => ({
+  const [base, setBase] = useState<{ fields: string; photos: string; video: string; groups: string | null; recipe: string | null; comps: string | null; optStock: string | null }>(() => ({
     fields: fpFields(fields), photos: fpPhotos(photos), video: fpVideo(video), groups: initial ? null : '[]', recipe: canRecipe && initial ? null : canRecipe ? '[]' : null,
+    comps: canRecipe && initial ? null : canRecipe ? '[]' : null, optStock: canRecipe && initial ? null : canRecipe ? '[]' : null,
   }))
 
   useEffect(() => {
@@ -239,18 +251,43 @@ export default function ProductWizard({ initial, businessName, categories, stora
     Promise.all([
       api<{ items: StockItem[] }>('/tenant/admin/stock/items'),
       initial ? api<{ lines: RecipeLine[] }>(`/tenant/admin/stock/recipes/${initial.id}`) : Promise.resolve({ lines: [] as RecipeLine[] }),
+      api<{ products: StockProduct[] }>('/tenant/admin/stock/recipes'),
+      initial ? api<ApiOptStock>(`/tenant/admin/stock/option-recipes/${initial.id}`) : Promise.resolve(null),
     ])
-      .then(([i, r]) => {
+      .then(([i, r, list, o]) => {
         if (!live) return
         const rs = r.lines.map((l) => ({ key: nextK(), itemId: l.itemId, qty: l.qty, initial: l.qty }))
-        setItems(i.items); setSaved(r.lines); setRows(rs)
-        setBase((b) => ({ ...b, recipe: fpRecipe(rs) }))
+        const cs = (o?.components ?? []).map((c) => ({ key: nextK(), productId: c.productId, qty: String(c.qty) }))
+        setItems(i.items); setSaved(r.lines); setRows(rs); setProducts(list.products); setComps(cs); setOptApi(o)
+        setBase((b) => ({ ...b, recipe: fpRecipe(rs), comps: fpComps(cs), optStock: initial ? b.optStock : '[]' }))
+        if (!initial) optInit.current = true
         setStockLoad({ loading: false, error: null })
       })
       .catch((e) => live && setStockLoad({ loading: false, error: errMsg(e) }))
     return () => { live = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canRecipe, initial?.id, reload])
+
+  // O gasto de cada opção chega pelo id da opção; as opções chegam por outra chamada. Quando as duas estão prontas, casa uma com a outra (uma vez).
+  useEffect(() => {
+    if (!initial || optInit.current || !optApi || groupsLoad.loading || groupsLoad.error || stockLoad.loading) return
+    optInit.current = true
+    const byId = new Map(optApi.groups.flatMap((g) => g.choices).map((c) => [c.id, c]))
+    const st: Record<number, DOptStock> = {}
+    for (const g of groups) for (const c of g.choices) {
+      const a = c.id ? byId.get(c.id) : undefined
+      if (!a) continue
+      const o: DOptStock = {
+        scalePct: a.scaleBps === 10000 ? '' : String(a.scaleBps / 100),
+        usesProductId: a.usesProductId ?? '',
+        rows: a.lines.map((l) => ({ key: nextK(), itemId: l.itemId, qty: Math.abs(l.qty), initial: Math.abs(l.qty), minus: l.qty < 0 })),
+      }
+      if (optDefined(o)) st[c.k] = o
+    }
+    setOptStock(st)
+    setBase((b) => ({ ...b, optStock: fpOptStock(groups, st) }))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [optApi, groups, groupsLoad.loading, groupsLoad.error, stockLoad.loading])
 
   function toDraft(list: ApiGroup[]): DGroup[] {
     return list.map((g) => ({
@@ -265,8 +302,10 @@ export default function ProductWizard({ initial, businessName, categories, stora
     video: fpVideo(video) !== base.video,
     groups: base.groups != null && fpGroups(groups) !== base.groups,
     recipe: base.recipe != null && fpRecipe(rows) !== base.recipe,
+    comps: base.comps != null && fpComps(comps) !== base.comps,
+    optStock: base.optStock != null && fpOptStock(groups, optStock) !== base.optStock,
   }
-  const dirty = changed.fields || changed.photos || changed.video || changed.groups || changed.recipe || (!productId && (groups.length > 0 || rows.length > 0))
+  const dirty = changed.fields || changed.photos || changed.video || changed.groups || changed.recipe || changed.comps || changed.optStock || (!productId && (groups.length > 0 || rows.length > 0))
 
   const baseCents = parseBrl(fields.price) ?? 0
   const editing = !!productId
@@ -309,7 +348,7 @@ export default function ProductWizard({ initial, businessName, categories, stora
   }
 
   /** Grupos e opções: o conjunto inteiro de uma vez; depois, a foto de cada opção (precisa do id que o servidor acabou de dar). */
-  async function syncOptions(id: string) {
+  async function syncOptions(id: string): Promise<DGroup[]> {
     const body = {
       groups: groups.map((g) => ({
         id: g.id, name: g.name.trim(), minSelect: Number(g.min), maxSelect: Number(g.max),
@@ -336,6 +375,7 @@ export default function ProductWizard({ initial, businessName, categories, stora
       }
     }
     setBase((b) => ({ ...b, groups: fpGroups(next) }))
+    return next
   }
 
   /**
@@ -365,6 +405,8 @@ export default function ProductWizard({ initial, businessName, categories, stora
     if (p2) { setError({ step: 1, message: p2 }); return setStep(1) }
     const p3 = canRecipe ? recipeProblem(rows) : null
     if (p3) { setError({ step: 2, message: p3 }); return setStep(2) }
+    const p4 = canRecipe ? compsProblem(comps) ?? optStockProblem(groups, optStock) : null
+    if (p4) { setError({ step: 2, message: p4 }); return setStep(2) }
 
     setBusy(true)
     setError(null)
@@ -386,11 +428,27 @@ export default function ProductWizard({ initial, businessName, categories, stora
       }
       if (changed.photos || photos.some((p) => p.autoRecrop)) { at = 0; await syncPhotos(id) }
       if (changed.video) { at = 0; await syncVideo(id) }
-      if (changed.groups || (wasNew && groups.length > 0)) { at = 1; await syncOptions(id) }
+      let finalGroups = groups
+      if (changed.groups || (wasNew && groups.length > 0)) { at = 1; finalGroups = await syncOptions(id) }
       if (canRecipe && (changed.recipe || (wasNew && rows.length > 0))) {
         at = 2
         await api(`/tenant/admin/stock/recipes/${id}`, { method: 'PUT', body: { lines: rows.map((r) => ({ itemId: r.itemId, qty: r.qty })) } })
         setBase((b) => ({ ...b, recipe: fpRecipe(rows) }))
+      }
+      if (canRecipe && (changed.comps || (wasNew && comps.length > 0))) {
+        at = 2
+        await api(`/tenant/admin/stock/components/${id}`, { method: 'PUT', body: { components: comps.map((c) => ({ productId: c.productId, qty: Number(c.qty) })) } })
+        setBase((b) => ({ ...b, comps: fpComps(comps) }))
+      }
+      if (canRecipe && (changed.optStock || (wasNew && finalGroups.some((g) => g.choices.some((c) => optDefined(optStock[c.k])))))) {
+        at = 2
+        // manda TODAS as opções que já têm id: as que ficaram sem nada preenchido voltam ao padrão (não gastam estoque)
+        const choices = finalGroups.flatMap((g) => g.choices).filter((c) => c.id).map((c) => {
+          const o = optDefined(optStock[c.k]) ? optStock[c.k]! : null
+          return { choiceId: c.id!, scaleBps: o ? toBps(o.scalePct) : 10000, usesProductId: o?.usesProductId || null, lines: (o?.rows ?? []).map((r) => ({ itemId: r.itemId, qty: r.minus ? -(r.qty as number) : (r.qty as number) })) }
+        })
+        await api(`/tenant/admin/stock/option-recipes/${id}`, { method: 'PUT', body: { choices } })
+        setBase((b) => ({ ...b, optStock: fpOptStock(finalGroups, optStock) }))
       }
       await onChanged()
       // o "foi salvo!" aparece por cima, o visto se desenha e só então a janela fecha
@@ -513,6 +571,8 @@ export default function ProductWizard({ initial, businessName, categories, stora
     <RecipeStep
       hasStock={hasStock} isOwner={isOwner} loading={stockLoad.loading} error={stockLoad.error} onRetry={() => setReload((n) => n + 1)}
       items={items} saved={saved} rows={rows} setRows={setRows} nextKey={nextK} productName={fields.name}
+      products={products} selfId={productId} comps={comps} setComps={setComps} groups={groups} optStock={optStock} setOptStock={setOptStock}
+      optSavedItemIds={new Set(optApi?.groups.flatMap((g) => g.choices.flatMap((c) => c.lines.map((l) => l.itemId))) ?? [])}
     />
   )
 

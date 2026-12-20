@@ -9,6 +9,10 @@
  *   contagem (COUNT) ......... a diferença entre o que foi contado e o que o sistema achava (pode ser 0, positiva ou negativa)
  *   baixa automática ......... negativa  — a cozinha começou a preparar um pedido (CONSUMPTION)
  *
+ * O QUE UMA UNIDADE GASTA (v43/v44): a ficha técnica do produto + os combos fixos (produtos componentes) + o que cada OPÇÃO escolhida soma ou tira
+ * (adicional, retirada, troca), com tamanho (a opção gasta uma porcentagem da ficha) e opção que usa a ficha de outro produto (a bebida do combo).
+ * Pedido novo guarda o id de cada opção escolhida; é por ele que a baixa e a disponibilidade enxergam as opções. Pedido antigo (sem id) baixa só o produto.
+ *
  * REGRA: o saldo NUNCA fica negativo. Três travas, de fora para dentro:
  *   1. Pedido novo só entra se o que a ficha técnica pede cabe no que sobra: saldo − o que os pedidos "Recebido" (a fila) já vão gastar.
  *      Assim, quem vê "Esgotado" no cardápio sabe o motivo, e a cozinha nunca recebe um pedido que não dá para fazer (placeOrder → assertStockFor).
@@ -75,19 +79,12 @@ export async function consumeForOrderDetailed(tx: Tx, companyId: string, orderId
   const already = await tx.stockMovement.findFirst({ where: { companyId, orderId, kind: 'CONSUMPTION' }, select: { id: true } })
   if (already) return none
 
-  const items = await tx.orderItem.findMany({ where: { companyId, orderId, productId: { not: null } }, select: { productId: true, quantity: true } })
+  const items = await tx.orderItem.findMany({ where: { companyId, orderId, productId: { not: null } }, select: { productId: true, quantity: true, choices: true } })
   if (items.length === 0) return none
-  const productIds = [...new Set(items.map((i) => i.productId as string))]
-  const lines = await activeRecipes(tx, companyId, productIds) // mesmo critério da disponibilidade: insumo desligado não é controlado
-  if (lines.length === 0) return none
-
-  const byProduct = new Map<string, { itemId: string; qty: number }[]>()
-  for (const l of lines) byProduct.set(l.productId, [...(byProduct.get(l.productId) ?? []), { itemId: l.itemId, qty: l.qty }])
-
+  const lines = items.map((i) => ({ productId: i.productId as string, quantity: i.quantity, choiceIds: choiceIdsOf(i.choices) }))
+  const book = await loadBook(tx, companyId, lines) // mesmo critério da disponibilidade: insumo desligado não é controlado
   const totals = new Map<string, number>()
-  for (const it of items) {
-    for (const l of byProduct.get(it.productId as string) ?? []) totals.set(l.itemId, (totals.get(l.itemId) ?? 0) + it.quantity * l.qty)
-  }
+  for (const l of lines) for (const [itemId, q] of unitUse(book, l.productId, l.choiceIds)) totals.set(itemId, (totals.get(itemId) ?? 0) + l.quantity * q)
   const wanted = [...totals].filter(([, q]) => q > 0)
   if (wanted.length === 0) return none
 
@@ -119,9 +116,10 @@ export async function consumeForOrder(tx: Tx, companyId: string, orderId: string
   return (await consumeForOrderDetailed(tx, companyId, orderId, actor)).count
 }
 
-// ───────────────────────── Disponibilidade (o que ainda dá para pedir) ─────────────────────────
+// ───────────────────────── O que uma unidade gasta (produto + combo + opções) ─────────────────────────
 
 type RecipeRow = { productId: string; itemId: string; qty: number }
+type Use = Map<string, number>
 
 /** Fichas técnicas dos produtos (ou de todos). Só conta insumo ATIVO: insumo desligado não trava a venda. */
 async function activeRecipes(db: Db | Tx, companyId: string, productIds?: string[]): Promise<RecipeRow[]> {
@@ -131,20 +129,95 @@ async function activeRecipes(db: Db | Tx, companyId: string, productIds?: string
   })
 }
 
+/** Ids das opções que o pedido guardou em `OrderItem.choices` (pedido antigo não tinha id: devolve só as que têm). */
+export function choiceIdsOf(choices: unknown): string[] {
+  if (!Array.isArray(choices)) return []
+  const out: string[] = []
+  for (const c of choices) if (c && typeof c === 'object' && typeof (c as { id?: unknown }).id === 'string') out.push((c as { id: string }).id)
+  return out
+}
+
+type BookChoice = { scaleBps: number; usesProductId: string | null; lines: { itemId: string; qty: number }[]; productId?: string }
+/** Tudo o que se precisa saber para dizer quanto uma unidade gasta: fichas, componentes de combo e as opções escolhidas. */
+type Book = { recipe: Map<string, { itemId: string; qty: number }[]>; comps: Map<string, { componentProductId: string; qty: number }[]>; choices: Map<string, BookChoice> }
+
+const choiceSelect = { id: true, scaleBps: true, usesProductId: true, group: { select: { productId: true } }, lines: { where: { item: { active: true } }, select: { itemId: true, qty: true } } } as const
+
+function groupBy<T>(rows: T[], key: (r: T) => string): Map<string, T[]> {
+  const m = new Map<string, T[]>()
+  for (const r of rows) { const k = key(r); const l = m.get(k); if (l) l.push(r); else m.set(k, [r]) }
+  return m
+}
+
+async function buildBook(db: Db | Tx, companyId: string, productIds: Set<string> | null, choiceRows: { id: string; scaleBps: number; usesProductId: string | null; group: { productId: string }; lines: { itemId: string; qty: number }[] }[]): Promise<Book> {
+  const choices = new Map<string, BookChoice>(choiceRows.map((c) => [c.id, { scaleBps: c.scaleBps, usesProductId: c.usesProductId, lines: c.lines, productId: c.group.productId }]))
+  const roots = new Set(productIds ?? [])
+  for (const c of choices.values()) if (c.usesProductId) roots.add(c.usesProductId)
+  const compRows = await db.productComponent.findMany({ where: { companyId, ...(productIds ? { productId: { in: [...roots] } } : {}) }, select: { productId: true, componentProductId: true, qty: true } })
+  const all = new Set(roots)
+  for (const c of compRows) all.add(c.componentProductId)
+  const recipes = await activeRecipes(db, companyId, productIds ? [...all] : undefined)
+  return {
+    recipe: groupBy(recipes, (r) => r.productId),
+    comps: groupBy(compRows, (c) => c.productId),
+    choices,
+  }
+}
+
+/** Livro só do que o pedido usa (poucas consultas pequenas). */
+async function loadBook(db: Db | Tx, companyId: string, lines: { productId: string; choiceIds: string[] }[]): Promise<Book> {
+  const productIds = new Set(lines.map((l) => l.productId))
+  const choiceIds = [...new Set(lines.flatMap((l) => l.choiceIds))]
+  const rows = choiceIds.length ? await db.optionChoice.findMany({ where: { companyId, id: { in: choiceIds } }, select: choiceSelect }) : []
+  return buildBook(db, companyId, productIds, rows)
+}
+
+/** O que um produto gasta por unidade: a própria ficha + a ficha de cada componente do combo (um nível só) × quantidade do componente. */
+function expandProduct(book: Book, productId: string): Use {
+  const out: Use = new Map()
+  for (const l of book.recipe.get(productId) ?? []) out.set(l.itemId, (out.get(l.itemId) ?? 0) + l.qty)
+  for (const c of book.comps.get(productId) ?? []) for (const l of book.recipe.get(c.componentProductId) ?? []) out.set(l.itemId, (out.get(l.itemId) ?? 0) + l.qty * c.qty)
+  return out
+}
+
+/** Quanto UMA unidade de `productId`, com estas opções escolhidas, gasta de cada insumo. Nunca devolve zero ou negativo (retirada só tira o que o produto gastava). */
+function unitUse(book: Book, productId: string, choiceIds: string[]): Use {
+  const base = expandProduct(book, productId)
+  let num = 1
+  let den = 1
+  const chosen: BookChoice[] = []
+  for (const id of choiceIds) {
+    const c = book.choices.get(id)
+    if (!c) continue
+    chosen.push(c)
+    if (c.scaleBps !== 10000) { num *= c.scaleBps; den *= 10000 }
+  }
+  const out: Use = new Map()
+  for (const [itemId, q] of base) out.set(itemId, num === den ? q : Math.round((q * num) / den))
+  for (const c of chosen) {
+    for (const l of c.lines) out.set(l.itemId, (out.get(l.itemId) ?? 0) + l.qty)
+    if (c.usesProductId) for (const [itemId, q] of expandProduct(book, c.usesProductId)) out.set(itemId, (out.get(itemId) ?? 0) + q)
+  }
+  for (const [k, v] of out) if (v <= 0) out.delete(k)
+  return out
+}
+
+// ───────────────────────── Disponibilidade (o que ainda dá para pedir) ─────────────────────────
+
 /**
  * O que a FILA já vai gastar de cada insumo: pedidos "Recebido" ainda sem baixa (a baixa acontece quando a cozinha começa a preparar).
  * Pedido em preparo ou além já baixou (está no saldo); cancelado não gasta nada.
  */
-async function queuedUse(db: Db | Tx, companyId: string): Promise<Map<string, number>> {
+async function queuedUse(db: Db | Tx, companyId: string): Promise<Use> {
   const rows = await db.orderItem.findMany({
     where: { companyId, productId: { not: null }, order: { status: 'RECEIVED' } },
-    select: { productId: true, quantity: true },
+    select: { productId: true, quantity: true, choices: true },
   })
-  const perProduct = new Map<string, number>()
-  for (const r of rows) perProduct.set(r.productId as string, (perProduct.get(r.productId as string) ?? 0) + r.quantity)
-  const out = new Map<string, number>()
-  if (perProduct.size === 0) return out
-  for (const l of await activeRecipes(db, companyId, [...perProduct.keys()])) out.set(l.itemId, (out.get(l.itemId) ?? 0) + (perProduct.get(l.productId) ?? 0) * l.qty)
+  const out: Use = new Map()
+  if (rows.length === 0) return out
+  const lines = rows.map((r) => ({ productId: r.productId as string, quantity: r.quantity, choiceIds: choiceIdsOf(r.choices) }))
+  const book = await loadBook(db, companyId, lines)
+  for (const l of lines) for (const [itemId, q] of unitUse(book, l.productId, l.choiceIds)) out.set(itemId, (out.get(itemId) ?? 0) + l.quantity * q)
   return out
 }
 
@@ -155,26 +228,63 @@ async function freeStock(db: Db | Tx, companyId: string, itemIds?: string[]): Pr
   return new Map(ids.map((id) => [id, (bal.get(id) ?? 0) - (queue.get(id) ?? 0)]))
 }
 
-/** Quantas unidades de um produto ainda dá para fazer com o que está livre (0 se faltar qualquer insumo). */
-function unitsLeft(recipe: { itemId: string; qty: number }[], free: Map<string, number>): number {
+/** Quantas unidades ainda dá para fazer com o que está livre (0 se faltar qualquer insumo; Infinity se não gasta nada). */
+function unitsLeft(use: Use, free: Map<string, number>): number {
   let left = Infinity
-  for (const l of recipe) left = Math.min(left, Math.floor(Math.max(free.get(l.itemId) ?? 0, 0) / l.qty))
-  return left === Infinity ? Infinity : left
+  for (const [itemId, q] of use) left = Math.min(left, Math.floor(Math.max(free.get(itemId) ?? 0, 0) / q))
+  return left
+}
+
+export type Availability = {
+  /** Produtos que o estoque limita, com quantas unidades ainda dá para fazer. */
+  products: Map<string, number>
+  /** Opções que o estoque limita (adicional, troca, tamanho, bebida do combo). 0 = a opção acabou (só ela some; o produto segue à venda). */
+  choices: Map<string, number>
 }
 
 /**
- * Produtos que o estoque limita, com quantas unidades ainda dá para fazer. Produto sem ficha técnica (ou só com insumo desligado)
- * não aparece: ele não depende de estoque. É daqui que sai o "Esgotado" do cardápio.
+ * O que o estoque limita hoje, de uma vez: produtos (com ficha própria ou combo) e opções. Produto/opção sem ficha não aparece: não depende de estoque.
+ * É daqui que sai o "Esgotado" do cardápio.
  */
-export async function productsLeft(db: Db | Tx, companyId: string): Promise<Map<string, number>> {
-  const recipes = await activeRecipes(db, companyId)
-  const out = new Map<string, number>()
-  if (recipes.length === 0) return out
-  const free = await freeStock(db, companyId, [...new Set(recipes.map((r) => r.itemId))])
-  const byProduct = new Map<string, RecipeRow[]>()
-  for (const r of recipes) byProduct.set(r.productId, [...(byProduct.get(r.productId) ?? []), r])
-  for (const [productId, lines] of byProduct) out.set(productId, unitsLeft(lines, free))
+export async function stockAvailability(db: Db | Tx, companyId: string): Promise<Availability> {
+  const out: Availability = { products: new Map(), choices: new Map() }
+  const choiceRows = await db.optionChoice.findMany({
+    where: { companyId, active: true, OR: [{ lines: { some: { qty: { gt: 0 } } } }, { usesProductId: { not: null } }, { scaleBps: { gt: 10000 } }] },
+    select: choiceSelect,
+  })
+  const book = await buildBook(db, companyId, null, choiceRows)
+  const productIds = new Set<string>([...book.recipe.keys(), ...book.comps.keys()])
+  if (productIds.size === 0 && choiceRows.length === 0) return out
+
+  const uses = new Map<string, Use>()
+  for (const id of productIds) { const u = expandProduct(book, id); if (u.size > 0) uses.set(id, u) }
+  const choiceUse = new Map<string, { use: Use; marginal: Use }>()
+  for (const [id, c] of book.choices) {
+    const pid = c.productId as string
+    const base = unitUse(book, pid, [])
+    const withIt = unitUse(book, pid, [id])
+    const marginal: Use = new Map()
+    for (const [itemId, q] of withIt) { const extra = q - (base.get(itemId) ?? 0); if (extra > 0) marginal.set(itemId, extra) }
+    if (marginal.size > 0) choiceUse.set(id, { use: withIt, marginal })
+  }
+  if (uses.size === 0 && choiceUse.size === 0) return out
+
+  const needed = new Set<string>()
+  for (const u of uses.values()) for (const k of u.keys()) needed.add(k)
+  for (const c of choiceUse.values()) for (const k of c.use.keys()) needed.add(k)
+  const free = await freeStock(db, companyId, [...needed])
+  for (const [id, u] of uses) out.products.set(id, unitsLeft(u, free))
+  for (const [id, c] of choiceUse) {
+    let left = Infinity
+    for (const itemId of c.marginal.keys()) left = Math.min(left, Math.floor(Math.max(free.get(itemId) ?? 0, 0) / (c.use.get(itemId) as number)))
+    out.choices.set(id, left)
+  }
   return out
+}
+
+/** Só os produtos (compatível com quem já usava). */
+export async function productsLeft(db: Db | Tx, companyId: string): Promise<Map<string, number>> {
+  return (await stockAvailability(db, companyId)).products
 }
 
 export type Shortage = { productId: string; name: string; wanted: number; left: number }
@@ -185,26 +295,51 @@ export function shortageMessage(list: Shortage[]): string {
   return `Não temos o suficiente: ${parts.join('; ')}. Ajuste o pedido para continuar.`
 }
 
+export type WantedLine = { productId: string; name: string; quantity: number; choices: { id?: string; name: string }[] }
+
 /**
  * Confere se o pedido cabe no estoque LIVRE. Quem chama já segurou `lockCompany` (dois pedidos pelo último item não passam os dois).
- * `wanted` = quantidade por produto (somando linhas do mesmo produto). Devolve os produtos que não cabem (vazio = pode seguir).
+ * Linhas iguais (mesmo produto, mesmas opções) são somadas. Devolve o que não cabe (vazio = pode seguir); quando a falta vem de uma
+ * OPÇÃO (bacon extra acabou), o nome dela aparece na mensagem.
  */
-export async function shortagesFor(tx: Tx, companyId: string, wanted: Map<string, { name: string; qty: number }>): Promise<Shortage[]> {
-  const recipes = await activeRecipes(tx, companyId, [...wanted.keys()])
-  if (recipes.length === 0) return []
-  const free = await freeStock(tx, companyId, [...new Set(recipes.map((r) => r.itemId))])
-  const need = new Map<string, number>()
-  for (const r of recipes) need.set(r.itemId, (need.get(r.itemId) ?? 0) + (wanted.get(r.productId)?.qty ?? 0) * r.qty)
+export async function shortagesFor(tx: Tx, companyId: string, wantedLines: WantedLine[]): Promise<Shortage[]> {
+  type Merged = { productId: string; name: string; quantity: number; choiceIds: string[]; choiceNames: Map<string, string> }
+  const merged = new Map<string, Merged>()
+  for (const l of wantedLines) {
+    const ids = l.choices.flatMap((c) => (c.id ? [c.id] : [])).sort()
+    const key = `${l.productId}|${ids.join(',')}`
+    const prev = merged.get(key)
+    if (prev) prev.quantity += l.quantity
+    else merged.set(key, { productId: l.productId, name: l.name, quantity: l.quantity, choiceIds: ids, choiceNames: new Map(l.choices.flatMap((c) => (c.id ? [[c.id, c.name] as [string, string]] : []))) })
+  }
+  const lines = [...merged.values()]
+  const book = await loadBook(tx, companyId, lines)
+  const unit = lines.map((l) => unitUse(book, l.productId, l.choiceIds))
+  const need: Use = new Map()
+  lines.forEach((l, i) => { for (const [itemId, q] of unit[i]!) need.set(itemId, (need.get(itemId) ?? 0) + l.quantity * q) })
+  if (need.size === 0) return []
+  const free = await freeStock(tx, companyId, [...need.keys()])
   const broke = new Set([...need].filter(([id, n]) => n > (free.get(id) ?? 0)).map(([id]) => id))
   if (broke.size === 0) return []
-  const byProduct = new Map<string, RecipeRow[]>()
-  for (const r of recipes) byProduct.set(r.productId, [...(byProduct.get(r.productId) ?? []), r])
+
   const out: Shortage[] = []
-  for (const [productId, lines] of byProduct) {
-    if (!lines.some((l) => broke.has(l.itemId))) continue
-    const w = wanted.get(productId)!
-    out.push({ productId, name: w.name, wanted: w.qty, left: unitsLeft(lines, free) })
-  }
+  lines.forEach((l, i) => {
+    const u = unit[i]!
+    if (![...u.keys()].some((k) => broke.has(k))) return
+    // Se o produto sozinho (sem as opções) cabe, a culpa é da opção: o nome dela é o que o cliente precisa ler.
+    let name = l.name
+    if (l.choiceIds.length > 0) {
+      const baseLeft = unitsLeft(unitUse(book, l.productId, []), free)
+      if (baseLeft >= l.quantity) {
+        const culprit = l.choiceIds.find((id) => {
+          const withIt = unitUse(book, l.productId, [id])
+          return [...withIt].some(([k, q]) => broke.has(k) && q > (unitUse(book, l.productId, []).get(k) ?? 0))
+        })
+        if (culprit) name = `${l.choiceNames.get(culprit) ?? 'Opção'} (${l.name})`
+      }
+    }
+    out.push({ productId: l.productId, name, wanted: l.quantity, left: unitsLeft(u, free) })
+  })
   return out
 }
 

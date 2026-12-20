@@ -64,14 +64,9 @@ export async function placeOrder(tx: Tx, o: PlaceOrderInput) {
   }
 
   if (o.stock) {
-    // Soma por produto (o mesmo produto pode vir em linhas diferentes: tamanhos, observações).
-    const wantedQty = new Map<string, { name: string; qty: number }>()
-    for (const l of priced.lines) {
-      if (!l.productId) continue
-      const prev = wantedQty.get(l.productId)
-      wantedQty.set(l.productId, { name: l.name, qty: (prev?.qty ?? 0) + l.quantity })
-    }
-    const short = await shortagesFor(tx, companyId, wantedQty)
+    // Cada linha leva as opções escolhidas: adicional, troca e tamanho também gastam estoque.
+    const wantedLines = priced.lines.filter((l) => l.productId).map((l) => ({ productId: l.productId, name: l.name, quantity: l.quantity, choices: l.choices }))
+    const short = await shortagesFor(tx, companyId, wantedLines)
     if (short.length > 0) throw new HttpError(409, shortageMessage(short), 'OUT_OF_STOCK', { items: short.map((s) => ({ productId: s.productId, name: s.name, wanted: s.wanted, left: s.left })) })
   }
 

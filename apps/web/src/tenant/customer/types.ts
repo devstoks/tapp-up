@@ -26,6 +26,8 @@ export type TableState = {
   phase: Phase
   /** Ids dos produtos que acabaram agora (vazio quando a casa não usa o módulo de estoque). */
   soldOut?: string[]
+  /** Ids das OPÇÕES (adicional, troca, tamanho) cujo insumo acabou agora. */
+  soldOutChoices?: string[]
   canOrder: boolean
   askPartySize: boolean
   serviceFeeBps: number

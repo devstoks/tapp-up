@@ -136,7 +136,7 @@ describe('atendente e cozinha (Postgres real)', { skip }, () => {
       assert.equal(mine.tableNumber, a.t.number)
       assert.equal(mine.deviceLabel, 'Celular 1')
       assert.equal(mine.status, 'RECEIVED')
-      assert.deepEqual(mine.items[0].choices, [{ group: 'Tamanho', name: 'Grande', priceDeltaCents: 300 }])
+      assert.deepEqual(mine.items[0].choices, [{ id: tamG, group: 'Tamanho', name: 'Grande', priceDeltaCents: 300 }])
       const times = r.body.orders.map((o: any) => +new Date(o.createdAt))
       assert.deepEqual(times, [...times].sort((x, y) => x - y))
       const recent = (await h.adm(A, 'GET', '/orders?scope=recent')).body.orders.map((o: any) => o.id)

@@ -20,7 +20,8 @@ export type ProductForOrder = {
   active: boolean
   optionGroups: { id: string; name: string; minSelect: number; maxSelect: number; choices: { id: string; name: string; priceDeltaCents: number; active: boolean }[] }[]
 }
-export type ChosenOption = { group: string; name: string; priceDeltaCents: number }
+/** `id` é a opção escolhida: é por ele que o estoque sabe o que a opção gasta. Pedido antigo não tem id (baixa só o produto). */
+export type ChosenOption = { id?: string; group: string; name: string; priceDeltaCents: number }
 export type LineInput = { productId: string; quantity: number; note?: string | null; choices: string[]; dinerName?: string | null }
 export type PricedLine = { productId: string; name: string; unitPriceCents: number; quantity: number; note: string | null; dinerName: string | null; choices: ChosenOption[] }
 
@@ -39,7 +40,7 @@ export function priceUnit(product: ProductForOrder, chosenIds: string[]): { unit
     // Opção desconhecida OU desligada nesse meio tempo: o cardápio do celular está velho. Quem recebe isso recarrega o cardápio.
     if (!hit || !hit.choice.active) throw new HttpError(409, `O cardápio mudou (${product.name}). Atualize a página e escolha de novo.`, 'MENU_CHANGED')
     countByGroup.set(hit.group.id, (countByGroup.get(hit.group.id) ?? 0) + 1)
-    picked.push({ group: hit.group.name, name: hit.choice.name, priceDeltaCents: hit.choice.priceDeltaCents })
+    picked.push({ id: hit.choice.id, group: hit.group.name, name: hit.choice.name, priceDeltaCents: hit.choice.priceDeltaCents })
     delta += hit.choice.priceDeltaCents
   }
 

@@ -182,7 +182,8 @@ function GroupBlock({ g, value, onChange, t, tone, organize, freshId }: GroupBlo
       <div role={single ? 'radiogroup' : 'group'} aria-label={g.name} className={cn('mt-3 grid gap-3', compact ? 'grid-cols-3 gap-2.5' : 'grid-cols-2')}>
         {g.choices.map((c) => {
           const on = chosen.includes(c.id)
-          const blocked = full && !on
+          const gone = !!c.soldOut && !on // a opção acabou (estoque): não dá para escolher, mas quem já tinha escolhido vê o que houve
+          const blocked = (full && !on) || gone
           const isNew = freshId === c.id
           const card = (
             <button
@@ -207,7 +208,7 @@ function GroupBlock({ g, value, onChange, t, tone, organize, freshId }: GroupBlo
               {on && !compact && <span className={cn('absolute right-2.5 top-2.5 w-6 h-6 rounded-full grid place-items-center shadow', t.check)}><Check className="w-3.5 h-3.5" strokeWidth={2.8} /></span>}
               <span className={cn('block text-[14px] font-semibold leading-tight line-clamp-3 break-words', compact ? 'text-center' : c.imageUrl ? 'px-2' : 'pr-7')}>{c.name}</span>
               <span className={cn('block text-[12px] font-medium tabular-nums', t.muted, c.imageUrl && 'px-2')}>
-                {c.priceDeltaCents === 0 ? 'Sem custo' : `${c.priceDeltaCents > 0 ? '+ ' : '− '}${brl(Math.abs(c.priceDeltaCents))}`}
+                {gone ? 'Esgotada' : c.priceDeltaCents === 0 ? 'Sem custo' : `${c.priceDeltaCents > 0 ? '+ ' : '− '}${brl(Math.abs(c.priceDeltaCents))}`}
               </span>
             </button>
           )

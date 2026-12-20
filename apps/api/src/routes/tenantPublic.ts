@@ -7,7 +7,7 @@ import { loadBrand } from '../lib/brand.js'
 import { FILE_NAME_RE, MIME_BY_EXT, companyDir } from '../lib/files.js'
 import { FailLimiter } from '../lib/limiter.js'
 import { loadSettings } from '../lib/tabs.js'
-import { productsLeft } from '../lib/stock.js'
+import { stockAvailability } from '../lib/stock.js'
 import { bannerLive, bannerToday, loadShowcaseRows, resolveLayout, resolveShowcases } from '../lib/showcases.js'
 import { mediaUrl } from './tenantMenu.js'
 import type { Ctx } from '../app.js'
@@ -54,7 +54,8 @@ export function tenantPublicRoutes({ db, cfg, cache }: Ctx) {
       t.features.includes('loyalty') ? db.loyaltyClubImage.findMany({ where: { companyId: t.id }, orderBy: [{ position: 'asc' }, { createdAt: 'asc' }], select: { file: { select: { fileName: true } } } }) : Promise.resolve([]),
     ])
     // "Esgotado": só com o módulo de estoque ligado e só para produto com ficha técnica cujo insumo livre acabou.
-    const left = t.features.includes('stock') ? await productsLeft(db, t.id) : new Map<string, number>()
+    const avail = t.features.includes('stock') ? await stockAvailability(db, t.id) : { products: new Map<string, number>(), choices: new Map<string, number>() }
+    const left = avail.products
     // Vitrine. Banner só vai se estiver no ar hoje; o botão só vai se o destino ainda existe (produto ativo / categoria com produto).
     const activeProducts = cats.flatMap((c) => c.products)
     const productSet = new Set(activeProducts.map((p) => p.id))
@@ -105,7 +106,7 @@ export function tenantPublicRoutes({ db, cfg, cache }: Ctx) {
             .filter((g) => g.choices.length > 0)
             .map((g) => ({
               id: g.id, name: g.name, minSelect: g.minSelect, maxSelect: g.maxSelect,
-              choices: g.choices.map((c) => ({ id: c.id, name: c.name, priceDeltaCents: c.priceDeltaCents, imageUrl: c.file ? mediaUrl(c.file.fileName) : null })),
+              choices: g.choices.map((c) => ({ id: c.id, name: c.name, priceDeltaCents: c.priceDeltaCents, imageUrl: c.file ? mediaUrl(c.file.fileName) : null, ...((avail.choices.get(c.id) ?? 1) <= 0 ? { soldOut: true } : {}) })),
             })),
         })),
       })),

@@ -144,7 +144,7 @@ export type StockMovement = {
   orderNumber: number | null; createdByName: string | null; createdAt: string
 }
 export type RecipeLine = { itemId: string; itemName: string; unit: StockUnit; itemActive: boolean; qty: number }
-export type RecipeProduct = { id: string; name: string; active: boolean; categoryName: string; lines: RecipeLine[] }
+export type RecipeProduct = { id: string; name: string; active: boolean; categoryName: string; lines: RecipeLine[]; components?: number; optionsWithoutStock?: number }
 export type CountResult = { itemId: string; name: string; unit: StockUnit; before: number; counted: number; delta: number }
 
 // ───────── Fidelidade (carimbos) ─────────

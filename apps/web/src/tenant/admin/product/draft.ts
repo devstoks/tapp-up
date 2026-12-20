@@ -39,7 +39,16 @@ export type DChoice = {
 }
 export type DGroup = { k: number; id?: string; name: string; min: string; max: string; choices: DChoice[] }
 
-export type DRecipeRow = { key: number; itemId: string; qty: number | null | undefined; initial?: number }
+/** `minus`: só nas opções. A linha TIRA do que o produto já gasta (sem queijo) em vez de somar (bacon extra). */
+export type DRecipeRow = { key: number; itemId: string; qty: number | null | undefined; initial?: number; minus?: boolean }
+/** O que UMA opção gasta: tamanho (% da ficha do produto; vazio = 100), produto cuja ficha ela usa (bebida do combo) e insumos que soma/tira. */
+export type DOptStock = { scalePct: string; usesProductId: string; rows: DRecipeRow[] }
+/** Produto que faz parte do combo. */
+export type DComp = { key: number; productId: string; qty: string }
+export type ApiOptStockChoice = { id: string; name: string; priceDeltaCents: number; active: boolean; scaleBps: number; usesProductId: string | null; usesProductName: string | null; lines: ApiRecipeLine[] }
+export type ApiOptStock = { groups: { id: string; name: string; choices: ApiOptStockChoice[] }[]; components: { productId: string; name: string; active: boolean; qty: number }[] }
+/** Produto na lista do estoque (para escolher componente do combo ou "usa a ficha de"). */
+export type StockProduct = { id: string; name: string; active: boolean; categoryName: string; components: number; optionsWithoutStock: number }
 
 export type ProductFields = {
   name: string; categoryId: string; price: string; description: string

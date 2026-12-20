@@ -102,6 +102,11 @@ async function buildTenantData(tx: Tx, companyId: string) {
     tx.banner.findMany({ where: { companyId }, orderBy: [{ placement: 'asc' }, { position: 'asc' }] }),
     tx.showcase.findMany({ where: { companyId }, orderBy: { position: 'asc' } }),
   ])
+  // Estoque das opções e combos (v43/v44).
+  const [choiceLines, components] = await Promise.all([
+    tx.optionChoiceLine.findMany({ where: { companyId }, orderBy: [{ choiceId: 'asc' }, { itemId: 'asc' }] }),
+    tx.productComponent.findMany({ where: { companyId }, orderBy: [{ productId: 'asc' }, { componentProductId: 'asc' }] }),
+  ])
   return {
     companyUsers: users.map((u) => ({ id: u.id, email: u.email, name: u.name, role: u.role, position: u.position, active: u.active, lastLoginAt: iso(u.lastLoginAt), tutorialSeenAt: iso(u.tutorialSeenAt), createdAt: iso(u.createdAt) })),
     categories: categories.map((x) => ({ id: x.id, name: x.name, createdAt: iso(x.createdAt) })),
@@ -114,7 +119,7 @@ async function buildTenantData(tx: Tx, companyId: string) {
     settings: settings ? { serviceFeeBps: settings.serviceFeeBps, staffOpensTables: settings.staffOpensTables, ordersViaCounter: settings.ordersViaCounter, printTickets: settings.printTickets, autoPrintOrders: settings.autoPrintOrders, counterGetsAlerts: settings.counterGetsAlerts, payWholeTable: settings.payWholeTable, menuTheme: settings.menuTheme, wifiName: settings.wifiName, wifiPassword: settings.wifiPassword, googleReviewUrl: settings.googleReviewUrl, brandPreset: settings.brandPreset, setupCompletedAt: iso(settings.setupCompletedAt) } : null,
     optionGroups: groups.map((g) => ({
       id: g.id, productId: g.productId, name: g.name, minSelect: g.minSelect, maxSelect: g.maxSelect, position: g.position,
-      choices: g.choices.map((c) => ({ id: c.id, name: c.name, priceDeltaCents: c.priceDeltaCents, active: c.active, position: c.position })),
+      choices: g.choices.map((c) => ({ id: c.id, name: c.name, priceDeltaCents: c.priceDeltaCents, active: c.active, position: c.position, scaleBps: c.scaleBps, usesProductId: c.usesProductId })),
     })),
     tabs: tabs.map((t) => ({
       id: t.id, tableId: t.tableId, customerId: t.customerId, status: t.status, partySize: t.partySize, serviceFeeBps: t.serviceFeeBps, openedByUserId: t.openedByUserId,
@@ -143,6 +148,8 @@ async function buildTenantData(tx: Tx, companyId: string) {
     // Estoque: o saldo NÃO é exportado porque não existe guardado; ele é a soma do livro (stockMovements) de cada insumo.
     stockItems: stockItems.map((i) => ({ id: i.id, name: i.name, unit: i.unit, minQty: i.minQty, active: i.active, createdAt: iso(i.createdAt) })),
     recipeLines: recipeLines.map((l) => ({ id: l.id, productId: l.productId, itemId: l.itemId, qty: l.qty })),
+    optionChoiceLines: choiceLines.map((l) => ({ id: l.id, choiceId: l.choiceId, itemId: l.itemId, qty: l.qty })),
+    productComponents: components.map((c) => ({ id: c.id, productId: c.productId, componentProductId: c.componentProductId, qty: c.qty })),
     stockMovements: stockMovements.map((m) => ({
       id: m.id, itemId: m.itemId, kind: m.kind, qty: m.qty, orderId: m.orderId, note: m.note,
       createdByUserId: m.createdByUserId, createdByName: m.createdByName, createdAt: iso(m.createdAt),

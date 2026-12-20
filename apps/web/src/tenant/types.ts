@@ -3,7 +3,8 @@ export type TenantIdentity = { presetId: string; main: string; deep: string; sof
 export type TenantInfo = { slug: string; name: string; status: 'ONBOARDING' | 'ACTIVE' | 'SUSPENDED' | 'CANCELED'; features: string[]; identity?: TenantIdentity | null }
 
 /** `imageUrl`: a foto da opção (o cartão da opção aparece com foto quando existe). */
-export type OptionChoice = { id: string; name: string; priceDeltaCents: number; imageUrl?: string | null }
+/** `soldOut`: o insumo que a opção gasta acabou. Só ela some; o produto segue à venda. */
+export type OptionChoice = { id: string; name: string; priceDeltaCents: number; imageUrl?: string | null; soldOut?: boolean }
 /** Grupo de opções do produto (ex.: "Tamanho": escolha 1; "Adicionais": até 2). `minSelect` ≥ 1 = obrigatório. */
 export type OptionGroup = { id: string; name: string; minSelect: number; maxSelect: number; choices: OptionChoice[] }
 

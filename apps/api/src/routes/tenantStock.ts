@@ -51,6 +51,18 @@ const countSchema = z.object({
 const recipeSchema = z.object({
   lines: z.array(z.object({ itemId: z.string().uuid(), qty: z.number({ error: 'Informe quanto o produto gasta.' }).int('A quantidade precisa ser um número inteiro.').min(1, 'A quantidade precisa ser maior que zero.').max(MAX_RECIPE_QTY, 'Quantidade grande demais para uma unidade do produto.') })).max(30, 'Uma ficha técnica pode ter até 30 insumos.'),
 })
+const signedQty = z.number({ error: 'Informe a quantidade.' }).int('A quantidade precisa ser um número inteiro.').min(-MAX_RECIPE_QTY, 'Quantidade grande demais.').max(MAX_RECIPE_QTY, 'Quantidade grande demais.').refine((n) => n !== 0, 'A quantidade não pode ser zero.')
+const optionRecipesSchema = z.object({
+  choices: z.array(z.object({
+    choiceId: z.string().uuid(),
+    scaleBps: z.number().int('O tamanho precisa ser um número inteiro.').min(1000, 'O tamanho mínimo é 10%.').max(1_000_000, 'Tamanho grande demais.').default(10000),
+    usesProductId: z.string().uuid().nullable().default(null),
+    lines: z.array(z.object({ itemId: z.string().uuid(), qty: signedQty })).max(30, 'Cada opção aceita até 30 insumos.').default([]),
+  })).max(300),
+})
+const componentsSchema = z.object({
+  components: z.array(z.object({ productId: z.string().uuid(), qty: z.number({ error: 'Informe a quantidade.' }).int().min(1, 'A quantidade precisa ser pelo menos 1.').max(99, 'Quantidade grande demais.') })).max(12, 'Um combo aceita até 12 produtos.'),
+})
 const movementsQuery = z.object({
   itemId: z.string().uuid().optional(),
   kind: z.enum(['ENTRY', 'LOSS', 'COUNT', 'CONSUMPTION']).optional(),
@@ -70,11 +82,11 @@ export function tenantStockRoutes({ db, events }: Ctx) {
   r.get('/stock/items', async (req, res) => {
     const companyId = req.tenant!.id
     const [items, balances] = await Promise.all([
-      db.stockItem.findMany({ where: { companyId }, orderBy: { name: 'asc' }, include: { _count: { select: { recipeLines: true } } } }),
+      db.stockItem.findMany({ where: { companyId }, orderBy: { name: 'asc' }, include: { _count: { select: { recipeLines: true, choiceLines: true } } } }),
       stockBalances(db, companyId),
     ])
     const forecasts = await stockForecasts(db, companyId, items.map((i) => ({ id: i.id, balance: balances.get(i.id) ?? 0, minQty: i.minQty })), todayLocal())
-    const list = items.map((i) => ({ ...itemDto(i, balances.get(i.id) ?? 0, i._count.recipeLines), forecast: forecasts.get(i.id) as StockForecast }))
+    const list = items.map((i) => ({ ...itemDto(i, balances.get(i.id) ?? 0, i._count.recipeLines + i._count.choiceLines), forecast: forecasts.get(i.id) as StockForecast }))
     const active = list.filter((i) => i.active)
     const count = (s: string) => active.filter((i) => i.status === s).length
     // "Repor em breve": está em ordem hoje, mas no ritmo das vendas acaba em até 7 dias.
@@ -125,10 +137,10 @@ export function tenantStockRoutes({ db, events }: Ctx) {
       if (isCode(err, 'P2002')) throw new HttpError(409, NAME_TAKEN, 'CONFLICT')
       throw err
     }
-    const item = await db.stockItem.findFirstOrThrow({ where: { id, companyId }, include: { _count: { select: { recipeLines: true } } } })
+    const item = await db.stockItem.findFirstOrThrow({ where: { id, companyId }, include: { _count: { select: { recipeLines: true, choiceLines: true } } } })
     const bal = await stockBalances(db, companyId, [id])
     events.publish(companyId, { type: 'stock.updated' })
-    res.json({ item: itemDto(item, bal.get(id) ?? 0, item._count.recipeLines) })
+    res.json({ item: itemDto(item, bal.get(id) ?? 0, item._count.recipeLines + item._count.choiceLines) })
   })
 
   // Só apaga o que nunca foi usado (cadastrado por engano). Com histórico ou em ficha técnica, a saída é desativar.
@@ -139,7 +151,8 @@ export function tenantStockRoutes({ db, events }: Ctx) {
       await lockCompany(tx, companyId)
       const item = await tx.stockItem.findFirst({ where: { id, companyId }, select: { id: true } })
       if (!item) throw new HttpError(404, 'Insumo não encontrado.', 'NOT_FOUND')
-      const [moves, lines] = await Promise.all([tx.stockMovement.count({ where: { companyId, itemId: id } }), tx.recipeLine.count({ where: { companyId, itemId: id } })])
+      const [moves, recipeUse, optionUse] = await Promise.all([tx.stockMovement.count({ where: { companyId, itemId: id } }), tx.recipeLine.count({ where: { companyId, itemId: id } }), tx.optionChoiceLine.count({ where: { companyId, itemId: id } })])
+      const lines = recipeUse + optionUse
       if (moves > 0) throw new HttpError(409, 'Este insumo tem histórico e não pode ser apagado. Desative-o para tirá-lo da lista.', 'HAS_HISTORY')
       if (lines > 0) throw new HttpError(409, 'Este insumo está em fichas técnicas. Tire-o das fichas ou desative-o.', 'IN_RECIPES')
       await tx.stockItem.delete({ where: { id_companyId: { id, companyId } } })
@@ -233,20 +246,35 @@ export function tenantStockRoutes({ db, events }: Ctx) {
   // ───────────── Ficha técnica (só o dono) ─────────────
 
   // Todos os produtos com a ficha de cada um e quantos ativos ainda estão sem ficha (esses não baixam estoque).
+  // Também diz quantos adicionais PAGOS ainda não dizem o que gastam (um adicional pago quase sempre gasta algo).
   r.get('/stock/recipes', requireManager, async (req, res) => {
     const companyId = req.tenant!.id
-    const [products, lines] = await Promise.all([
+    const [products, lines, comps, choices] = await Promise.all([
       db.product.findMany({ where: { companyId }, orderBy: [{ category: { name: 'asc' } }, { name: 'asc' }], select: { id: true, name: true, active: true, category: { select: { name: true } } } }),
       db.recipeLine.findMany({ where: { companyId }, include: { item: { select: { name: true, unit: true, active: true } } }, orderBy: [{ item: { name: 'asc' } }, { id: 'asc' }] }), // por nome do insumo: a ordem não muda de uma abertura para outra
+      db.productComponent.groupBy({ by: ['productId'], where: { companyId }, _count: { _all: true } }),
+      db.optionChoice.findMany({ where: { companyId, active: true, priceDeltaCents: { gt: 0 } }, select: { scaleBps: true, usesProductId: true, group: { select: { productId: true } }, _count: { select: { lines: true } } } }),
     ])
     const byProduct = new Map<string, typeof lines>()
     for (const l of lines) byProduct.set(l.productId, [...(byProduct.get(l.productId) ?? []), l])
+    const compCount = new Map(comps.map((c) => [c.productId, c._count._all]))
+    const missing = new Map<string, number>()
+    for (const c of choices) {
+      if (c._count.lines > 0 || c.usesProductId || c.scaleBps !== 10000) continue
+      missing.set(c.group.productId, (missing.get(c.group.productId) ?? 0) + 1)
+    }
     const list = products.map((p) => ({
       id: p.id, name: p.name, active: p.active, categoryName: p.category.name,
+      components: compCount.get(p.id) ?? 0,
+      optionsWithoutStock: missing.get(p.id) ?? 0,
       lines: (byProduct.get(p.id) ?? []).map((l) => ({ itemId: l.itemId, itemName: l.item.name, unit: l.item.unit, itemActive: l.item.active, qty: l.qty })),
     }))
     res.setHeader('Cache-Control', 'no-store')
-    res.json({ products: list, withoutRecipe: list.filter((p) => p.active && p.lines.length === 0).length })
+    res.json({
+      products: list,
+      withoutRecipe: list.filter((p) => p.active && p.lines.length === 0 && p.components === 0).length,
+      optionsWithoutStock: list.filter((p) => p.active).reduce((n, p) => n + p.optionsWithoutStock, 0),
+    })
   })
 
   // A ficha de UM produto (é o que o cadastro do produto abre; não precisa carregar o cardápio inteiro).
@@ -281,6 +309,116 @@ export function tenantStockRoutes({ db, events }: Ctx) {
           where: { productId_itemId: { productId, itemId: l.itemId } },
           create: { companyId, productId, itemId: l.itemId, qty: l.qty },
           update: { qty: l.qty },
+        })
+      }
+    })
+    events.publish(companyId, { type: 'stock.updated' })
+    res.json({ ok: true })
+  })
+
+  // ───────────── Estoque das opções e dos combos (só o dono) ─────────────
+
+  // Tudo o que o cadastro do produto precisa para a aba "Estoque": cada opção com o que ela gasta, e os produtos que formam o combo.
+  r.get('/stock/option-recipes/:productId', requireManager, async (req, res) => {
+    const companyId = req.tenant!.id
+    const productId = uuidParam(req.params.productId)
+    if (!(await db.product.findFirst({ where: { id: productId, companyId }, select: { id: true } }))) throw new HttpError(404, 'Produto não encontrado.', 'NOT_FOUND')
+    const [groups, comps] = await Promise.all([
+      db.optionGroup.findMany({
+        where: { companyId, productId }, orderBy: { position: 'asc' },
+        include: { choices: { orderBy: [{ position: 'asc' }, { createdAt: 'asc' }], include: { lines: { include: { item: { select: { name: true, unit: true, active: true } } }, orderBy: [{ item: { name: 'asc' } }, { id: 'asc' }] } } } },
+      }),
+      db.productComponent.findMany({ where: { companyId, productId }, include: { component: { select: { name: true, active: true } } }, orderBy: { component: { name: 'asc' } } }),
+    ])
+    const usesIds = [...new Set(groups.flatMap((g) => g.choices.flatMap((c) => (c.usesProductId ? [c.usesProductId] : []))))]
+    const uses = usesIds.length ? await db.product.findMany({ where: { companyId, id: { in: usesIds } }, select: { id: true, name: true } }) : []
+    const usesName = new Map(uses.map((u) => [u.id, u.name]))
+    res.setHeader('Cache-Control', 'no-store')
+    res.json({
+      groups: groups.map((g) => ({
+        id: g.id, name: g.name,
+        choices: g.choices.map((c) => ({
+          id: c.id, name: c.name, priceDeltaCents: c.priceDeltaCents, active: c.active, scaleBps: c.scaleBps,
+          usesProductId: c.usesProductId && usesName.has(c.usesProductId) ? c.usesProductId : null,
+          usesProductName: c.usesProductId ? usesName.get(c.usesProductId) ?? null : null,
+          lines: c.lines.map((l) => ({ itemId: l.itemId, itemName: l.item.name, unit: l.item.unit, itemActive: l.item.active, qty: l.qty })),
+        })),
+      })),
+      components: comps.map((c) => ({ productId: c.componentProductId, name: c.component.name, active: c.component.active, qty: c.qty })),
+    })
+  })
+
+  // Troca o que as opções deste produto gastam (as que não vierem na lista ficam como estão). Vale só para pedidos FUTUROS.
+  r.put('/stock/option-recipes/:productId', requireManager, async (req, res) => {
+    const companyId = req.tenant!.id
+    const productId = uuidParam(req.params.productId)
+    const body = parse(optionRecipesSchema, req.body)
+    const ids = body.choices.map((c) => c.choiceId)
+    if (new Set(ids).size !== ids.length) throw new HttpError(400, 'Há opção repetida na lista.', 'VALIDATION')
+
+    await db.$transaction(async (tx) => {
+      await lockCompany(tx, companyId) // não se mistura com uma baixa em andamento
+      if (!(await tx.product.findFirst({ where: { id: productId, companyId }, select: { id: true } }))) throw new HttpError(404, 'Produto não encontrado.', 'NOT_FOUND')
+      const own = await tx.optionChoice.findMany({ where: { companyId, id: { in: ids }, group: { productId } }, select: { id: true, name: true, lines: { select: { itemId: true } } } })
+      if (own.length !== ids.length) throw new HttpError(400, 'Alguma opção não existe mais neste produto. Recarregue a página.', 'VALIDATION')
+      const ownById = new Map(own.map((c) => [c.id, c]))
+
+      const itemIds = [...new Set(body.choices.flatMap((c) => c.lines.map((l) => l.itemId)))]
+      const items = itemIds.length ? await tx.stockItem.findMany({ where: { companyId, id: { in: itemIds } }, select: { id: true, name: true, active: true } }) : []
+      if (items.length !== itemIds.length) throw new HttpError(404, 'Algum insumo não foi encontrado.', 'NOT_FOUND')
+      const itemById = new Map(items.map((i) => [i.id, i]))
+
+      const usesIds = [...new Set(body.choices.flatMap((c) => (c.usesProductId ? [c.usesProductId] : [])))]
+      if (usesIds.includes(productId)) throw new HttpError(400, 'Uma opção não pode usar a ficha do próprio produto.', 'VALIDATION')
+      if (usesIds.length && (await tx.product.count({ where: { companyId, id: { in: usesIds } } })) !== usesIds.length) throw new HttpError(404, 'Algum produto escolhido para a opção não foi encontrado.', 'NOT_FOUND')
+
+      for (const c of body.choices) {
+        const dup = c.lines.map((l) => l.itemId)
+        if (new Set(dup).size !== dup.length) throw new HttpError(400, `Opção "${ownById.get(c.choiceId)!.name}": há insumo repetido.`, 'VALIDATION')
+        const had = new Set(ownById.get(c.choiceId)!.lines.map((l) => l.itemId))
+        const off = c.lines.map((l) => itemById.get(l.itemId)!).find((i) => !i.active && !had.has(i.id))
+        if (off) throw new HttpError(409, `O insumo "${off.name}" está desativado. Reative-o para usar na opção.`, 'ITEM_INACTIVE')
+        await tx.optionChoice.update({ where: { id_companyId: { id: c.choiceId, companyId } }, data: { scaleBps: c.scaleBps, usesProductId: c.usesProductId } })
+        await tx.optionChoiceLine.deleteMany({ where: { companyId, choiceId: c.choiceId, itemId: { notIn: dup } } })
+        for (const l of c.lines) {
+          await tx.optionChoiceLine.upsert({
+            where: { choiceId_itemId: { choiceId: c.choiceId, itemId: l.itemId } },
+            create: { companyId, choiceId: c.choiceId, itemId: l.itemId, qty: l.qty },
+            update: { qty: l.qty },
+          })
+        }
+      }
+    })
+    events.publish(companyId, { type: 'stock.updated' })
+    res.json({ ok: true })
+  })
+
+  // Combo fixo: o que este produto leva (um nível: combo dentro de combo não vale).
+  r.put('/stock/components/:productId', requireManager, async (req, res) => {
+    const companyId = req.tenant!.id
+    const productId = uuidParam(req.params.productId)
+    const body = parse(componentsSchema, req.body)
+    const ids = body.components.map((c) => c.productId)
+    if (new Set(ids).size !== ids.length) throw new HttpError(400, 'Há produto repetido no combo.', 'VALIDATION')
+    if (ids.includes(productId)) throw new HttpError(400, 'Um produto não pode fazer parte dele mesmo.', 'VALIDATION')
+
+    await db.$transaction(async (tx) => {
+      await lockCompany(tx, companyId)
+      if (!(await tx.product.findFirst({ where: { id: productId, companyId }, select: { id: true } }))) throw new HttpError(404, 'Produto não encontrado.', 'NOT_FOUND')
+      if (ids.length > 0) {
+        const found = await tx.product.findMany({ where: { companyId, id: { in: ids } }, select: { id: true, name: true } })
+        if (found.length !== ids.length) throw new HttpError(404, 'Algum produto do combo não foi encontrado.', 'NOT_FOUND')
+        const nested = await tx.productComponent.findFirst({ where: { companyId, productId: { in: ids } }, include: { product: { select: { name: true } } } })
+        if (nested) throw new HttpError(409, `"${nested.product.name}" já é um combo. Combo dentro de combo não é aceito: escolha os produtos simples.`, 'NESTED_COMBO')
+        const usedElsewhere = await tx.productComponent.findFirst({ where: { companyId, componentProductId: productId } })
+        if (usedElsewhere) throw new HttpError(409, 'Este produto já faz parte de outro combo, então não pode ter componentes. Tire-o do outro combo primeiro.', 'NESTED_COMBO')
+      }
+      await tx.productComponent.deleteMany({ where: { companyId, productId, componentProductId: { notIn: ids } } })
+      for (const c of body.components) {
+        await tx.productComponent.upsert({
+          where: { productId_componentProductId: { productId, componentProductId: c.productId } },
+          create: { companyId, productId, componentProductId: c.productId, qty: c.qty },
+          update: { qty: c.qty },
         })
       }
     })
