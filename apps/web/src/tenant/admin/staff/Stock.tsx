@@ -1,12 +1,12 @@
-import { ClipboardCheck, Plus, Search } from 'lucide-react'
+import { AlertTriangle, ArrowDownToLine, ClipboardCheck, ClipboardList, PackageMinus, Plus, Search, ShoppingCart, type LucideIcon } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, errMsg } from '../../../lib/api'
 import { dateTime } from '../../../lib/format'
-import { Button, Card, Empty, ErrorBox, Input, PageHeader, Select, Spinner, cx } from '../../../panel/ui'
+import { Button, Empty, ErrorBox, Input, Select, Spinner, cx } from '../../../panel/ui'
 import { useCompanyAuth } from '../auth'
 import { useLive, useLiveLoad } from './live'
 import { CountModal, ItemModal, MoveModal } from './StockDialogs'
-import { GROUP_HINT, GROUP_TITLE, GroupTiles, StockCard } from './StockCards'
+import { GROUP_DOT, GROUP_HINT, GROUP_TITLE, GroupTiles, StockCard } from './StockCards'
 import { fmtDelta, fmtQty } from './stockFormat'
 import { GROUPS, byUrgency, groupOf, todayYmd, type StockGroup } from './stockView'
 import type { RecipeProduct, StockItem, StockList, StockMovement, StockMovementKind } from './types'
@@ -40,22 +40,24 @@ export default function Stock() {
 
   return (
     <>
-      <PageHeader
-        title="Estoque"
-        subtitle="Quanto você tem de cada insumo e quando vai precisar repor, pela média das vendas. A baixa acontece sozinha quando a cozinha começa a preparar um pedido."
-        actions={isOwner && (
-          <>
+      <header className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+        <div className="min-w-0 max-w-2xl">
+          <h1 className="text-[28px] font-bold leading-tight sm:text-4xl">Estoque</h1>
+          <p className="mt-1.5 text-[15px] leading-snug text-muted">Quanto você tem de cada insumo e quando vai precisar repor, pela média das vendas. A baixa acontece sozinha quando a cozinha começa a preparar um pedido.</p>
+        </div>
+        {isOwner && (
+          <div className="flex flex-wrap gap-2.5">
             <Button onClick={() => setCounting(true)} disabled={active.length === 0}><ClipboardCheck className="size-4" aria-hidden /> Contar estoque</Button>
             <Button variant="primary" onClick={() => setEditing('new')}><Plus className="size-4" aria-hidden /> Novo insumo</Button>
-          </>
+          </div>
         )}
-      />
+      </header>
 
-      <div role="tablist" aria-label="Seções do estoque" className="mb-5 inline-flex max-w-full overflow-x-auto rounded-xl bg-soft p-1">
+      <div role="tablist" aria-label="Seções do estoque" className="mb-5 inline-flex max-w-full gap-1.5 overflow-x-auto rounded-full bg-soft p-1 [scrollbar-width:none]">
         {tabs.map((t) => (
           <button
             key={t.key} role="tab" id={`tab-${t.key}`} aria-selected={tab === t.key} aria-controls="stock-panel" onClick={() => setTab(t.key)}
-            className={cx('flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition', tab === t.key ? 'bg-card text-ink shadow-sm' : 'text-muted hover:text-ink')}
+            className={cx('flex min-h-10 items-center gap-2 whitespace-nowrap rounded-full px-4 text-sm font-semibold transition', tab === t.key ? 'bg-card text-ink shadow-[var(--adm-shadow)]' : 'text-muted hover:text-ink')}
           >
             {t.label}
             {t.note ? <span className="grid min-w-5 place-items-center rounded-full bg-warn-soft px-1.5 text-[11px] font-semibold leading-5 text-warn" aria-label={`${t.note} para repor`}>{t.note}</span> : null}
@@ -74,6 +76,16 @@ export default function Stock() {
       {move && <MoveModal item={move.item} kind={move.kind} onClose={() => setMove(null)} onSaved={refresh} />}
       {counting && <CountModal items={active} onClose={() => setCounting(false)} onSaved={refresh} />}
     </>
+  )
+}
+
+/** Aviso de página: ícone na cor do assunto, texto ao lado. Vermelho = erro de dado; âmbar = falta fazer algo. */
+function Notice({ tone, icon: Icon, children }: { tone: 'bad' | 'warn'; icon: LucideIcon; children: React.ReactNode }) {
+  return (
+    <div role="note" className={cx('ui-card flex items-start gap-3.5 rounded-[20px] p-4', tone === 'bad' ? '!border-bad/45 bg-bad-soft/40' : '!border-warn/45 bg-warn-soft/40')}>
+      <span aria-hidden className={cx('grid size-10 shrink-0 place-items-center rounded-xl', tone === 'bad' ? 'bg-bad-soft text-bad' : 'bg-warn-soft text-warn')}><Icon className="size-5" strokeWidth={1.9} /></span>
+      <p className="min-w-0 pt-0.5 text-sm leading-relaxed">{children}</p>
+    </div>
   )
 }
 
@@ -116,37 +128,37 @@ function ItemsTab({ data, isOwner, withoutRecipe, onNew, onEdit, onMove }: { dat
     <div className="space-y-5">
       {active.length > 0 && <GroupTiles counts={counts} selected={only} onSelect={setOnly} />}
       {data.summary.negative > 0 && (
-        <Card className="border-bad/40 bg-bad-soft/40">
-          <p className="text-sm"><strong className="font-medium">{data.summary.negative} {data.summary.negative === 1 ? 'insumo está negativo' : 'insumos estão negativos'}.</strong> Saldo negativo é de antes da regra atual (o estoque nunca mais fica abaixo de zero). Faça uma contagem para acertar.</p>
-        </Card>
+        <Notice tone="bad" icon={AlertTriangle}>
+          <strong className="font-semibold">{data.summary.negative} {data.summary.negative === 1 ? 'insumo está negativo' : 'insumos estão negativos'}.</strong> Saldo negativo é de antes da regra atual (o estoque nunca mais fica abaixo de zero). Faça uma contagem para acertar.
+        </Notice>
       )}
       {isOwner && withoutRecipe > 0 && (
-        <Card className="border-warn/40 bg-warn-soft/40">
-          <p className="text-sm"><strong className="font-medium">{withoutRecipe} {withoutRecipe === 1 ? 'produto ativo ainda está' : 'produtos ativos ainda estão'} sem ficha técnica.</strong> Eles não baixam estoque quando vendidos (e por isso não entram na previsão). Abra o produto em Cardápio e use o passo “Controle de estoque”.</p>
-        </Card>
+        <Notice tone="warn" icon={ClipboardList}>
+          <strong className="font-semibold">{withoutRecipe} {withoutRecipe === 1 ? 'produto ativo ainda está' : 'produtos ativos ainda estão'} sem ficha técnica.</strong> Eles não baixam estoque quando vendidos (e por isso não entram na previsão). Abra o produto em Cardápio e use o passo “Controle de estoque”.
+        </Notice>
       )}
 
       {active.length > SEARCH_FROM && (
         <label className="relative block max-w-sm">
           <span className="sr-only">Buscar insumo</span>
           <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
-          <Input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar insumo" className="pl-10" />
+          <Input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar insumo" className="!rounded-full !pl-10" />
         </label>
       )}
 
       {active.length === 0 ? <Empty><p>Todos os insumos estão desativados.</p></Empty> : !anyShown ? (
         <Empty><p>Nenhum insumo encontrado{term ? ` para “${q.trim()}”` : ''}.</p></Empty>
       ) : (
-        <div className="space-y-7">
+        <div className="space-y-8">
           {GROUPS.map((g) => {
             const list = shown(g)
             if (list.length === 0) return null
             return (
               <section key={g} aria-labelledby={`grp-${g}`}>
-                <h2 id={`grp-${g}`} className="mb-2.5 flex flex-wrap items-baseline gap-x-2 font-display text-lg font-semibold">
-                  {GROUP_TITLE(g)} <span className="font-sans text-sm font-normal text-muted">{list.length} · {GROUP_HINT(g)}</span>
+                <h2 id={`grp-${g}`} className="mb-3 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xl font-bold">
+                  <span aria-hidden className={cx('size-2.5 rounded-full', GROUP_DOT[g])} />{GROUP_TITLE(g)} <span className="text-sm font-normal text-muted">{list.length} · {GROUP_HINT(g)}</span>
                 </h2>
-                <ul className="grid grid-cols-[repeat(auto-fill,minmax(16.5rem,1fr))] gap-3" aria-label={GROUP_TITLE(g)}>
+                <ul className="grid grid-cols-[repeat(auto-fill,minmax(17rem,1fr))] gap-3.5" aria-label={GROUP_TITLE(g)}>
                   {list.map((i) => <StockCard key={i.id} item={i} today={today} isOwner={isOwner} onMove={onMove} onEdit={onEdit} />)}
                 </ul>
               </section>
@@ -162,8 +174,8 @@ function ItemsTab({ data, isOwner, withoutRecipe, onNew, onEdit, onMove }: { dat
       )}
 
       {inactive.length > 0 && (
-        <details className="rounded-2xl border border-line bg-card">
-          <summary className="cursor-pointer px-4 py-3 text-sm font-medium">Desativados ({inactive.length})</summary>
+        <details className="ui-card rounded-[20px]">
+          <summary className="flex min-h-12 cursor-pointer items-center px-5 text-sm font-semibold">Desativados ({inactive.length})</summary>
           <ul className="divide-y divide-line border-t border-line">
             {inactive.map((i) => (
               <li key={i.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
@@ -179,6 +191,12 @@ function ItemsTab({ data, isOwner, withoutRecipe, onNew, onEdit, onMove }: { dat
 }
 
 const KIND_LABEL: Record<StockMovementKind, string> = { ENTRY: 'Entrada', LOSS: 'Perda', COUNT: 'Contagem', CONSUMPTION: 'Baixa do pedido' }
+const KIND_STYLE: Record<StockMovementKind, { Icon: LucideIcon; tile: string }> = {
+  ENTRY: { Icon: ArrowDownToLine, tile: 'bg-ok-soft text-ok' },
+  LOSS: { Icon: PackageMinus, tile: 'bg-bad-soft text-bad' },
+  COUNT: { Icon: ClipboardCheck, tile: 'bg-info-soft text-info' },
+  CONSUMPTION: { Icon: ShoppingCart, tile: 'bg-soft text-muted' },
+}
 const PAGE = 30
 
 function HistoryTab({ items }: { items: StockItem[] }) {
@@ -245,15 +263,18 @@ function HistoryTab({ items }: { items: StockItem[] }) {
         <Empty><p>Nada registrado ainda{itemId || kind ? ' com esses filtros' : ''}. Entradas, perdas, contagens e baixas das vendas aparecem aqui.</p></Empty>
       ) : (
         <>
-          <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-card" aria-label="Histórico do estoque">
-            {rows.map((m) => (
-              <li key={m.id} className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-0.5 px-4 py-3">
-                <p className="min-w-0 font-medium"><span className="truncate">{m.kind === 'CONSUMPTION' ? `Baixa do pedido ${m.orderNumber ?? ''}`.trim() : KIND_LABEL[m.kind]}</span> <span className="font-normal text-muted">· {m.itemName}</span></p>
-                <p className={cx('text-right font-semibold tabular-nums', m.kind === 'ENTRY' && 'text-ok', m.kind === 'LOSS' && 'text-bad')}>{m.kind === 'COUNT' && m.qty === 0 ? 'Bateu' : fmtDelta(m.qty, m.unit)}</p>
-                <p className="col-span-2 text-xs text-muted">{dateTime(m.createdAt)}{m.createdByName ? ` · ${m.createdByName}` : ''}</p>
-                {m.note && <p className="col-span-2 mt-1 rounded-lg bg-soft px-2.5 py-1.5 text-sm">{m.note}</p>}
-              </li>
-            ))}
+          <ul className="ui-card divide-y divide-line overflow-hidden rounded-[24px]" aria-label="Histórico do estoque">
+            {rows.map((m) => {
+              const K = KIND_STYLE[m.kind]
+              return (
+                <li key={m.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3.5 gap-y-1 px-4 py-3.5 sm:px-5">
+                  <span aria-hidden className={cx('grid size-10 place-items-center rounded-xl', K.tile)}><K.Icon className="size-[19px]" strokeWidth={1.9} /></span>
+                  <p className="min-w-0 leading-snug"><span className="block truncate font-semibold">{m.kind === 'CONSUMPTION' ? `Baixa do pedido ${m.orderNumber ?? ''}`.trim() : KIND_LABEL[m.kind]} <span className="font-normal text-muted">· {m.itemName}</span></span><span className="block text-xs text-muted">{dateTime(m.createdAt)}{m.createdByName ? ` · ${m.createdByName}` : ''}</span></p>
+                  <p className={cx('text-right text-base font-semibold tabular-nums', m.kind === 'ENTRY' && 'text-ok', m.kind === 'LOSS' && 'text-bad')}>{m.kind === 'COUNT' && m.qty === 0 ? 'Bateu' : fmtDelta(m.qty, m.unit)}</p>
+                  {m.note && <p className="col-start-2 col-end-4 mt-0.5 rounded-lg bg-soft px-3 py-1.5 text-sm">{m.note}</p>}
+                </li>
+              )
+            })}
           </ul>
           <div className="flex items-center justify-between gap-3 text-sm text-muted">
             <span>Mostrando {rows.length} de {total}</span>

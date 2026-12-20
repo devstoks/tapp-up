@@ -1,4 +1,4 @@
-import { AlertTriangle, CalendarClock, CheckCircle2, PackageMinus, PackagePlus, PackageX, Pencil, TrendingDown } from 'lucide-react'
+import { AlertTriangle, CalendarClock, CheckCircle2, PackageMinus, PackagePlus, PackageX, Pencil, TrendingDown, type LucideIcon } from 'lucide-react'
 import { Button, cx } from '../../../panel/ui'
 import { fmtQty } from './stockFormat'
 import { coverage, groupOf, reorderLine, type StockGroup } from './stockView'
@@ -35,19 +35,19 @@ export function StockCard({ item: i, today, isOwner, onMove, onEdit }: {
   const pct = Math.round(fill * 100)
 
   return (
-    <li className={cx('flex flex-col rounded-2xl border bg-card p-4', group === 'ok' ? 'border-line' : sit.tone.edge)}>
+    <li className={cx('ui-card flex flex-col rounded-[22px] p-5', group !== 'ok' && `!${sit.tone.edge}`)}>
       <div className="flex items-start justify-between gap-2">
-        <p className="min-w-0 break-words font-medium leading-snug">{i.name}</p>
-        <span className={cx('inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium', sit.tone.chip)}>
+        <p className="min-w-0 break-words text-base font-semibold leading-snug">{i.name}</p>
+        <span className={cx('inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold', sit.tone.chip)}>
           <sit.Icon className="size-3.5" aria-hidden />{sit.label}
         </span>
       </div>
 
-      <p className={cx('mt-2 font-display text-3xl font-semibold leading-none tabular-nums', i.balance < 0 ? 'text-bad' : i.balance === 0 && 'text-bad')}>{fmtQty(i.balance, i.unit)}</p>
+      <p className={cx('mt-2 text-[32px] font-bold leading-none tabular-nums tracking-tight', i.balance < 0 ? 'text-bad' : i.balance === 0 && 'text-bad')}>{fmtQty(i.balance, i.unit)}</p>
 
       <div
         role="meter" aria-label={`Nível de ${i.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-valuetext={`${fmtQty(i.balance, i.unit)} em estoque`}
-        className="relative mt-3 h-2.5 overflow-hidden rounded-full bg-soft"
+        className="relative mt-4 h-2.5 overflow-hidden rounded-full bg-edge/60"
       >
         <div className={cx('h-full rounded-full', barTone.bar)} style={{ width: `${pct}%` }} />
         {minAt !== null && <span className="absolute inset-y-0 w-0.5 bg-ink/70" style={{ left: `${Math.min(99, Math.round(minAt * 100))}%` }} aria-hidden />}
@@ -86,26 +86,35 @@ const GROUP_TILE: Record<StockGroup, { title: string; hint: string; tone: Tone; 
 export const GROUP_TITLE = (g: StockGroup) => GROUP_TILE[g].title
 export const GROUP_HINT = (g: StockGroup) => GROUP_TILE[g].hint
 
+const GROUP_ICON: Record<StockGroup, LucideIcon> = { out: PackageX, now: AlertTriangle, soon: CalendarClock, ok: CheckCircle2 }
+const GROUP_TILE_BG: Record<StockGroup, string> = { out: 'bg-bad-soft text-bad', now: 'bg-warn-soft text-warn', soon: 'bg-warn-soft text-warn', ok: 'bg-ok-soft text-ok' }
+/** A bolinha de cada grupo (a mesma cor do número e do ícone). */
+export const GROUP_DOT: Record<StockGroup, string> = { out: 'bg-dot-bad', now: 'bg-dot-warn', soon: 'bg-dot-warn', ok: 'bg-dot-ok' }
+
 /** Os quatro números do topo; cada um também filtra a lista (clicar de novo mostra tudo). */
 export function GroupTiles({ counts, selected, onSelect }: { counts: Record<StockGroup, number>; selected: StockGroup | null; onSelect: (g: StockGroup | null) => void }) {
   return (
-    <ul className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Resumo do estoque">
+    <ul className="grid grid-cols-2 gap-3.5 xl:grid-cols-4" aria-label="Resumo do estoque">
       {(Object.keys(GROUP_TILE) as StockGroup[]).map((g) => {
         const t = GROUP_TILE[g]
         const n = counts[g]
         const on = selected === g
+        const Icon = GROUP_ICON[g]
         return (
           <li key={g}>
             <button
               type="button" aria-pressed={on} disabled={n === 0 && !on} onClick={() => onSelect(on ? null : g)}
               className={cx(
-                'flex h-full w-full flex-col rounded-2xl border p-3.5 text-left transition disabled:cursor-default',
-                on ? t.active : 'border-line bg-card enabled:hover:bg-soft', n === 0 && !on && 'opacity-60',
+                'ui-card flex h-full min-h-[116px] w-full flex-col rounded-[22px] p-4 text-left transition disabled:cursor-default sm:p-5',
+                on ? `!${t.active.split(' ')[0]} ${t.active.split(' ')[1]}` : 'enabled:hover:bg-soft/60', n === 0 && !on && 'opacity-60',
               )}
             >
-              <span className={cx('font-display text-3xl font-semibold leading-none tabular-nums', n > 0 ? t.tone.text : 'text-muted')}>{n}</span>
-              <span className="mt-1.5 text-sm font-medium">{t.title}</span>
-              <span className="text-xs text-muted">{t.hint}</span>
+              <span className="flex items-center justify-between gap-2">
+                <span className={cx('text-[32px] font-bold leading-none tabular-nums', n > 0 ? t.tone.text : 'text-muted')}>{n}</span>
+                <span aria-hidden className={cx('grid size-10 place-items-center rounded-xl', n > 0 ? GROUP_TILE_BG[g] : 'bg-soft text-muted')}><Icon className="size-5" strokeWidth={1.9} /></span>
+              </span>
+              <span className="mt-3 text-[15px] font-semibold">{t.title}</span>
+              <span className="text-xs leading-snug text-muted">{t.hint}</span>
             </button>
           </li>
         )
