@@ -2,7 +2,7 @@
  * Equipe e acessos: quem trabalha na casa, o cargo de cada um, o que cada cargo abre no painel (tabela que o dono liga e desliga),
  * acessos próprios de uma pessoa, o PIN e os tablets onde o PIN vale. Pede a senha (sessão por PIN não entra) e o cadeado do PIN.
  */
-import { Check, Copy, Grid3x3, KeyRound, LockKeyhole, Minus, Plus, ShieldCheck, UserMinus } from 'lucide-react'
+import { Check, Copy, Grid3x3, KeyRound, Lock, LockKeyhole, Minus, Plus, ShieldCheck, Tablet, UserMinus, Users } from 'lucide-react'
 import { useMemo, useState, type FormEvent } from 'react'
 import { api, errMsg } from '../../lib/api'
 import { dateTime } from '../../lib/format'
@@ -159,10 +159,12 @@ type RoleKey = Exclude<StaffPosition, never>
 const ROLE_COLS: RoleKey[] = ['MANAGER', 'COUNTER', 'KITCHEN', 'WAITER']
 type AccessInfo = { roles: Record<RoleKey, Area[]> }
 const SECTIONS: SectionDef[] = [
-  { id: 'eq-pessoas', n: 1, title: 'Pessoas', tone: 'green' },
-  { id: 'eq-cargos', n: 2, title: 'O que cada cargo acessa', tone: 'purple' },
-  { id: 'eq-aparelhos', n: 3, title: 'Tablets com PIN', tone: 'blue' },
+  { id: 'eq-pessoas', n: 1, title: 'Colaboradores', icon: Users },
+  { id: 'eq-aparelhos', n: 2, title: 'Aparelhos autorizados', icon: Tablet },
+  { id: 'eq-cargos', n: 3, title: 'Níveis de acesso e permissões', icon: ShieldCheck },
 ]
+/** Colunas da lista de colaboradores (a partir do tablet; no celular cada linha vira um cartão). */
+const PEOPLE_GRID = 'xl:grid-cols-[minmax(0,1.9fr)_80px_minmax(0,1.4fr)_146px_132px_76px]'
 const roleOf = (u: { role: string; position: StaffPosition | null }): 'OWNER' | RoleKey => (u.role === 'OWNER' ? 'OWNER' : u.position ?? 'COUNTER')
 
 /** "Tudo, sempre" · "Padrão do cargo" · "Personalizado: + Balcão, − Cardápio". */
@@ -176,11 +178,15 @@ function accessSummary(u: TeamMember, roles: Record<RoleKey, Area[]>): string {
   return `Personalizado${plus.length + minus.length ? `: ${[...plus, ...minus].join(', ')}` : ''}`
 }
 
-function Cell({ on, locked, label, onToggle }: { on: boolean; locked?: boolean; label: string; onToggle?: () => void }) {
+function Cell({ on, locked, fixed, label, onToggle }: { on: boolean; locked?: boolean; fixed?: boolean; label: string; onToggle?: () => void }) {
   return (
     <button type="button" aria-pressed={on} aria-label={`${label}: ${on ? 'Pode' : 'Não pode'}`} disabled={locked} onClick={onToggle}
-      className={cx('mx-auto grid size-10 place-items-center rounded-xl border-2 transition', on ? 'border-dot-ok bg-dot-ok text-[#06210f]' : 'border-line bg-card text-muted', locked ? 'cursor-not-allowed opacity-70' : 'hover:scale-105')}>
+      style={on && !fixed ? { background: 'var(--tp-grad)', color: 'var(--tp-grad-ink)' } : undefined}
+      className={cx('relative mx-auto grid size-10 place-items-center rounded-xl border transition',
+        on ? (fixed ? 'border-transparent bg-accent-soft text-accent-ink' : 'border-transparent') : 'border-line bg-soft text-muted',
+        locked ? 'cursor-not-allowed' : 'hover:scale-105', locked && !fixed && 'opacity-60')}>
       {on ? <Check className="size-5" aria-hidden strokeWidth={3} /> : <Minus className="size-4" aria-hidden />}
+      {locked && !fixed && <Lock className="absolute -right-1 -top-1 size-3.5 rounded-full bg-card p-0.5 text-muted" aria-hidden />}
     </button>
   )
 }
@@ -212,21 +218,21 @@ function RolesMatrix({ info, boss, onSaved }: { info: AccessInfo; boss: boolean;
     }
   }
   return (
-    <SectionCard def={SECTIONS[1]!} subtitle="Clique num quadrado para ligar ou desligar. O dono acessa tudo e não muda.">
-      <div className="overflow-x-auto rounded-2xl border border-line bg-card">
-        <table className="w-full min-w-[620px] border-collapse text-[15px]" data-testid="roles-matrix">
+    <SectionCard def={SECTIONS[2]!} subtitle="Cada cargo abre só o que estiver marcado. Clique num quadrado para ligar ou desligar; o dono acessa tudo e não muda.">
+      <div className="overflow-x-auto rounded-2xl border border-line">
+        <table className="w-full min-w-[640px] border-collapse text-[15px]" data-testid="roles-matrix">
           <thead>
             <tr className="border-b border-line bg-soft/60 text-left">
-              <th scope="col" className="px-4 py-3 font-semibold">Área do painel</th>
-              <th scope="col" className="w-20 px-2 py-3 text-center font-semibold">Dono</th>
-              {ROLE_COLS.map((r) => <th key={r} scope="col" className="w-24 px-2 py-3 text-center font-semibold">{ROLE_LABEL[r]}</th>)}
+              <th scope="col" className="sticky left-0 z-10 bg-[color:var(--color-card)] px-4 py-3 font-semibold">Área do painel</th>
+              <th scope="col" className="w-24 px-2 py-3 text-center font-semibold"><span className="block">Dono</span><span className="block text-xs font-normal text-muted">{AREAS.length} de {AREAS.length}</span></th>
+              {ROLE_COLS.map((r) => <th key={r} scope="col" className="w-24 px-2 py-3 text-center font-semibold"><span className="block">{ROLE_LABEL[r]}</span><span className="block text-xs font-normal text-muted">{draft[r].length} de {AREAS.length}</span></th>)}
             </tr>
           </thead>
           <tbody>
             {AREAS.map((a) => (
-              <tr key={a.key} className="border-b border-line last:border-0">
-                <th scope="row" className="px-4 py-2.5 text-left font-medium"><span className="block">{a.label}</span><span className="block text-xs font-normal text-muted">{a.hint}</span></th>
-                <td className="px-2 py-2.5"><Cell on locked label={`Dono · ${a.label}`} /></td>
+              <tr key={a.key} className="border-b border-line transition-colors last:border-0 hover:bg-soft/40">
+                <th scope="row" className="sticky left-0 z-10 bg-[color:var(--color-card)] px-4 py-2.5 text-left font-medium"><span className="block">{a.label}</span><span className="block max-w-[34ch] text-xs font-normal text-muted">{a.hint}</span></th>
+                <td className="px-2 py-2.5"><Cell on locked fixed label={`Dono · ${a.label}`} /></td>
                 {ROLE_COLS.map((r) => {
                   const lockedCell = (a.key === 'equipe' && r !== 'MANAGER') || (r === 'MANAGER' && !boss)
                   return <td key={r} className="px-2 py-2.5"><Cell on={draft[r].includes(a.key)} locked={lockedCell} label={`${ROLE_LABEL[r]} · ${a.label}`} onToggle={() => toggle(r, a.key)} /></td>
@@ -236,8 +242,8 @@ function RolesMatrix({ info, boss, onSaved }: { info: AccessInfo; boss: boolean;
           </tbody>
         </table>
       </div>
-      <p className="flex items-center gap-2 text-sm text-muted"><LockKeyhole className="size-4 shrink-0" aria-hidden /> Ajustes e Equipe pedem o PIN de novo toda vez, mesmo para quem tem acesso.{!boss && ' A coluna do Gerente só o dono muda.'}</p>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="flex min-w-0 flex-1 basis-72 items-center gap-2 text-sm text-muted"><LockKeyhole className="size-4 shrink-0" aria-hidden /> Ajustes e Equipe pedem o PIN de novo toda vez, mesmo para quem tem acesso.{!boss && ' A coluna do Gerente só o dono muda.'}</p>
         <Button small onClick={() => setDraft(boss ? DEFAULT_ROLE_PERMS : { ...DEFAULT_ROLE_PERMS, MANAGER: info.roles.MANAGER })}>Voltar ao padrão</Button>
       </div>
       {changes.length > 0 && <UnsavedBar text={`Você ${changes.slice(0, 2).join(' e ')}${changes.length > 2 ? ` (+${changes.length - 2})` : ''}. Falta salvar.`} onUndo={() => setDraft(info.roles)} onSave={() => void save()} busy={busy} />}
@@ -357,35 +363,42 @@ function TeamPage({ meId, boss }: { meId?: string; boss: boolean }) {
 
   return (
     <>
-      <PageHeader title="Equipe e acessos" subtitle="Quem trabalha na casa e o que cada um pode abrir no painel. Cargos: dono, gerente, balcão, cozinha e garçom." actions={<Button variant="primary" onClick={() => setCreating(true)}><Plus className="size-4" aria-hidden /> Adicionar pessoa</Button>} />
-      <div className="grid items-start gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
+      <PageHeader title="Equipe e acessos" subtitle="Quem trabalha na casa e o que cada um pode abrir no painel. Cargos: dono, gerente, balcão, cozinha e garçom." />
+      <div className="grid items-start gap-6 lg:grid-cols-[236px_minmax(0,1fr)]">
         <SectionIndex items={SECTIONS} />
         <div className="min-w-0 space-y-6">
-          <SectionCard def={SECTIONS[0]!} subtitle="Cada pessoa entra com o próprio PIN e vê só o que o cargo dela libera.">
+          <SectionCard def={SECTIONS[0]!} subtitle="Cada pessoa entra com o próprio PIN e vê só o que o cargo dela libera."
+            actions={<Button variant="primary" onClick={() => setCreating(true)}><Plus className="size-4" aria-hidden /> Adicionar pessoa</Button>}>
             {loading && !data ? <Spinner /> : error ? <ErrorBox message={error} onRetry={() => void reload()} /> : data!.users.length === 0 ? <Empty>Nenhuma conta ainda.</Empty> : (
-              <ul className="space-y-2" data-testid="people">
-                {data!.users.map((u) => {
-                  const r = roleOf(u)
-                  return (
-                    <li key={u.id} className={cx('flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-card px-4 py-3', !u.active && 'opacity-60')}>
-                      <Initial name={u.name} className="size-11" />
-                      <span className="min-w-0 flex-1 basis-52">
-                        <span className="flex flex-wrap items-center gap-2 text-[15px] font-semibold">{u.name} <Badge tone={r === 'OWNER' ? 'brand' : 'neutral'}>{ROLE_LABEL[r]}</Badge>{!u.active && <Badge tone="warn">Fora da equipe</Badge>}{u.mustChangePassword && <Badge tone="warn">Ainda não entrou</Badge>}</span>
-                        <span className="block text-sm text-muted">Acessos: {accessSummary(u, roles)}</span>
-                      </span>
-                      {u.pinLocked ? <StateChip state="alert">PIN bloqueado</StateChip> : u.hasPin ? <StateChip state="open">PIN ok</StateChip> : <StateChip state="free">Sem PIN</StateChip>}
-                      <Button small variant="ghost" onClick={() => setEdit(u)} aria-label={`${r === 'OWNER' && !boss ? 'Ver' : 'Editar'} ${u.name}`}>{r === 'OWNER' ? 'Ver' : 'Editar'}</Button>
-                    </li>
-                  )
-                })}
-              </ul>
+              <div className="overflow-hidden rounded-2xl border border-line">
+                <div aria-hidden className={cx('hidden gap-3 xl:grid border-b border-line bg-soft/60 px-4 py-2.5 text-xs font-semibold text-muted', PEOPLE_GRID)}>
+                  <span>Colaborador</span><span>Cargo</span><span>Acessos</span><span>PIN</span><span>Situação</span><span className="text-right">Ações</span>
+                </div>
+                <ul className="divide-y divide-line" data-testid="people">
+                  {data!.users.map((u) => {
+                    const r = roleOf(u)
+                    return (
+                      <li key={u.id} className={cx('flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 transition-colors hover:bg-soft/40 xl:grid', PEOPLE_GRID, !u.active && 'opacity-60')}>
+                        <span className="flex min-w-0 basis-full items-center gap-3 xl:basis-auto">
+                          <Initial name={u.name} className="size-11" />
+                          <span className="min-w-0 leading-tight"><span className="block truncate text-[15px] font-semibold">{u.name}</span><span className="block truncate text-sm text-muted">{u.email}</span></span>
+                        </span>
+                        <span><Badge tone={r === 'OWNER' ? 'brand' : 'neutral'}>{ROLE_LABEL[r]}</Badge></span>
+                        <span className="min-w-0 basis-full text-sm text-muted xl:basis-auto"><span className="xl:hidden">Acessos: </span>{accessSummary(u, roles)}</span>
+                        <span>{u.pinLocked ? <StateChip state="alert">PIN bloqueado</StateChip> : u.hasPin ? <StateChip state="open">PIN ativo</StateChip> : <StateChip state="free">Sem PIN</StateChip>}</span>
+                        <span className="flex flex-wrap gap-1.5">{!u.active ? <Badge tone="warn">Fora da equipe</Badge> : u.mustChangePassword ? <Badge tone="warn">Ainda não entrou</Badge> : <Badge tone="ok">Ativo</Badge>}</span>
+                        <span className="xl:text-right"><Button small onClick={() => setEdit(u)} aria-label={`${r === 'OWNER' && !boss ? 'Ver' : 'Editar'} ${u.name}`}>{r === 'OWNER' ? 'Ver' : 'Editar'}</Button></span>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
             )}
-            <Button onClick={() => setCreating(true)}><Plus className="size-4" aria-hidden /> Adicionar pessoa</Button>
           </SectionCard>
 
-          {access.data ? <RolesMatrix key={JSON.stringify(access.data.roles)} info={access.data} boss={boss} onSaved={() => { void access.reload(); void reload() }} /> : access.error ? <ErrorBox message={access.error} onRetry={() => void access.reload()} /> : <Spinner />}
+          <Devices def={SECTIONS[1]!} />
 
-          <section id="eq-aparelhos" className="scroll-mt-6"><Devices /></section>
+          {access.data ? <RolesMatrix key={JSON.stringify(access.data.roles)} info={access.data} boss={boss} onSaved={() => { void access.reload(); void reload() }} /> : access.error ? <ErrorBox message={access.error} onRetry={() => void access.reload()} /> : <Spinner />}
         </div>
       </div>
 

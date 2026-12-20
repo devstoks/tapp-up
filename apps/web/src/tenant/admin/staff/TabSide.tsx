@@ -1,10 +1,10 @@
-import { Banknote, ChevronRight, CreditCard, Gift, Plus, Receipt } from 'lucide-react'
-import { brl, timeAgo } from '../../../lib/format'
+import { Banknote, ChefHat, ChevronRight, Clock, CreditCard, Gift, Plus, Receipt, UserRound, UsersRound } from 'lucide-react'
+import { brl } from '../../../lib/format'
 import { Button, cx } from '../../../panel/ui'
 import { billChoiceLabel, individualBillsLine } from '../../customer/billLabels'
 import { StateChip, uiState } from '../kit'
 import { stampWord } from './LoyaltyDialogs'
-import { BTN_ACTION_NEUTRAL, TAB_LABEL } from './parts'
+import { BTN_ACTION_NEUTRAL, StatusBadge, TAB_LABEL, waitLabel } from './parts'
 import { Avatar } from './TabMembers'
 import type { TabDetailData, TabMember } from './types'
 
@@ -39,7 +39,8 @@ export default function TabSide({ tab, pointReady, pendingPoint, busy, onAdd, on
   /** Dinheiro já pedido à maquininha e ainda sem resposta. */
   pendingPoint: number
   busy: string | null
-  onAdd: () => void
+  /** `who`: a pessoa que já vem marcada em "Para quem é?" (o botão "Pedido" de cada pessoa). */
+  onAdd: (who?: string) => void
   onCharge: () => void
   onPayPoint: () => void
   onPayManual: () => void
@@ -52,15 +53,36 @@ export default function TabSide({ tab, pointReady, pendingPoint, busy, onAdd, on
   const owed = tab.remainingCents
   const feeLabel = tab.serviceFeeBps === 0 ? 'sem serviço' : `serviço ${tab.serviceFeeBps / 100}%`
   const canPoint = paying && pointReady && pendingPoint === 0 && owed > 0
+  const people = tab.members.filter((m) => m.key !== 'staff:pedidos' && !m.key.startsWith('d:'))
+  const liveOrders = tab.orders.filter((o) => o.status !== 'CANCELED')
+  // Na cozinha = recebido ou preparando (já pronto espera o garçom, não a cozinha).
+  const kitchen = liveOrders.filter((o) => o.status === 'RECEIVED' || o.status === 'PREPARING').length
+  const minutes = Math.max(0, Math.floor((Date.now() - new Date(tab.openedAt).getTime()) / 60_000))
+  const canOrder = !paying && tab.status !== 'PAID' && tab.status !== 'CANCELED'
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="shrink-0 px-5 pb-4 pt-5">
-        <div className="flex items-baseline justify-between gap-2">
-          <h2 className="shrink-0 whitespace-nowrap text-[28px] font-bold leading-none">Mesa {tab.tableNumber}</h2>
-          <p className="text-sm text-muted">{tab.partySize ? `${tab.partySize} ${tab.partySize === 1 ? 'pessoa' : 'pessoas'} · ` : ''}{timeAgo(tab.openedAt)}</p>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="shrink-0 whitespace-nowrap text-[30px] font-bold leading-none">Mesa {tab.tableNumber}</h2>
+          <StateChip state={state}>{TAB_LABEL[tab.status]}{choice ? ` · ${choice}` : ''}</StateChip>
         </div>
-        <StateChip state={state} className="mt-3">{TAB_LABEL[tab.status]}{choice ? ` · ${choice}` : ''}</StateChip>
+        <dl className="mt-4 grid grid-cols-3 gap-2 text-center">
+          {([
+            [UsersRound, 'Pessoas', tab.partySize ? String(tab.partySize) : String(people.length || '—'), 'Pessoas na mesa'],
+            [ChefHat, 'Pedidos', String(liveOrders.length), kitchen > 0 ? `${kitchen} na cozinha` : 'Pedidos feitos'],
+            [Clock, 'Atendimento', waitLabel(minutes), 'Tempo desde que a mesa abriu'],
+          ] as const).map(([Icon, label, value, hint]) => (
+            <div key={label} className="rounded-2xl bg-soft px-1.5 py-2.5" title={hint}>
+              <dt className="flex items-center justify-center gap-1 text-[11.5px] font-semibold text-muted"><Icon className="size-3.5" aria-hidden />{label}</dt>
+              <dd className="mt-0.5 text-[19px] font-bold leading-tight tabular-nums">{value}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted">
+          <span className="inline-flex items-center gap-1"><UserRound className="size-3.5" aria-hidden />{tab.openedBy ? `Aberta por ${tab.openedBy}` : 'Aberta pelo cliente'}</span>
+          {kitchen > 0 && <span className="inline-flex items-center gap-1 font-semibold text-ink"><ChefHat className="size-3.5" aria-hidden />{kitchen} {kitchen === 1 ? 'pedido na cozinha' : 'pedidos na cozinha'}</span>}
+        </p>
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto border-t border-line px-4 py-4">
@@ -72,6 +94,8 @@ export default function TabSide({ tab, pointReady, pendingPoint, busy, onAdd, on
         {tab.members.length === 0 ? (
           <p className="rounded-2xl bg-soft px-4 py-8 text-center text-[15px] text-muted">Ninguém pediu ainda.{!paying && ' Toque em “Adicionar item” para lançar o primeiro.'}</p>
         ) : (
+          <>
+          <h3 className="mb-2 px-1 text-[13px] font-semibold text-muted">Comanda de cada pessoa</h3>
           <ul className="space-y-2.5">
             {tab.members.map((m) => {
               const shown = m.items.slice(0, 2).map((i) => `${i.quantity}× ${i.name}`).join(', ')
@@ -85,10 +109,27 @@ export default function TabSide({ tab, pointReady, pendingPoint, busy, onAdd, on
                   </div>
                   <p className={cx('mt-1.5 text-sm text-muted', m.items.length === 0 && 'italic')}>{m.items.length === 0 ? 'Ainda não pediu' : <>{shown}{extra > 0 && ` e mais ${extra}`}</>}</p>
                   <LoyaltyLine m={m} tab={tab} busy={!!busy} onLink={() => onLink({ key: m.key, name: m.name })} />
+                  {canOrder && people.some((p) => p.key === m.key) && (
+                    <button type="button" onClick={() => onAdd(m.name)} aria-label={`Anotar pedido para ${m.name}`} className={`${BTN_ACTION_NEUTRAL} mt-2.5 min-h-11 w-full text-sm`}><Plus className="size-4" aria-hidden /> Anotar pedido para {m.name.split(' ')[0]}</button>
+                  )}
                 </li>
               )
             })}
           </ul>
+          </>
+        )}
+        {liveOrders.length > 0 && (
+          <section aria-label="Pedidos da mesa" className="mt-5">
+            <h3 className="mb-2 px-1 text-[13px] font-semibold text-muted">Pedidos da mesa</h3>
+            <ul className="space-y-1.5">
+              {tab.orders.map((o) => (
+                <li key={o.id} className={cx('flex items-center justify-between gap-2 rounded-xl border border-line px-3 py-2', o.status === 'CANCELED' && 'opacity-50')}>
+                  <p className="min-w-0 text-[14px]"><b className="font-semibold">Pedido {o.number}</b> <span className="text-muted">· {o.items.reduce((n, i) => n + i.quantity, 0)} {o.items.reduce((n, i) => n + i.quantity, 0) === 1 ? 'item' : 'itens'} · {brl(o.totalCents)}</span></p>
+                  <StatusBadge status={o.status} />
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
       </div>
 
@@ -109,7 +150,7 @@ export default function TabSide({ tab, pointReady, pendingPoint, busy, onAdd, on
           {paying && canPoint && <Button variant="primary" className="min-h-[54px] w-full text-base" onClick={onPayPoint}><CreditCard className="size-5" aria-hidden /> Cobrar na maquininha</Button>}
           {paying && !canPoint && <Button variant="primary" className="min-h-[56px] w-full !bg-ok text-[17px] font-bold hover:!bg-ok/90" disabled={owed - pendingPoint <= 0} onClick={onPayManual}><Banknote className="size-6" aria-hidden /> Registrar pagamento</Button>}
           <div className={cx('grid gap-2', paying && !canPoint ? 'grid-cols-1' : 'grid-cols-2')}>
-            {!paying && <Button className="min-h-[50px] whitespace-nowrap px-2" onClick={onAdd}><Plus className="size-5" aria-hidden />Adicionar item</Button>}
+            {!paying && <Button className="min-h-[50px] whitespace-nowrap px-2" onClick={() => onAdd()}><Plus className="size-5" aria-hidden />Adicionar item</Button>}
             {paying && canPoint && <Button className="min-h-[50px] px-2" disabled={owed - pendingPoint <= 0} onClick={onPayManual}>Pagamento manual</Button>}
             <Button className="min-h-[50px] px-2" onClick={onDetails}>Ver detalhes<ChevronRight className="size-5" aria-hidden /></Button>
           </div>

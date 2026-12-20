@@ -1,5 +1,5 @@
-import { BellRing, ChefHat, MousePointerClick, Plus } from 'lucide-react'
-import { useEffect, useState, memo } from 'react'
+import { BellRing, ChefHat, Clock, MousePointerClick, Plus, UsersRound } from 'lucide-react'
+import { useEffect, useRef, useState, memo } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../../../lib/api'
 import { brl } from '../../../lib/format'
@@ -54,26 +54,30 @@ function FreePanel({ number, onOpen }: { number: string; onOpen: () => void }) {
  * Em tela larga, tocar numa mesa mostra a comanda no painel à direita (sem janela por cima). Quem chamou o garçom
  * (recurso "waiter_bell") sobe para o topo e a mesa pulsa até alguém tocar em "Já atendi".
  */
-type TileProps = { t: SalonTable; now: number; wide: boolean; on: boolean; onTap: (t: SalonTable) => void }
+type TileProps = { t: SalonTable; now: number; wide: boolean; on: boolean; /** A mesa acabou de ganhar um cliente: o cartão pulsa uma vez e ganha o aviso "Chegou". */ arrived: boolean; onTap: (t: SalonTable) => void }
 
 /** O que muda o desenho da mesa (o relógio do chamado conta em minutos; o resto vem da comanda). */
-const tileKey = ({ t, now, wide, on }: TileProps) => JSON.stringify([t.id, t.number, t.tab, t.call?.id, t.call ? minutesSince(t.call.since, now) : null, wide, on])
+const tileKey = ({ t, now, wide, on, arrived }: TileProps) => JSON.stringify([t.id, t.number, t.tab, t.call?.id, t.call ? minutesSince(t.call.since, now) : null, t.tab ? minutesSince(t.tab.openedAt, now) : null, wide, on, arrived])
 
 /**
  * Uma mesa do Salão. Com `memo` (v30): quando uma mesa muda, só ela é redesenhada, não as outras 30 — o tablet do garçom fica liso
  * mesmo com o salão cheio. `onTap` muda a cada desenho da tela, mas sempre abre a mesma mesa, então não entra na comparação.
  */
-const TableTile = memo(function TableTile({ t, now, wide, on, onTap }: TileProps) {
+const TableTile = memo(function TableTile({ t, now, wide, on, arrived, onTap }: TileProps) {
   const st = uiState(t.tab?.status)
+  const open = t.tab ? minutesSince(t.tab.openedAt, now) : 0
   return (
         <li>
           <button
             onClick={() => onTap(t)} aria-pressed={wide ? on : undefined}
-            className={cx('relative flex min-h-[150px] w-full flex-col justify-between rounded-[20px] p-3.5 text-left transition hover:brightness-[0.98]', SURFACE[st], on && 'ring-2 ring-ink')}
+            className={cx('relative flex min-h-[168px] w-full flex-col justify-between rounded-[20px] p-3.5 text-left transition hover:brightness-[0.98]', SURFACE[st], on && 'ring-2 ring-ink', arrived && 'tp-arrive')}
             aria-label={t.tab ? `Mesa ${t.number}, ${STATE[st].label}${t.tab.partySize ? `, ${t.tab.partySize} ${t.tab.partySize === 1 ? 'pessoa' : 'pessoas'}` : ''}, ${t.tab.orders === 0 ? 'sem pedidos' : brl(t.tab.totalCents)}${t.tab.pendingOrders > 0 ? `, ${t.tab.pendingOrders} na cozinha` : ''}${t.call ? ', chamando o garçom' : ''}${(t.tab.individualBills?.length ?? 0) > 0 ? ', alguém quer pagar a própria parte' : ''}` : `Mesa ${t.number}, livre${wide ? '' : '. Abrir comanda'}`}
           >
             <span className="flex items-start justify-between gap-1">
-              <span className={cx('text-[28px] font-bold leading-none tabular-nums', t.tab ? 'text-ink' : 'text-muted')}>{pad(t.number)}</span>
+              <span className="flex min-w-0 flex-col items-start gap-1.5">
+                <span className={cx('text-[30px] font-bold leading-none tabular-nums', t.tab ? 'text-ink' : 'text-muted')}>{pad(t.number)}</span>
+                {arrived && <span className="rounded-full bg-ok-soft px-2 py-0.5 text-[11.5px] font-bold text-ok">Chegou agora</span>}
+              </span>
               {t.call ? (
                 <span className="inline-flex animate-pulse items-center gap-1 rounded-full bg-dot-warn px-2 py-0.5 text-xs font-bold text-ink motion-reduce:animate-none"><BellRing className="size-3.5" aria-hidden /> {waitLabel(minutesSince(t.call.since, now))}</span>
               ) : t.tab ? (
@@ -84,6 +88,12 @@ const TableTile = memo(function TableTile({ t, now, wide, on, onTap }: TileProps
               ) : null}
             </span>
             <span className="block">
+              {t.tab && (
+                <span className="mb-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12.5px] font-medium text-muted">
+                  <span className="inline-flex items-center gap-1"><UsersRound className="size-3.5" aria-hidden />{t.tab.partySize ?? '—'}</span>
+                  <span className="inline-flex items-center gap-1" title="Tempo desde que a mesa abriu"><Clock className="size-3.5" aria-hidden />{waitLabel(open)}</span>
+                </span>
+              )}
               <span className={cx('block text-[13px] font-semibold', STATE[st].ink)}>{STATE[st].label}</span>
               {(t.tab?.individualBills?.length ?? 0) > 0 && <span className="block text-[12px] font-bold text-warn">{t.tab!.individualBills!.length === 1 ? `${t.tab!.individualBills![0]!.name} quer pagar` : `${t.tab!.individualBills!.length} querem pagar a parte`}</span>}
               {t.tab && <span className="block text-[17px] font-bold tabular-nums">{t.tab.orders === 0 ? 'Sem pedidos' : brl(t.tab.totalCents)}</span>}
@@ -105,6 +115,19 @@ export default function Salon() {
   // Em tela larga a comanda aparece no painel: depois de "Abrir comanda" só precisa atualizar a lista, a mesa selecionada já passa a mostrá-la.
   const flow = useTabFlow(() => void reload(), { onOpened: wide ? () => {} : undefined })
   const clock = useServerClock(data?.now, 15_000)
+  // Chegada à mesa: depois da primeira carga, uma mesa que passa a ter uma comanda nova pulsa por alguns segundos.
+  const seen = useRef<Map<string, string | null> | null>(null)
+  const [arrived, setArrived] = useState<ReadonlySet<string>>(new Set())
+  useEffect(() => {
+    if (!data) return
+    const prev = seen.current
+    seen.current = new Map(data.tables.map((t) => [t.id, t.tab?.id ?? null]))
+    if (!prev) return
+    const fresh = data.tables.filter((t) => t.tab && prev.has(t.id) && prev.get(t.id) !== t.tab.id).map((t) => t.id)
+    if (fresh.length === 0) return
+    setArrived((s) => new Set([...s, ...fresh]))
+    window.setTimeout(() => setArrived((s) => { const n = new Set(s); fresh.forEach((i) => n.delete(i)); return n }), 4500)
+  }, [data])
   const now = clock()
   const all = data?.tables ?? []
   const calls = all.filter((t) => t.call).map((t) => ({ id: t.call!.id, tableNumber: t.number, since: t.call!.since })).sort((a, b) => a.since.localeCompare(b.since))
@@ -161,7 +184,7 @@ export default function Salon() {
           <>
             {shown.length === 0 ? <Empty><p>Nenhuma mesa neste filtro.</p></Empty> : (
               <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-                {shown.map((t) => <TableTile key={t.id} t={t} now={now} wide={wide} on={wide && sel === t.id} onTap={tap} />)}
+                {shown.map((t) => <TableTile key={t.id} t={t} now={now} wide={wide} on={wide && sel === t.id} arrived={arrived.has(t.id)} onTap={tap} />)}
               </ul>
             )}
           </>
@@ -169,7 +192,7 @@ export default function Salon() {
         {flow.element}
         {!wide && selected?.tab && (
           <Modal title={`Mesa ${selected.number}`} onClose={() => setSel(null)} bare>
-            <section aria-label={`Comanda da mesa ${selected.number}`} className="relative flex h-[min(46rem,calc(100dvh-1.5rem))] flex-col overflow-hidden rounded-3xl bg-card shadow-2xl [&>div>header]:pr-14">
+            <section aria-label={`Comanda da mesa ${selected.number}`} className="relative flex h-[min(46rem,calc(var(--tp-vh)-1.5rem))] flex-col overflow-hidden rounded-3xl bg-card shadow-2xl [&>div>header]:pr-14">
               <ModalClose className="absolute right-2 top-2 z-10" />
               <TabDetail key={selected.tab.id} id={selected.tab.id} mode="panel" onClose={() => setSel(null)} onChanged={() => void reload()} />
             </section>
@@ -177,7 +200,7 @@ export default function Salon() {
         )}
       </div>
       {wide && all.length > 0 && (
-        <aside aria-label="Comanda da mesa" className="sticky top-8 flex h-[calc(100dvh-4rem)] min-h-[28rem] flex-col overflow-hidden rounded-3xl bg-card shadow-[var(--adm-shadow)]">
+        <aside aria-label="Comanda da mesa" className="sticky top-8 flex h-[calc(var(--tp-vh)-4rem)] min-h-[28rem] flex-col overflow-hidden rounded-3xl bg-card shadow-[var(--adm-shadow)]">
           {!selected ? (
             <div className="flex flex-1 flex-col items-center justify-center px-8 text-center text-muted">
               <MousePointerClick className="mb-3 size-8" strokeWidth={1.7} aria-hidden />

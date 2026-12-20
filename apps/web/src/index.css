@@ -264,6 +264,40 @@ html.adm .tp-nav-on { background: var(--tp-nav-on); color: var(--tp-nav-on-ink);
 .tp-drawer { animation: tp-drawer-in 0.26s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
 @media (prefers-reduced-motion: reduce) { .tp-drawer { animation: none; } }
 
+/* ===== Operação (Salão, Cozinha, Balcão) =====
+   Movimento curto e só quando responde a algo que aconteceu: mesa que chegou, cartão que mudou de coluna, ação concluída.
+   Nada fica girando ou piscando sem motivo; quem pede menos movimento no aparelho recebe a versão parada. */
+@keyframes tp-arrive {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-dot-ok) 60%, transparent); scale: 0.97; }
+  35% { scale: 1.025; }
+  100% { box-shadow: 0 0 0 20px color-mix(in srgb, var(--color-dot-ok) 0%, transparent); scale: 1; }
+}
+.tp-arrive { animation: tp-arrive 0.85s cubic-bezier(0.22, 1, 0.36, 1) 2; }
+@keyframes tp-card-in { from { opacity: 0; translate: 0 -10px; scale: 0.985; } to { opacity: 1; translate: 0 0; scale: 1; } }
+.tp-card-in { animation: tp-card-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+@keyframes tp-flash { 0% { opacity: 0; scale: 0.86; translate: 0 8px; } 12% { opacity: 1; scale: 1.025; translate: 0 0; } 20% { scale: 1; } 80% { opacity: 1; } 100% { opacity: 0; scale: 0.98; } }
+.tp-flash { animation: tp-flash 1.5s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.tp-flash-big { animation-duration: 2s; }
+@keyframes tp-draw { to { stroke-dashoffset: 0; } }
+.tp-draw-ring { stroke-dasharray: 151; stroke-dashoffset: 151; animation: tp-draw 0.45s ease-out 0.08s forwards; }
+.tp-draw-check { stroke-dasharray: 30; stroke-dashoffset: 30; animation: tp-draw 0.3s ease-out 0.38s forwards; }
+@keyframes tp-burst { from { scale: 0.7; opacity: 0.55; } to { scale: 2.1; opacity: 0; } }
+.tp-burst { animation: tp-burst 0.9s ease-out 0.25s both; }
+@media (prefers-reduced-motion: reduce) {
+  .tp-arrive, .tp-card-in, .tp-burst { animation: none; }
+  .tp-flash { animation: none; }
+  .tp-draw-ring, .tp-draw-check { animation: none; stroke-dashoffset: 0; }
+}
+/* Botão de avançar o pedido: a cor é a da coluna para onde ele vai (Preparando azul-violeta, Pronto verde, Entregue neutro). */
+html.adm .tp-act { display: inline-flex; min-height: 58px; width: 100%; align-items: center; justify-content: center; gap: 0.5rem; border-radius: 16px; font-size: 17px; font-weight: 700; transition: filter 0.15s, scale 0.12s; }
+html.adm .tp-act:active:not(:disabled) { scale: 0.985; }
+html.adm .tp-act:disabled { opacity: 0.5; }
+html.adm .tp-act-start { background: var(--tp-grad); color: var(--tp-grad-ink); }
+html.adm .tp-act-ready { background: var(--color-dot-ok); color: #04210f; }
+html.adm .tp-act-deliver { background: var(--color-soft); color: var(--color-ink); border: 1px solid var(--color-edge); }
+html.adm .tp-act-start:hover:not(:disabled), html.adm .tp-act-ready:hover:not(:disabled) { filter: brightness(1.06); }
+html.adm .tp-act-deliver:hover:not(:disabled) { background: var(--color-line); }
+
 /* ===== Tema "vidro" do painel da UPVO (/panel) =====
    Mesmo mecanismo do `adm`: a classe `upvo` fica na tag <html> e só TROCA o valor das variáveis que o painel já usa,
    então as telas antigas (empresas, servidores, equipe, atividade) ganham o visual novo sem mudar de classe.
@@ -471,10 +505,19 @@ html.lite [class*="backdrop-blur"][class*="bg-white/"] { background-color: rgb(2
   [class*="backdrop-blur"] { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
 }
 
+/* Altura da tela para janelas e painéis: no computador (zoom do painel) ela é maior em CSS px, para as janelas ocuparem a tela de verdade. */
+:root { --tp-vh: 100dvh; }
 /* Painel no computador: desenhado como se estivesse com 80% de zoom do navegador (mais respiro, menos tudo colado).
    Só a partir de 1100 px: tablet e celular mantêm o tamanho de toque. As alturas "de tela inteira" compensam o zoom. */
 @media (min-width: 1100px) {
-  html.adm { --tp-zoom: 0.8; zoom: var(--tp-zoom); }
+  html.adm { --tp-zoom: 0.8; zoom: var(--tp-zoom); --tp-vh: calc(100dvh / var(--tp-zoom)); }
   html.adm .h-dvh, html.adm .xl\:h-dvh { height: calc(100dvh / var(--tp-zoom)); }
   html.adm .min-h-dvh { min-height: calc(100dvh / var(--tp-zoom)); }
 }
+
+/* Interruptores do painel: ligado = gradiente do Tappup; desligado = grafite discreto com contorno. */
+html.adm [role="switch"] { border: 1px solid var(--color-edge); }
+html.adm [role="switch"][aria-checked="false"] { background: var(--color-soft); }
+html.adm [role="switch"][aria-checked="true"] { background: var(--tp-grad); border-color: transparent; }
+html.adm [role="switch"] > span { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35); }
+html.adm [role="switch"]:focus-visible { outline: 2px solid var(--color-accent-ink); outline-offset: 2px; }

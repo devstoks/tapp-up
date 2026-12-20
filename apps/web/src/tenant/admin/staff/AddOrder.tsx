@@ -23,7 +23,7 @@ const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCa
  * Os dois "andares" (lista e escolha de opções) são trocados dentro deste componente, nunca empilhados: duas janelas abertas
  * ao mesmo tempo brigam pelo foco e pelo Esc.
  */
-export default function AddOrder({ tabId, tableNumber, people, onClose, onDone }: { tabId: string; tableNumber: string; people: string[]; onClose: () => void; onDone: () => void }) {
+export default function AddOrder({ tabId, tableNumber, people, initialWho, onClose, onDone }: { tabId: string; tableNumber: string; people: string[]; /** Quem já vem marcado em "Para quem é?" (o botão "Pedido" da pessoa, no painel da mesa). */ initialWho?: string; onClose: () => void; onDone: (info: { number: number; items: number }) => void }) {
   const toast = useToast()
   const menu = useLoad(() => api<Menu>('/tenant/menu'), [])
   const cart = useCart(`mc_staff_draft_${tabId}`, menu.data)
@@ -35,7 +35,7 @@ export default function AddOrder({ tabId, tableNumber, people, onClose, onDone }
   const [error, setError] = useState<string | null>(null)
 
   // Para quem os próximos itens entram ('' = sem nome). Começa na primeira pessoa da mesa.
-  const [who, setWho] = useState<string>(people[0] ?? '')
+  const [who, setWho] = useState<string>(initialWho && people.includes(initialWho) ? initialWho : people[0] ?? '')
   const [extra, setExtra] = useState<string[]>([])
   const [newName, setNewName] = useState<string | null>(null) // null = campo fechado
   const [moving, setMoving] = useState<string | null>(null) // linha cuja pessoa está sendo trocada
@@ -83,10 +83,11 @@ export default function AddOrder({ tabId, tableNumber, people, onClose, onDone }
           items: cart.lines.map((l) => ({ productId: l.productId, quantity: l.quantity, note: l.note || undefined, choices: l.choices, dinerName: l.dinerName || undefined })),
         },
       })
+      const items = cart.lines.reduce((s, l) => s + l.quantity, 0)
       cart.clear()
       cart.resetAttempt()
       toast(`Pedido ${r.order.number} enviado para a cozinha.`)
-      onDone()
+      onDone({ number: r.order.number, items })
     } catch (e) {
       setError(errMsg(e))
       if ((e as { code?: string }).code === 'PRICE_CHANGED') { const fresh = await menu.reload(); if (fresh) cart.reconcile(fresh) }
@@ -240,7 +241,7 @@ export default function AddOrder({ tabId, tableNumber, people, onClose, onDone }
 
   return (
     <Modal title={`Anotar pedido · mesa ${tableNumber}`} onClose={onClose} bare dirty={false}>
-      <div className="mx-auto flex max-h-[calc(100dvh-1.5rem)] w-full max-w-[1080px] flex-col overflow-hidden rounded-3xl bg-card shadow-2xl md:h-[min(820px,calc(100dvh-1.5rem))]">
+      <div className="mx-auto flex max-h-[calc(var(--tp-vh)-1.5rem)] w-full max-w-[1080px] flex-col overflow-hidden rounded-3xl bg-card shadow-2xl md:h-[min(820px,calc(var(--tp-vh)-1.5rem))]">
         <header className="flex items-center gap-3 border-b border-line px-5 py-3.5 md:px-7">
           <h2 className="min-w-0 text-[22px] font-bold leading-tight md:text-[28px]">Anotar pedido</h2>
           <span className="shrink-0 whitespace-nowrap rounded-full bg-soft px-3 py-1 text-[14px] font-semibold text-muted">Mesa {tableNumber}</span>

@@ -3,7 +3,7 @@
  * 4 Para o cliente · 5 Marca da loja · 6 Primeiros passos. As chaves salvam na hora; os campos de texto têm o "Salvar" da própria seção.
  * A maquininha virou uma tela própria (Ajustes → Maquininhas), com o menu lateral de sempre.
  */
-import { Check, ChevronRight, CreditCard, ImagePlus, Loader2, Trash2 } from 'lucide-react'
+import { Check, ChevronRight, ConciergeBell, CreditCard, ImagePlus, Loader2, Palette, Printer, Rocket, Smartphone, Trash2, Wallet } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, apiUpload, errMsg } from '../../../lib/api'
@@ -15,7 +15,7 @@ import { CROP, CropDialog, type CropSpec } from '../../../panel/CropDialog'
 import { Badge, Button, ErrorBox, Field, Input, PageHeader, Spinner, Switch, cx, useToast } from '../../../panel/ui'
 import type { BrandPreset } from '../../../lib/types'
 import { useCompanyBrand } from '../brandTheme'
-import { SectionCard, SectionIndex, ToggleRow, UnsavedBar, type SectionDef } from '../sections'
+import { BLOCK, SectionCard, SectionIndex, ToggleRow, UnsavedBar, type SectionDef } from '../sections'
 import { useCompanyAuth } from '../auth'
 import { useFirstRun } from '../setup/FirstRun'
 import { ChapterList } from '../tour/chapters'
@@ -31,12 +31,12 @@ function percentToBps(text: string): number | null {
 }
 
 const SECTIONS: SectionDef[] = [
-  { id: 'aj-atendimento', n: 1, title: 'Atendimento e pedidos', tone: 'blue' },
-  { id: 'aj-pagamento', n: 2, title: 'Conta e pagamento', tone: 'green' },
-  { id: 'aj-impressao', n: 3, title: 'Impressão', tone: 'orange' },
-  { id: 'aj-cliente', n: 4, title: 'Para o cliente', tone: 'pink' },
-  { id: 'aj-marca', n: 5, title: 'Marca da loja', tone: 'purple' },
-  { id: 'aj-passos', n: 6, title: 'Primeiros passos', tone: 'teal' },
+  { id: 'aj-atendimento', n: 1, title: 'Atendimento e pedidos', icon: ConciergeBell },
+  { id: 'aj-pagamento', n: 2, title: 'Conta e pagamento', icon: Wallet },
+  { id: 'aj-impressao', n: 3, title: 'Impressão', icon: Printer },
+  { id: 'aj-cliente', n: 4, title: 'Para o cliente', icon: Smartphone },
+  { id: 'aj-marca', n: 5, title: 'Marca da loja', icon: Palette },
+  { id: 'aj-passos', n: 6, title: 'Primeiros passos', icon: Rocket },
 ]
 
 type Data = { settings: Settings; wifiAvailable: boolean; reviewsAvailable: boolean; identity: Identity; cardModes?: string[] }
@@ -59,7 +59,7 @@ function Choice<T extends string | boolean>({ name, value, options, onPick }: { 
   return (
     <div role="radiogroup" aria-label={name} className="grid gap-2 sm:grid-cols-2">
       {options.map(([val, title, help]) => (
-        <label key={String(val)} className={cx('flex cursor-pointer items-start gap-3 rounded-2xl border p-3 transition', value === val ? 'border-accent-ink bg-accent-soft/60 ring-1 ring-accent-ink' : 'border-line bg-card hover:bg-soft')}>
+        <label key={String(val)} className={cx('flex cursor-pointer items-start gap-3 rounded-2xl border p-3 transition', value === val ? 'border-accent-ink bg-accent-soft ring-1 ring-accent-ink' : 'border-line bg-card hover:bg-soft')}>
           <input type="radio" name={name} checked={value === val} onChange={() => onPick(val)} className="sr-only" />
           <span className={cx('mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border-2', value === val ? 'border-accent-ink' : 'border-line')} aria-hidden>{value === val && <span className="size-2.5 rounded-full bg-accent-ink" />}</span>
           <span className="min-w-0 leading-snug"><span className="block text-[15px] font-semibold">{title}</span><span className="block text-[13px] text-muted">{help}</span></span>
@@ -80,7 +80,7 @@ function ServiceSection({ s }: { s: Settings }) {
       <ToggleRow title="Só o atendente abre a mesa" help="Ligado: quem lê o QR vê “Chame um atendente” e só pede depois que a comanda for aberta.">
         <Switch checked={staffOpens} onChange={(v) => { const was = staffOpens; setStaffOpens(v); void saveNow({ staffOpensTables: v }, () => setStaffOpens(was)) }} label="Só o atendente abre a mesa" />
       </ToggleRow>
-      <div className="rounded-2xl border border-line bg-card p-4">
+      <div className={BLOCK}>
         <p className="text-[15px] font-semibold">Para onde vai o pedido do cliente</p>
         <p className="mb-3 text-sm text-muted">Vale para os pedidos feitos pelo celular. O que o garçom anota já vai direto para a cozinha.</p>
         <Choice name="Para onde vai o pedido do cliente" value={viaCounter} onPick={(v) => { const was = viaCounter; setViaCounter(v); void saveNow({ ordersViaCounter: v }, () => setViaCounter(was)) }}
@@ -125,7 +125,7 @@ function PaySection({ s, onSaved }: { s: Settings; onSaved: () => void }) {
   const status = !a ? null : a.connected ? (a.pointReady ? ['ok', 'Conectada'] as const : ['warn', 'Falta escolher a maquininha'] as const) : ['neutral', 'Nenhuma conectada'] as const
   return (
     <SectionCard def={SECTIONS[1]!} subtitle="Taxa, pagamento da mesa e maquininha.">
-      <div className="rounded-2xl border border-line bg-card p-4">
+      <div className={BLOCK}>
         <Field label="Taxa de serviço" hint="Entra na conta de cada mesa. Contas já abertas não mudam. Use 0 para não cobrar.">
           {(id) => <div className="flex items-center gap-2"><Input id={id} value={fee} onChange={(e) => setFee(e.target.value)} inputMode="decimal" className="max-w-28" /><span className="text-lg font-semibold text-muted">%</span></div>}
         </Field>
@@ -133,8 +133,8 @@ function PaySection({ s, onSaved }: { s: Settings; onSaved: () => void }) {
       <ToggleRow title="Cliente pode pagar a mesa toda" help="Desligado: o cliente vê só “Minha parte”. Ligado: aparece também “Mesa toda”.">
         <Switch checked={whole} onChange={(v) => { const was = whole; setWhole(v); void saveNow({ payWholeTable: v }, () => setWhole(was)) }} label="Cliente pode pagar a mesa toda" />
       </ToggleRow>
-      <Link to="/admin/ajustes/maquininhas" data-testid="open-terminals" className="flex items-center gap-4 rounded-2xl border border-line bg-card px-4 py-3 transition hover:bg-soft">
-        <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-ok-soft text-ok" aria-hidden><CreditCard className="size-5" /></span>
+      <Link to="/admin/ajustes/maquininhas" data-testid="open-terminals" className="flex items-center gap-4 rounded-2xl border border-line bg-soft/40 px-4 py-3.5 transition hover:bg-soft">
+        <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent-ink" aria-hidden><CreditCard className="size-5" /></span>
         <span className="min-w-0 flex-1">
           <span className="block text-[15px] font-semibold">Maquininhas e cartão</span>
           <span className="block text-sm text-muted">{a?.connected ? '1 conectada (Mercado Pago)' : 'Nenhuma conectada'} · {MODE_LABEL[s.cardMode ?? 'SEPARATE']}</span>
@@ -169,13 +169,14 @@ function PrintSection({ s }: { s: Settings }) {
         </ToggleRow>
       )}
       {printTickets && autoPrint && (
-        <div className="rounded-2xl border border-line bg-card p-4">
+        <div className={BLOCK}>
           <p className="text-[15px] font-semibold">Neste aparelho</p>
           <p className="mb-3 text-sm text-muted">Escolha no aparelho ao lado da impressora. Vale só para ele.</p>
           <div role="radiogroup" aria-label="Quando este aparelho imprime" className="grid gap-2 sm:grid-cols-3">
             {([['counter', 'Imprime tudo', 'Pedidos novos, assim que a mesa pede.'], ['kitchen', 'Quando vai para a cozinha', 'O pedido direto e o que o balcão enviar.'], ['off', 'Nunca sozinho', 'Só pelo botão Imprimir.']] as const).map(([val, title, help]) => (
-              <label key={val} className={cx('flex cursor-pointer items-start gap-3 rounded-2xl border p-3 transition', deviceMode === val ? 'border-accent-ink bg-accent-soft/60 ring-1 ring-accent-ink' : 'border-line bg-card hover:bg-soft')}>
+              <label key={val} className={cx('flex cursor-pointer items-start gap-3 rounded-2xl border p-3 transition', deviceMode === val ? 'border-accent-ink bg-accent-soft ring-1 ring-accent-ink' : 'border-line bg-card hover:bg-soft')}>
                 <input type="radio" name="impressao-aparelho" checked={deviceMode === val} onChange={() => { setDeviceMode(val); rememberAutoPrintMode(val) }} className="sr-only" />
+                <span className={cx('mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border-2', deviceMode === val ? 'border-accent-ink' : 'border-line')} aria-hidden>{deviceMode === val && <span className="size-2.5 rounded-full bg-accent-ink" />}</span>
                 <span className="min-w-0 leading-snug"><span className="block text-[15px] font-semibold">{title}</span><span className="block text-[13px] text-muted">{help}</span></span>
               </label>
             ))}
@@ -217,7 +218,7 @@ function ClientSection({ s, wifiAvailable, reviewsAvailable, onSaved }: { s: Set
   return (
     <SectionCard def={SECTIONS[3]!} subtitle="O que aparece no app de quem está na mesa.">
       {wifiAvailable && (
-        <div className="rounded-2xl border border-line bg-card p-4">
+        <div className={BLOCK}>
           <p className="text-[15px] font-semibold">Wi-Fi da casa</p>
           <p className="mb-3 text-sm text-muted">Aparece no Início do cliente, com botão de copiar. Em branco = não mostra.</p>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -227,7 +228,7 @@ function ClientSection({ s, wifiAvailable, reviewsAvailable, onSaved }: { s: Set
         </div>
       )}
       {reviewsAvailable && (
-        <div className="rounded-2xl border border-line bg-card p-4">
+        <div className={BLOCK}>
           <Field label="Link para avaliar no Google" hint="No Google Maps: abra a sua empresa, toque em Compartilhar e copie o link de avaliação.">
             {(id) => <Input id={id} value={google} onChange={(e) => setGoogle(e.target.value)} inputMode="url" placeholder="https://g.page/r/..." maxLength={300} autoComplete="off" spellCheck={false} />}
           </Field>
@@ -264,22 +265,29 @@ function ColorCard({ identity, onChanged }: { identity: Identity; onChanged: () 
   }
 
   return (
-    <div className="rounded-2xl border border-line bg-card p-4">
+    <div className={BLOCK}>
       <p className="text-[15px] font-semibold">Cor da loja</p>
-      <p className="mb-3 text-sm text-muted">Pinta os botões do app e do painel.</p>
+      <p className="mb-3 text-sm text-muted">Pinta o logo e os botões do app que o cliente vê. O painel mantém o visual do Tappup.</p>
       <div role="radiogroup" aria-label="Cor da loja" className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
         {identity.presets.map((p: BrandPreset) => {
           const on = p.id === current
           return (
             <button
               key={p.id} type="button" role="radio" aria-checked={on} disabled={!!busy} onClick={() => !on && void choose(p.id)}
-              className={cx('flex min-h-12 items-center gap-2.5 rounded-2xl border-2 bg-card px-3 text-left text-[15px] font-semibold transition disabled:opacity-60', on ? 'border-accent-ink bg-accent-soft' : 'border-transparent shadow-[var(--adm-shadow)] hover:bg-soft')}
+              className={cx('flex min-h-12 items-center gap-2.5 rounded-2xl border-2 bg-card px-3 text-left text-[15px] font-semibold transition disabled:opacity-60', on ? 'border-accent-ink bg-accent-soft' : 'border-line hover:bg-soft')}
             >
               <Swatch preset={p} size={26} /> <span className="min-w-0 flex-1 truncate">{p.label}</span> {on && <Check className="size-4 shrink-0 text-accent-ink" aria-hidden />}
             </button>
           )
         })}
       </div>
+      {byId(current) && (
+        <div className="mt-3 flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-card px-3.5 py-3" aria-label="Prévia no app do cliente">
+          <span className="text-sm text-muted">Prévia no app do cliente</span>
+          <span className="inline-flex min-h-9 items-center rounded-full px-4 text-sm font-bold text-white" style={{ background: byId(current)!.main }}>Pedir agora</span>
+          <span className="inline-flex min-h-9 items-center rounded-full px-4 text-sm font-semibold" style={{ background: byId(current)!.soft, color: byId(current)!.deep }}>Minha parte</span>
+        </div>
+      )}
       {identity.companyPresetId && (
         <p className="mt-3 text-sm text-muted">
           A cor sugerida pela UPVO é {byId(identity.upvoPresetId)?.label ?? 'outra'}.{' '}
@@ -336,7 +344,7 @@ function BrandImages() {
   if (brand.error && !b) return <ErrorBox message={brand.error} onRetry={() => void brand.reload()} />
   return (
     <>
-      <ul className="divide-y divide-line rounded-2xl border border-line bg-card">
+      <ul className="divide-y divide-line rounded-2xl border border-line bg-soft/40">
         {BRAND_ROWS.map((r) => {
           const img = b?.[r.kind] ?? null
           const usingLogo = r.kind === 'favicon' && !img
@@ -391,7 +399,7 @@ function StepsSection() {
   const { user, areas, position } = useCompanyAuth()
   return (
     <SectionCard def={SECTIONS[5]!} subtitle="Tutorial e configuração inicial.">
-      <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-card px-4 py-3">
+      <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-soft/40 px-4 py-3.5">
         <div className="min-w-0 flex-1 basis-56">
           <p className="text-[15px] font-semibold">Ver o tutorial de novo</p>
           <p className="text-sm text-muted">Mostra como cada tela funciona, com dados de exemplo que somem no fim.</p>
@@ -399,13 +407,13 @@ function StepsSection() {
         <Button onClick={() => open('tour')} data-testid="open-tutorial">Abrir tutorial</Button>
       </div>
       {user && (
-        <div className="rounded-2xl border border-line bg-card p-4">
+        <div className={BLOCK}>
           <p className="mb-2 text-[15px] font-semibold">Capítulos do seu tutorial</p>
           <p className="mb-3 text-sm text-muted">Um por área que você abre. ✓ = já feito. Toque para ver um capítulo só.</p>
           <ChapterList userId={user.id} areas={areas} position={position} onOpen={(a) => open('tour', a)} />
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-card px-4 py-3">
+      <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-soft/40 px-4 py-3.5">
         <div className="min-w-0 flex-1 basis-56">
           <p className="text-[15px] font-semibold">Refazer a configuração guiada</p>
           <p className="text-sm text-muted">Nicho, cor, logo, mesas e equipe, passo a passo.</p>
@@ -422,7 +430,7 @@ export default function SettingsPage() {
     <>
       <PageHeader title="Ajustes da loja" subtitle="Como a casa atende, cobra e aparece para o cliente. As chaves salvam na hora; os campos de texto têm o Salvar da própria seção." />
       {s.loading && !s.data ? <Spinner /> : s.error && !s.data ? <ErrorBox message={s.error} onRetry={() => void s.reload()} /> : s.data && (
-        <div className="grid items-start gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
+        <div className="grid items-start gap-6 lg:grid-cols-[236px_minmax(0,1fr)]">
           <SectionIndex items={SECTIONS} />
           <div className="min-w-0 space-y-6" key={JSON.stringify(s.data.settings)}>
             <ServiceSection s={s.data.settings} />

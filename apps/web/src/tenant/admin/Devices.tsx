@@ -9,6 +9,7 @@ import { dateTime } from '../../lib/format'
 import { useLoad } from '../../lib/hooks'
 import { Badge, Button, CancelButton, ErrorBox, Field, Input, Modal, Spinner, useToast } from '../../panel/ui'
 import type { PinDevice } from '../types'
+import { SectionCard, type SectionDef } from './sections'
 
 type DeviceList = { devices: PinDevice[]; max: number }
 
@@ -63,7 +64,7 @@ function RevokeDialog({ device, onClose, onDone }: { device: PinDevice; onClose:
   )
 }
 
-export function Devices() {
+export function Devices({ def }: { def: SectionDef }) {
   const toast = useToast()
   const { data, error, loading, reload } = useLoad(() => api<DeviceList>('/tenant/admin/devices'), [])
   const [pairing, setPairing] = useState(false)
@@ -71,39 +72,41 @@ export function Devices() {
   const paired = data?.devices.some((d) => d.current) ?? false
 
   return (
-    <section aria-labelledby="devices-h" className="mb-8">
-      <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <h2 id="devices-h" className="text-xl font-bold">Aparelhos com PIN</h2>
-          <p className="text-[15px] text-muted">Tablets do balcão e da cozinha onde a equipe entra tocando no nome e digitando o PIN.</p>
-        </div>
-        {data && !paired && <Button variant="primary" onClick={() => setPairing(true)}><Tablet className="size-4" aria-hidden /> Usar este aparelho com PIN</Button>}
-      </div>
-
+    <SectionCard def={def} subtitle="Tablets do balcão e da cozinha onde a equipe entra tocando no nome e digitando o PIN."
+      actions={data && !paired ? <Button variant="primary" onClick={() => setPairing(true)}><Tablet className="size-4" aria-hidden /> Usar este aparelho com PIN</Button> : undefined}>
       {loading && !data ? <Spinner /> : error ? <ErrorBox message={error} onRetry={() => void reload()} /> : (
         <>
           {data!.devices.length === 0 ? (
-            <p className="rounded-2xl bg-card p-4 text-[15px] leading-relaxed text-muted shadow-[var(--adm-shadow)]">Nenhum aparelho pareado ainda. Abra o painel <b className="text-ink">no tablet do balcão</b>, entre com a sua senha e toque em “Usar este aparelho com PIN”.</p>
+            <p className="rounded-2xl border border-dashed border-edge bg-soft/40 p-4 text-[15px] leading-relaxed text-muted">Nenhum aparelho pareado ainda. Abra o painel <b className="text-ink">no tablet do balcão</b>, entre com a sua senha e toque em “Usar este aparelho com PIN”.</p>
           ) : (
-            <ul className="space-y-3">
-              {data!.devices.map((d) => (
-                <li key={d.id} className="flex flex-wrap items-center gap-3 rounded-2xl bg-card p-3.5 shadow-[var(--adm-shadow)]">
-                  <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent-ink" aria-hidden><Tablet className="size-5" strokeWidth={1.9} /></span>
-                  <div className="min-w-0 flex-1 leading-tight">
-                    <p className="flex flex-wrap items-center gap-2 text-base font-bold">{d.name} {d.current && <Badge tone="ok">Este aparelho</Badge>}</p>
-                    <p className="text-sm text-muted">{d.lastUsedAt ? `Último PIN em ${dateTime(d.lastUsedAt)}` : 'Ainda ninguém entrou por ele'} · pareado em {dateTime(d.createdAt)}</p>
-                  </div>
-                  <Button onClick={() => setRevoking(d)} aria-label={`Revogar o aparelho ${d.name}`}>Revogar</Button>
-                </li>
-              ))}
-            </ul>
+            <div className="overflow-hidden rounded-2xl border border-line">
+              <div aria-hidden className="hidden gap-3 border-b border-line bg-soft/60 px-4 py-2.5 text-xs font-semibold text-muted xl:grid xl:grid-cols-[minmax(0,2fr)_minmax(0,1.6fr)_120px_96px]">
+                <span>Identificação</span><span>Último acesso</span><span>Situação</span><span className="text-right">Acesso</span>
+              </div>
+              <ul className="divide-y divide-line" data-testid="devices">
+                {data!.devices.map((d) => (
+                  <li key={d.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 transition-colors hover:bg-soft/40 xl:grid xl:grid-cols-[minmax(0,2fr)_minmax(0,1.6fr)_120px_96px]">
+                    <span className="flex min-w-0 basis-full items-center gap-3 xl:basis-auto">
+                      <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent-ink" aria-hidden><Tablet className="size-5" strokeWidth={1.9} /></span>
+                      <span className="min-w-0 leading-tight">
+                        <span className="flex flex-wrap items-center gap-2 text-[15px] font-semibold">{d.name} {d.current && <Badge tone="brand">Este aparelho</Badge>}</span>
+                        <span className="block text-sm text-muted">Pareado em {dateTime(d.createdAt)}</span>
+                      </span>
+                    </span>
+                    <span className="min-w-0 basis-full text-sm text-muted xl:basis-auto">{d.lastUsedAt ? `Último PIN em ${dateTime(d.lastUsedAt)}` : 'Ainda ninguém entrou por ele'}</span>
+                    <span><Badge tone="ok">Autorizado</Badge></span>
+                    <span className="xl:text-right"><Button small onClick={() => setRevoking(d)} aria-label={`Revogar o aparelho ${d.name}`}>Revogar</Button></span>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
-          <p className="mt-2 text-sm text-muted">Até {data!.max} aparelhos. Perdeu um tablet? Revogue aqui: ele para de aceitar PIN na hora.</p>
+          <p className="text-sm text-muted">Até {data!.max} aparelhos. Perdeu um tablet? Revogue aqui: ele para de aceitar PIN na hora.</p>
         </>
       )}
 
       {pairing && <PairDialog onClose={() => setPairing(false)} onDone={() => { setPairing(false); toast('Aparelho pareado. Ao tocar em “Trocar”, este tablet mostra Quem está usando?'); void reload() }} />}
       {revoking && <RevokeDialog device={revoking} onClose={() => setRevoking(null)} onDone={() => { setRevoking(null); toast('Aparelho revogado.'); void reload() }} />}
-    </section>
+    </SectionCard>
   )
 }

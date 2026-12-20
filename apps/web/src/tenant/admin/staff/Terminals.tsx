@@ -239,7 +239,7 @@ export default function Terminals() {
       <Link to="/admin/ajustes" className="mb-2 inline-flex items-center gap-1.5 text-sm font-semibold text-muted hover:text-ink"><ArrowLeft className="size-4" aria-hidden /> Ajustes</Link>
       <PageHeader title="Maquininhas" subtitle="Quais maquininhas a casa usa, como o sistema cobra no cartão e para qual maquininha vai cada cobrança." />
       {s.loading && !s.data ? <Spinner /> : s.error && !s.data ? <ErrorBox message={s.error} onRetry={() => void s.reload()} /> : (
-        <div className="grid items-start gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
+        <div className="grid items-start gap-6 lg:grid-cols-[236px_minmax(0,1fr)]">
           <SectionIndex items={SECTIONS} />
           <div className="min-w-0 space-y-6">
             <ModeSection mode={mode} allowed={s.data?.cardModes ?? ['SEPARATE']} onSaved={() => void s.reload()} />

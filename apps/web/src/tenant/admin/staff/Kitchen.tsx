@@ -1,4 +1,4 @@
-import { ChefHat, FileText, Undo2, Utensils } from 'lucide-react'
+import { ChefHat, Undo2, Utensils } from 'lucide-react'
 import { useState, memo } from 'react'
 import { api, errMsg } from '../../../lib/api'
 import { brl } from '../../../lib/format'
@@ -10,38 +10,33 @@ import { SegTabs, StateDot, type UiState } from '../kit'
 import { UserCard } from '../Sidebar'
 import { useLiveLoad } from './live'
 import { PrintButton, usePrinter } from './print'
-import { LivePill, ReasonModal, SoundButton, StatusBadge, choicesLine, minutesSince, useServerClock, waitLabel } from './parts'
+import { ageOf, barColor, timeOf, OrderItems, pad, useFreshKeys, WaitPill } from './OrderParts'
+import { LivePill, ReasonModal, SoundButton, StatusBadge, minutesSince, useServerClock, waitLabel } from './parts'
 import type { OrderStatus, StaffOrder } from './types'
 
 type Col = 'RECEIVED' | 'PREPARING' | 'READY'
 /** As três colunas do quadro: Novos (âmbar), Preparando (azul), Pronto (verde), as mesmas cores dos estados no resto do painel. */
-const COLS: { key: Col; title: string; empty: string; dot: UiState; tint: string }[] = [
-  { key: 'RECEIVED', title: 'Novos', empty: 'Nenhum pedido novo.', dot: 'bill', tint: 'bg-[#e9e9ee]' },
-  { key: 'PREPARING', title: 'Preparando', empty: 'Nada no preparo agora.', dot: 'paying', tint: 'bg-info-soft/70' },
-  { key: 'READY', title: 'Pronto', empty: 'Nada esperando entrega.', dot: 'open', tint: 'bg-ok-soft/70' },
+const COLS: { key: Col; title: string; empty: string; dot: UiState; accent: string }[] = [
+  { key: 'RECEIVED', title: 'Novos', empty: 'Nenhum pedido novo.', dot: 'bill', accent: 'var(--color-dot-warn)' },
+  { key: 'PREPARING', title: 'Preparando', empty: 'Nada no preparo agora.', dot: 'paying', accent: 'var(--color-dot-info)' },
+  { key: 'READY', title: 'Pronto', empty: 'Nada esperando entrega.', dot: 'open', accent: 'var(--color-dot-ok)' },
 ]
+/** O botão leva a cor da coluna para onde o pedido vai: começar (azul-violeta), pronto (verde), entregue (neutro). */
 const NEXT: Record<Col, { to: OrderStatus; label: string; cls: string }> = {
-  // Preto para começar, azul para "pronto" (um tom que passa de 4,5:1 com letra branca) e branco com letra verde para entregar.
-  RECEIVED: { to: 'PREPARING', label: 'Começar a preparar', cls: '' },
-  PREPARING: { to: 'READY', label: 'Pronto para servir', cls: '!bg-[#0a6cff] hover:!bg-[#0058d6]' },
-  READY: { to: 'DELIVERED', label: 'Entregue na mesa', cls: '!bg-soft !text-ok hover:!bg-[#e8e8ed]' },
+  RECEIVED: { to: 'PREPARING', label: 'Começar a preparar', cls: 'tp-act-start' },
+  PREPARING: { to: 'READY', label: 'Pronto para servir', cls: 'tp-act-ready' },
+  READY: { to: 'DELIVERED', label: 'Entregue na mesa', cls: 'tp-act-deliver' },
 }
 const PREV: Partial<Record<OrderStatus, OrderStatus>> = { PREPARING: 'RECEIVED', READY: 'PREPARING', DELIVERED: 'READY' }
 
-/** Cor do tempo de espera: cinza até 7 min, âmbar a partir de 8, vermelho a partir de 15. */
-const waitTone = (min: number) => (min >= 15 ? 'bg-bad-soft text-bad' : min >= 8 ? 'bg-warn-soft text-warn' : 'bg-soft text-muted')
-
-/** Mesa como no Salão: "7" vira "07". */
-const pad = (n: string) => (/^\d$/.test(n) ? `0${n}` : n)
-
 /** `tag`: texto curto ao lado do número do pedido (ex.: "Preparando · 2º da fila"). `printLabel`: de onde sai o papel (Cozinha ou Balcão). */
-type OrderCardProps = { o: StaffOrder; now: number; busy: boolean; onMove: (to: OrderStatus) => void; onCancel?: () => void; tag?: string; printLabel?: string }
+type OrderCardProps = { o: StaffOrder; now: number; busy: boolean; onMove: (to: OrderStatus) => void; onCancel?: () => void; tag?: string; printLabel?: string; /** O pedido acabou de chegar a esta coluna: o cartão entra com um movimento curto. */ fresh?: boolean }
 
 /** O que muda o desenho do cartão: estado, horários, itens e o minuto mostrado (o relógio anda a cada 30 s, mas o cartão só redesenha quando o minuto muda). */
 const cardKey = (p: OrderCardProps) => {
   const o = p.o
   const min = minutesSince(o.status === 'READY' && o.readyAt ? o.readyAt : o.createdAt, p.now)
-  return [o.id, o.status, o.preparingAt, o.readyAt, o.sentToKitchenAt, o.canceledAt, o.tabStatus, o.note, o.items.map((i) => `${i.id}:${i.quantity}`).join(','), min, p.busy, p.tag, p.printLabel, !!p.onCancel].join('|')
+  return [o.id, o.status, o.preparingAt, o.readyAt, o.sentToKitchenAt, o.canceledAt, o.tabStatus, o.note, o.items.map((i) => `${i.id}:${i.quantity}`).join(','), min, p.busy, p.tag, p.printLabel, !!p.onCancel, !!p.fresh].join('|')
 }
 
 /**
@@ -51,43 +46,35 @@ const cardKey = (p: OrderCardProps) => {
  */
 export const OrderCard = memo(OrderCardView, (a, b) => cardKey(a) === cardKey(b))
 
-function OrderCardView({ o, now, busy, onMove, onCancel, tag, printLabel = 'Cozinha' }: OrderCardProps) {
+function OrderCardView({ o, now, busy, onMove, onCancel, tag, printLabel = 'Cozinha', fresh }: OrderCardProps) {
   const waiting = o.status === 'RECEIVED' || o.status === 'PREPARING'
+  const ready = o.status === 'READY'
   // Esperando: tempo desde que o pedido chegou. Pronto: tempo desde que ficou pronto (quanto ele já está esperando o garçom).
-  const min = minutesSince(o.status === 'READY' && o.readyAt ? o.readyAt : o.createdAt, now)
+  const min = minutesSince(ready && o.readyAt ? o.readyAt : o.createdAt, now)
+  const age = waiting || ready ? ageOf(min) : 'ok'
   const next = o.status in NEXT ? NEXT[o.status as Col] : null
   const back = PREV[o.status]
   const printer = usePrinter()
   return (
-    <article className="ui-card rounded-[20px] bg-card p-4" aria-label={`Pedido ${o.number}, mesa ${o.tableNumber}`}>
+    <article className={cx('ui-card overflow-hidden rounded-[20px] bg-card p-4', fresh && 'tp-card-in')} style={{ borderLeftWidth: 7, borderLeftColor: barColor(age, ready) }} aria-label={`Pedido ${o.number}, mesa ${o.tableNumber}`}>
       <header className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-xl font-bold leading-tight">Mesa {pad(o.tableNumber)}</p>
-          <p className="text-sm text-muted">Pedido {o.number} · {o.deviceLabel}</p>
-          {tag && <p className="mt-1 inline-block rounded-full bg-soft px-2.5 py-0.5 text-[13px] font-semibold text-ink">{tag}</p>}
+          <p className="text-[30px] font-extrabold leading-none tabular-nums">Mesa {pad(o.tableNumber)}</p>
+          <p className="mt-1.5 flex flex-wrap gap-x-2 text-[14px] text-muted"><span className="whitespace-nowrap font-semibold text-ink">chegou {timeOf(o.createdAt)}</span><span className="whitespace-nowrap">Pedido {o.number}</span><span className="whitespace-nowrap">{o.deviceLabel}</span></p>
         </div>
-        <span className={cx('shrink-0 rounded-full px-3 py-1 text-sm font-bold tabular-nums', waiting ? waitTone(min) : 'bg-soft text-muted')} title={o.status === 'READY' ? 'Tempo desde que ficou pronto' : 'Tempo desde que o pedido chegou'}>
-          {waitLabel(min)}
-        </span>
+        <WaitPill min={min} age={age} prefix={ready ? 'pronto há ' : undefined} title={ready ? 'Tempo desde que ficou pronto' : 'Tempo desde que o pedido chegou'} />
       </header>
+      {(tag || (o.status === 'PREPARING' && o.preparingAt)) && (
+        <p className="mt-2.5 flex flex-wrap items-center gap-1.5">
+          {tag && <span className="rounded-full bg-soft px-2.5 py-0.5 text-[13px] font-bold text-ink">{tag}</span>}
+          {o.status === 'PREPARING' && o.preparingAt && <span className="rounded-full bg-info-soft px-2.5 py-0.5 text-[13px] font-bold text-info" title="Tempo desde que a cozinha começou este pedido">no preparo há {waitLabel(minutesSince(o.preparingAt, now))}</span>}
+        </p>
+      )}
 
-      <ul className="mt-3.5 space-y-3">
-        {o.items.map((i) => (
-          <li key={i.id} className="flex gap-3">
-            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-soft text-base font-bold tabular-nums" aria-label={`${i.quantity} unidade${i.quantity > 1 ? 's' : ''}`}>{i.quantity}</span>
-            <div className="min-w-0">
-              <p className="text-[16px] font-semibold leading-snug">{i.name}</p>
-              {i.choices.length > 0 && <p className="text-[15px] text-muted">{choicesLine(i.choices)}</p>}
-              {i.dinerName && <p className="text-[15px] text-muted">para {i.dinerName}</p>}
-              {i.note && <p className="text-[15px] italic text-muted">“{i.note}”</p>}
-            </div>
-          </li>
-        ))}
-      </ul>
-      {o.note && <p className="mt-3.5 flex items-start gap-2 rounded-xl bg-warn-soft px-3 py-2.5 text-[15px] font-semibold text-warn"><FileText className="mt-0.5 size-4 shrink-0" aria-hidden /><span><span className="sr-only">Recado: </span>{o.note}</span></p>}
+      <OrderItems o={o} />
 
       {next && (
-        <Button variant="primary" className={cx('mt-4 min-h-[54px] w-full text-base font-bold', next.cls)} loading={busy} onClick={() => onMove(next.to)}>{next.label}</Button>
+        <button type="button" className={cx('tp-act mt-4', next.cls)} disabled={busy} onClick={() => onMove(next.to)}>{busy ? 'Enviando…' : next.label}</button>
       )}
       <div className="mt-1.5 flex items-center justify-between gap-x-1">
         <span className="flex flex-wrap items-center">
@@ -155,6 +142,7 @@ export default function Kitchen({ kiosk }: { kiosk?: TenantInfo }) {
   }
 
   const byCol = (c: Col) => orders.filter((o) => o.status === c)
+  const fresh = useFreshKeys(data?.orders)
   return (
     <>
       <header className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
@@ -185,17 +173,24 @@ export default function Kitchen({ kiosk }: { kiosk?: TenantInfo }) {
               </div>
               {orders.length === 0 && <Empty><ChefHat className="mx-auto mb-2 size-6" aria-hidden /><p>Cozinha tranquila. Quando uma mesa pedir, o pedido aparece aqui.</p></Empty>}
               {orders.length > 0 && (
-                <div className="grid gap-4 md:min-h-[calc(100dvh-15rem)] md:grid-cols-3">
-                  {COLS.map((c) => (
-                    <section key={c.key} className={cx(mobileCol === c.key ? 'block' : 'hidden', 'md:block md:rounded-[28px] md:p-3', c.tint)} aria-label={c.title}>
-                      <h2 className="mb-3 hidden items-center gap-2 px-2 pt-1 text-lg font-bold md:flex"><StateDot state={c.dot} /> {c.title} <span className="ml-auto grid min-w-8 place-items-center rounded-full bg-card px-2 text-sm font-bold leading-8 tabular-nums">{byCol(c.key).length}</span></h2>
-                      <div className="space-y-3">
-                        {byCol(c.key).length === 0 ? <p className="rounded-2xl border border-dashed border-edge/40 px-3 py-8 text-center text-[15px] text-muted">{c.empty}</p> : byCol(c.key).map((o) => (
-                          <OrderCard key={o.id} o={o} now={now} busy={busyId === o.id} onMove={(to) => void move(o, to)} onCancel={canCancel ? () => setCancel(o) : undefined} />
-                        ))}
-                      </div>
-                    </section>
-                  ))}
+                <div className="grid gap-4 md:min-h-[calc(var(--tp-vh)-15rem)] md:grid-cols-3">
+                  {COLS.map((c) => {
+                    const list = byCol(c.key)
+                    const oldest = list[0] ? minutesSince(c.key === 'READY' && list[0].readyAt ? list[0].readyAt : list[0].createdAt, now) : 0
+                    return (
+                      <section key={c.key} className={cx(mobileCol === c.key ? 'block' : 'hidden', 'md:block md:rounded-[24px] md:border-t-4 md:bg-soft/50 md:p-3')} style={{ borderTopColor: c.accent }} aria-label={c.title}>
+                        <h2 className="mb-3 hidden items-center gap-2 px-2 pt-1 text-xl font-bold md:flex"><StateDot state={c.dot} /> {c.title}
+                          {list.length > 0 && <span className={cx('text-[13px] font-semibold', ageOf(oldest) === 'late' ? 'text-bad' : 'text-muted')} title="O pedido mais antigo desta coluna">mais antigo {waitLabel(oldest)}</span>}
+                          <span className="ml-auto grid min-w-9 place-items-center rounded-full bg-card px-2 text-base font-bold leading-9 tabular-nums">{list.length}</span>
+                        </h2>
+                        <div className="space-y-3">
+                          {list.length === 0 ? <p className="rounded-2xl border border-dashed border-edge/40 px-3 py-8 text-center text-[15px] text-muted">{c.empty}</p> : list.map((o, idx) => (
+                            <OrderCard key={o.id} o={o} now={now} busy={busyId === o.id} tag={`${idx + 1}º ${c.key === 'READY' ? 'a levar' : 'da fila'}`} fresh={fresh.has(`${o.id}:${o.status}`)} onMove={(to) => void move(o, to)} onCancel={canCancel ? () => setCancel(o) : undefined} />
+                          ))}
+                        </div>
+                      </section>
+                    )
+                  })}
                 </div>
               )}
             </>

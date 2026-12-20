@@ -12,12 +12,13 @@ import { LinkCustomerModal, stampWord } from './LoyaltyDialogs'
 import { BTN_ACTION_DANGER, BTN_ACTION_NEUTRAL, METHOD_LABEL, PAYMENT_LABEL, PAYMENT_TONE, ReasonModal, StatusBadge, TAB_LABEL, TAB_TONE, choicesLine } from './parts'
 import { PayManual, PayPoint } from './PayForms'
 import { PrintButton, usePrinter } from './print'
+import { useFlash } from './DoneFlash'
 import { MemberCard } from './TabMembers'
 import TabSide from './TabSide'
 import type { MemberCardInfo, MpAccount, TabDetailData, TabPayment } from './types'
 
 type Top =
-  | { kind: 'add' }
+  | { kind: 'add'; who?: string }
   | { kind: 'pay'; mode: 'manual' | 'point' }
   | { kind: 'cancelOrder'; id: string; number: number }
   | { kind: 'cancelTab' }
@@ -41,6 +42,7 @@ export default function TabDetail({ id, onClose, onChanged, mode = 'modal' }: { 
   const [top, setTop] = useState<Top | null>(null)
   const [full, setFull] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
+  const flash = useFlash()
   const { data, error, loading, reload } = useLiveLoad(() => api<{ tab: TabDetailData }>(`/tenant/admin/tabs/${id}`), [id], (e) => e.tabId === id)
   const tab = data?.tab
   // Só a equipe precisa saber se a maquininha está pronta, e só quando a conta está em cobrança.
@@ -71,9 +73,9 @@ export default function TabDetail({ id, onClose, onChanged, mode = 'modal' }: { 
 
   // ───────── Ações em andamento (uma janela de cada vez) ─────────
   const subModal = ((): ReactNode => {
-  if (top?.kind === 'add') return <AddOrder tabId={tab.id} tableNumber={tab.tableNumber} people={tab.members.filter((m) => m.key !== 'staff:pedidos' && !m.key.startsWith('d:')).map((m) => m.name)} onClose={back} onDone={() => { back(); void refresh() }} />
-  if (top?.kind === 'pay' && top.mode === 'manual') return <PayManual tabId={tab.id} tableNumber={tab.tableNumber} totalCents={tab.totalCents} paidCents={tab.paidCents} remainingCents={tab.remainingCents} pendingPointCents={pendingPoint} people={tab.members.map((m) => ({ name: m.name, cents: m.totalCents }))} onClose={back} onDone={() => { back(); void refresh() }} />
-  if (top?.kind === 'pay') return <PayPoint tabId={tab.id} tableNumber={tab.tableNumber} totalCents={tab.totalCents} paidCents={tab.paidCents} remainingCents={tab.remainingCents} onClose={back} onDone={() => { back(); void refresh() }} />
+  if (top?.kind === 'add') return <AddOrder tabId={tab.id} tableNumber={tab.tableNumber} people={tab.members.filter((m) => m.key !== 'staff:pedidos' && !m.key.startsWith('d:')).map((m) => m.name)} initialWho={top.who} onClose={back} onDone={(i) => { back(); flash.show({ title: `Pedido ${i.number} enviado`, sub: `Mesa ${tab.tableNumber} · ${i.items} ${i.items === 1 ? 'item' : 'itens'} para a cozinha` }); void refresh() }} />
+  if (top?.kind === 'pay' && top.mode === 'manual') return <PayManual tabId={tab.id} tableNumber={tab.tableNumber} totalCents={tab.totalCents} paidCents={tab.paidCents} remainingCents={tab.remainingCents} pendingPointCents={pendingPoint} people={tab.members.map((m) => ({ name: m.name, cents: m.totalCents }))} ctx={{ members: tab.members, payments: tab.payments, subtotalCents: tab.subtotalCents, serviceFeeCents: tab.serviceFeeCents, serviceFeeBps: tab.serviceFeeBps }} onClose={back} onDone={(settled, info) => { back(); flash.show(settled ? { title: 'Conta paga', sub: `Mesa ${tab.tableNumber} liberada · ${brl(tab.totalCents)}`, tone: 'ok', big: true } : { title: 'Pagamento registrado', sub: `${brl(info.cents)}${info.method ? ` · ${METHOD_LABEL[info.method]}` : ''} · falta ${brl(Math.max(0, tab.remainingCents - info.cents))}`, tone: 'ok' }); void refresh() }} />
+  if (top?.kind === 'pay') return <PayPoint tabId={tab.id} tableNumber={tab.tableNumber} totalCents={tab.totalCents} paidCents={tab.paidCents} remainingCents={tab.remainingCents} ctx={{ members: tab.members, payments: tab.payments, subtotalCents: tab.subtotalCents, serviceFeeCents: tab.serviceFeeCents, serviceFeeBps: tab.serviceFeeBps }} onClose={back} onDone={(_s, info) => { back(); flash.show({ title: 'Cobrança enviada', sub: `${brl(info.cents)} na maquininha · peça ao cliente para pagar`, tone: 'brand' }); void refresh() }} />
   if (top?.kind === 'cancelOrder') {
     const t = top
     return (
@@ -158,7 +160,7 @@ export default function TabDetail({ id, onClose, onChanged, mode = 'modal' }: { 
   const closeMain = mode === 'modal' ? onClose : () => setFull(false)
   const mainModal = (
     <Modal title={`Mesa ${tab.tableNumber}`} onClose={closeMain} bare>
-      <section className="@container flex max-h-[calc(100dvh-1.5rem)] flex-col overflow-hidden rounded-3xl bg-card shadow-2xl">
+      <section className="@container flex max-h-[calc(var(--tp-vh)-1.5rem)] flex-col overflow-hidden rounded-3xl bg-card shadow-2xl">
         <header className="border-b border-line px-5 pb-3.5 pt-4 md:px-7 md:pt-5">
           <div className="flex items-start justify-between gap-3">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -307,12 +309,12 @@ export default function TabDetail({ id, onClose, onChanged, mode = 'modal' }: { 
   )
 
   // Janela completa: a de sempre. No Salão em tela larga ela só abre quando a pessoa toca em "Ver detalhes".
-  if (mode === 'modal') return subModal ?? mainModal
+  if (mode === 'modal') return <>{subModal ?? mainModal}{flash.element}</>
   return (
     <>
       <TabSide
         tab={tab} pointReady={!!mp.data?.pointReady} pendingPoint={pendingPoint} busy={busy}
-        onAdd={() => setTop({ kind: 'add' })}
+        onAdd={(who) => setTop({ kind: 'add', who })}
         onCharge={() => void act('charge', async () => { await api(`/tenant/admin/tabs/${tab.id}/charge`, { method: 'POST' }); toast('Cobrança iniciada.') })}
         onPayPoint={() => setTop({ kind: 'pay', mode: 'point' })}
         onPayManual={() => setTop({ kind: 'pay', mode: 'manual' })}
@@ -320,6 +322,7 @@ export default function TabDetail({ id, onClose, onChanged, mode = 'modal' }: { 
         onLink={(member) => setTop({ kind: 'linkCustomer', member })}
       />
       {subModal ?? (full ? mainModal : null)}
+      {flash.element}
     </>
   )
 }
